@@ -5,69 +5,94 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Green Spot</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 0 auto; padding: 1rem; background: #f8f9fa; }
-    h1 { color: #2d6a4f; text-align: center; }
-    .nav { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; justify-content: center; }
-    .nav button { background: #e9ecef; color: #333; border: none; padding: 0.6rem 1rem; border-radius: 6px; cursor: pointer; }
-    .nav button.active { background: #2d6a4f; color: white; }
-    .card { background: white; border-radius: 12px; padding: 1.5rem; margin: 1rem 0; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-    button.primary { background: #2d6a4f; color: white; border: none; padding: 0.7rem 1.2rem; border-radius: 6px; cursor: pointer; font-size: 1rem; }
-    input, select { padding: 0.6rem; margin: 0.4rem 0; width: 100%; box-sizing: border-box; border: 1px solid #ddd; border-radius: 6px; }
-    .success { color: #2d6a4f; font-size: 1.4rem; font-weight: bold; }
-    .spot { font-size: 1.2rem; font-weight: bold; }
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; max-width: 420px; margin: 0 auto; padding: 0; background: #f5f5f5; min-height: 100vh; }
+    .header { background: white; padding: 1rem; text-align: center; border-bottom: 1px solid #eee; }
+    h1 { color: #2d6a4f; margin: 0; font-size: 1.4rem; }
+    .nav { display: flex; background: white; border-bottom: 1px solid #eee; }
+    .nav button { flex: 1; background: none; border: none; padding: 0.8rem; cursor: pointer; font-size: 0.95rem; color: #666; }
+    .nav button.active { color: #2d6a4f; border-bottom: 2px solid #2d6a4f; font-weight: 600; }
+    .content { padding: 1rem; }
+    .card { background: white; border-radius: 12px; padding: 1.2rem; margin: 0.8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    button.primary { background: #2d6a4f; color: white; border: none; padding: 0.8rem 1.2rem; border-radius: 8px; cursor: pointer; font-size: 1rem; width: 100%; }
+    button.secondary { background: #e9ecef; color: #333; border: none; padding: 0.5rem 0.8rem; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+    input { padding: 0.7rem; margin: 0.4rem 0; width: 100%; border: 1px solid #ddd; border-radius: 8px; font-size: 1rem; }
+    .success-title { color: #2d6a4f; font-size: 1.5rem; font-weight: 700; line-height: 1.3; margin: 0.5rem 0; }
+    .subtitle { color: #555; margin: 0.8rem 0; }
+    .arrival-box { background: #f8f9fa; border-radius: 10px; padding: 1rem; margin: 1rem 0; }
+    .spot { font-size: 1.3rem; font-weight: 600; }
     .hidden { display: none; }
+    .status-arrived { background: #e8f5e9; }
+    .deal { border-left: 4px solid #2d6a4f; }
   </style>
 </head>
 <body>
-  <h1>Green Spot</h1>
+  <div class="header"><h1>Green Spot</h1></div>
   <div class="nav">
     <button class="active" onclick="show('customer')">Customer</button>
     <button onclick="show('staff')">Staff</button>
     <button onclick="show('grower')">Grower</button>
+    <button onclick="show('deals')">Deals</button>
   </div>
 
-  <!-- Customer view -->
-  <div id="customer">
-    <div class="card" id="placeOrder">
-      <h2>Place Pickup Order</h2>
-      <button class="primary" onclick="placeOrder()">Order for Pickup</button>
-    </div>
-
-    <div class="card hidden" id="confirmation">
-      <div class="success">Success! We'll be out with your order shortly.</div>
-      <p>Our staff has been notified of your arrival and will be out to your vehicle soon.</p>
-      <div class="card" style="background:#f1f3f5;">
-        <strong>Arrival Information</strong><br>
-        <span class="spot" id="spotDisplay">Spot --</span>
+  <div class="content">
+    <!-- Customer -->
+    <div id="customer">
+      <div class="card" id="placeOrder">
+        <h2 style="margin-top:0;">Ready for pickup?</h2>
+        <p>Place an order and get your spot number.</p>
+        <button class="primary" onclick="placeOrder()">Place Pickup Order</button>
       </div>
-      <button class="primary" onclick="arrive()">I'm Here — Notify Staff</button>
-      <div id="arriveMsg"></div>
-    </div>
-  </div>
 
-  <!-- Staff view -->
-  <div id="staff" class="hidden">
-    <div class="card">
-      <h2>Order Queue</h2>
-      <button class="primary" onclick="loadOrders()">Refresh Queue</button>
-      <div id="queue"></div>
+      <div class="card hidden" id="confirmation">
+        <div class="success-title">Success! We'll be out with your order shortly.</div>
+        <p class="subtitle">Our staff has been notified of your arrival and will be out to your vehicle soon.</p>
+        <div class="arrival-box">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>Arrival Information</strong>
+            <span style="color:#666; font-size:0.9rem;">Edit</span>
+          </div>
+          <div class="spot" id="spotDisplay">Spot --</div>
+        </div>
+        <button class="primary" onclick="arrive()">I'm Here — Notify Staff</button>
+        <div id="arriveMsg" style="margin-top:0.8rem; color:#2d6a4f;"></div>
+        <p style="text-align:center; margin-top:1.5rem; color:#666;">Questions?<br>Contact us: (734) 800-3560</p>
+      </div>
     </div>
-  </div>
 
-  <!-- Grower view -->
-  <div id="grower" class="hidden">
-    <div class="card">
-      <h2>Submit Available Lot</h2>
-      <input id="strain" placeholder="Strain name">
-      <input id="quantity" type="number" placeholder="Quantity (grams)">
-      <input id="price" type="number" step="0.01" placeholder="Suggested price">
-      <input id="notes" placeholder="Notes for specials/deals">
-      <button class="primary" onclick="submitLot()">Submit Lot</button>
-      <div id="lotResult"></div>
+    <!-- Staff -->
+    <div id="staff" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0;">Order Queue</h2>
+        <button class="primary" onclick="loadOrders()">Refresh</button>
+        <div id="queue" style="margin-top:1rem;"></div>
+      </div>
     </div>
-    <div class="card">
-      <h3>Recent Lots</h3>
-      <div id="lotsList"></div>
+
+    <!-- Grower -->
+    <div id="grower" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0;">Submit Available Lot</h2>
+        <input id="strain" placeholder="Strain name">
+        <input id="quantity" type="number" placeholder="Quantity (grams)">
+        <input id="price" type="number" step="0.01" placeholder="Suggested price">
+        <input id="notes" placeholder="Notes for specials / deals">
+        <button class="primary" onclick="submitLot()">Submit Lot</button>
+        <div id="lotResult" style="margin-top:0.5rem; color:#2d6a4f;"></div>
+      </div>
+      <div class="card">
+        <h3>Your Submitted Lots</h3>
+        <div id="lotsList"></div>
+      </div>
+    </div>
+
+    <!-- Deals -->
+    <div id="deals" class="hidden">
+      <div class="card">
+        <h2 style="margin-top:0;">Specials from Growers</h2>
+        <p>Deals built from available grower lots.</p>
+        <div id="dealsList"></div>
+      </div>
     </div>
   </div>
 
@@ -75,17 +100,18 @@
     let currentSpot = null;
 
     function show(view) {
-      document.getElementById('customer').classList.toggle('hidden', view !== 'customer');
-      document.getElementById('staff').classList.toggle('hidden', view !== 'staff');
-      document.getElementById('grower').classList.toggle('hidden', view !== 'grower');
+      ['customer','staff','grower','deals'].forEach(v => {
+        document.getElementById(v).classList.toggle('hidden', v !== view);
+      });
       document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
       event.target.classList.add('active');
       if (view === 'staff') loadOrders();
       if (view === 'grower') loadLots();
+      if (view === 'deals') loadDeals();
     }
 
     async function placeOrder() {
-      const res = await fetch('/api/orders', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}) });
+      const res = await fetch('/api/orders', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
       const data = await res.json();
       currentSpot = data.spotNumber;
       document.getElementById('spotDisplay').innerText = `Spot ${currentSpot}`;
@@ -101,17 +127,17 @@
         body: JSON.stringify({ spotNumber: currentSpot })
       });
       const data = await res.json();
-      document.getElementById('arriveMsg').innerText = data.message || 'Notified';
+      document.getElementById('arriveMsg').innerText = data.success ? 'Staff notified! They\'ll be out shortly.' : 'Error';
     }
 
     async function loadOrders() {
       const res = await fetch('/api/orders');
       const orders = await res.json();
       const html = orders.map(o => `
-        <div class="card" style="margin:0.5rem 0; background:${o.arrived ? '#e8f5e9' : '#fff'};">
+        <div class="card ${o.arrived ? 'status-arrived' : ''}" style="margin:0.5rem 0;">
           <strong>Spot ${o.spotNumber}</strong> — ${o.status}<br>
-          ${o.arrived ? '✅ Arrived' : 'Waiting'} 
-          ${o.status !== 'fulfilled' ? `<button onclick="fulfill(${o.id})">Mark Fulfilled</button>` : ''}
+          ${o.arrived ? '✅ Customer arrived' : 'Waiting for arrival'}
+          ${o.status !== 'fulfilled' ? `<br><button class="secondary" style="margin-top:0.5rem;" onclick="fulfill(${o.id})">Mark Fulfilled</button>` : '<br><small>Fulfilled</small>'}
         </div>
       `).join('');
       document.getElementById('queue').innerHTML = html || '<p>No orders yet</p>';
@@ -129,13 +155,17 @@
         price: document.getElementById('price').value,
         notes: document.getElementById('notes').value
       };
-      const res = await fetch('/api/grower/lots', {
+      if (!lot.strain) return;
+      await fetch('/api/grower/lots', {
         method: 'POST',
         headers: {'Content-Type':'application/json'},
         body: JSON.stringify(lot)
       });
-      const data = await res.json();
       document.getElementById('lotResult').innerText = 'Lot submitted!';
+      document.getElementById('strain').value = '';
+      document.getElementById('quantity').value = '';
+      document.getElementById('price').value = '';
+      document.getElementById('notes').value = '';
       loadLots();
     }
 
@@ -143,8 +173,25 @@
       const res = await fetch('/api/grower/lots');
       const lots = await res.json();
       document.getElementById('lotsList').innerHTML = lots.map(l => 
-        `<div>${l.strain} — ${l.quantity}g — $${l.price}<br><small>${l.notes || ''}</small></div>`
-      ).join('<hr>') || '<p>No lots yet</p>';
+        `<div style="padding:0.5rem 0; border-bottom:1px solid #eee;">
+          <strong>${l.strain}</strong> — ${l.quantity}g @ $${l.price}<br>
+          <small>${l.notes || 'No notes'}</small>
+        </div>`
+      ).join('') || '<p>No lots yet</p>';
+    }
+
+    async function loadDeals() {
+      const res = await fetch('/api/grower/lots');
+      const lots = await res.json();
+      const html = lots.map(l => {
+        const discount = l.notes && l.notes.toLowerCase().includes('special') ? '15% off' : '10% off';
+        return `<div class="card deal">
+          <strong>${l.strain}</strong><br>
+          ${discount} — from grower lot<br>
+          <small>${l.quantity}g available • $${l.price}</small>
+        </div>`;
+      }).join('');
+      document.getElementById('dealsList').innerHTML = html || '<p>No grower lots yet — submit some to create deals.</p>';
     }
   </script>
 </body>
