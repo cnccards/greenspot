@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Green Spot</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { color: #2d6a4f; }
+    .card { border: 1px solid #ccc; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+    button { background: #2d6a4f; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; }
+    input { padding: 0.5rem; margin: 0.5rem 0; width: 100%; max-width: 300px; }
+  </style>
+</head>
+<body>
+  <h1>Green Spot</h1>
+  <p>Spot-number pickup + grower collaboration for cannabis retail.</p>
+
+  <div class="card">
+    <h2>Customer: Place Order</h2>
+    <button onclick="placeOrder()">Place Pickup Order</button>
+    <div id="orderResult"></div>
+  </div>
+
+  <div class="card">
+    <h2>Staff: Lookup by Spot Number</h2>
+    <input id="spotInput" type="number" placeholder="Enter spot number">
+    <button onclick="lookupSpot()">Look Up</button>
+    <div id="lookupResult"></div>
+  </div>
+
+  <div class="card">
+    <h2>Grower: Submit Lot</h2>
+    <p>Coming soon — share inventory for specials.</p>
+  </div>
+
+  <script>
+    async function placeOrder() {
+      const res = await fetch('/api/orders', { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('orderResult').innerText = `Your spot number is: ${data.spotNumber}`;
+    }
+
+    async function lookupSpot() {
+      const spot = document.getElementById('spotInput').value;
+      const res = await fetch(`/api/orders/spot/${spot}`);
+      const data = await res.json();
+      document.getElementById('lookupResult').innerText = JSON.stringify(data);
+    }
+  </script>
+</body>
+</html>
