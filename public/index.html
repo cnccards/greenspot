@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Green Spot</title>
+  <title>Green Spot — Demo</title>
   <style>
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; max-width: 420px; margin: 0 auto; padding: 0; background: #f5f5f5; min-height: 100vh; }
     .header { background: white; padding: 1rem; text-align: center; border-bottom: 1px solid #eee; }
-    h1 { color: #2d6a4f; margin: 0; font-size: 1.4rem; }
+    h1 { color: #2d6a4f; margin: 0; font-size: 1.5rem; }
     .tagline { color: #666; font-size: 0.85rem; margin-top: 0.2rem; }
     .nav { display: flex; background: white; border-bottom: 1px solid #eee; overflow-x: auto; }
     .nav button { flex: 1; min-width: 70px; background: none; border: none; padding: 0.8rem 0.4rem; cursor: pointer; font-size: 0.85rem; color: #666; white-space: nowrap; }
@@ -27,23 +27,36 @@
     .status-arrived { background: #e8f5e9; }
     .deal { border-left: 4px solid #2d6a4f; }
     .value { background: #f0f7f4; border-radius: 8px; padding: 0.8rem; margin: 0.5rem 0; font-size: 0.9rem; }
+    .pitch { font-size: 0.95rem; line-height: 1.4; }
   </style>
 </head>
 <body>
   <div class="header">
     <h1>Green Spot</h1>
-    <div class="tagline">Spot pickup + grower deals in minutes</div>
+    <div class="tagline">Spot pickup + grower deals. Live demo.</div>
   </div>
   <div class="nav">
-    <button class="active" onclick="show('customer')">Customer</button>
+    <button class="active" onclick="show('pitch')">Pitch</button>
+    <button onclick="show('customer')">Customer</button>
     <button onclick="show('staff')">Staff</button>
     <button onclick="show('grower')">Grower</button>
     <button onclick="show('deals')">Deals</button>
   </div>
 
   <div class="content">
+    <!-- Pitch / Sales view -->
+    <div id="pitch">
+      <div class="card pitch">
+        <h2 style="margin-top:0; color:#2d6a4f;">Why dispensaries switch</h2>
+        <p><strong>Spot pickup that just works.</strong> Customer arrives, taps once, staff gets notified, order comes out. No radio, no confusion.</p>
+        <p><strong>Grower deals in one click.</strong> Growers share available lots. You turn them into specials instantly. No spreadsheets or phone tag.</p>
+        <p><strong>Simple enough to try today.</strong> No long onboarding. See the full flow in under a minute.</p>
+        <button class="primary" onclick="show('customer')">Try the Customer Flow</button>
+      </div>
+    </div>
+
     <!-- Customer -->
-    <div id="customer">
+    <div id="customer" class="hidden">
       <div class="value">Customers love it: arrive, tap once, order comes out. No app download required.</div>
       <div class="card" id="placeOrder">
         <h2 style="margin-top:0;">Ready for pickup?</h2>
@@ -100,8 +113,7 @@
       <div class="value">Retailers create specials from live grower inventory — no spreadsheets.</div>
       <div class="card">
         <h2 style="margin-top:0;">Specials from Growers</h2>
-        <button class="primary" onclick="loadDemo()">Load Demo Data</button>
-        <div id="dealsList" style="margin-top:1rem;"></div>
+        <div id="dealsList"></div>
       </div>
     </div>
   </div>
@@ -110,7 +122,7 @@
     let currentSpot = null;
 
     function show(view) {
-      ['customer','staff','grower','deals'].forEach(v => {
+      ['pitch','customer','staff','grower','deals'].forEach(v => {
         document.getElementById(v).classList.toggle('hidden', v !== view);
       });
       document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
@@ -198,27 +210,14 @@
         return `<div class="card deal">
           <strong>${l.strain}</strong> — ${discount}<br>
           <small>${l.quantity}g available • Suggested $${l.price}</small><br>
-          <button class="small" style="margin-top:0.5rem;" onclick="alert('Deal activated! (demo)')">Activate Deal</button>
+          <button class="small" style="margin-top:0.5rem;" onclick="alert('Deal activated! Customers will see this special.')">Activate Deal</button>
         </div>`;
       }).join('');
-      document.getElementById('dealsList').innerHTML = html || '<p>No grower lots yet. Load demo data or have a grower submit one.</p>';
+      document.getElementById('dealsList').innerHTML = html || '<p>No grower lots yet.</p>';
     }
 
-    async function loadDemo() {
-      const demos = [
-        { strain: 'Blue Dream', quantity: 500, price: 12.00, notes: 'Limited drop — special' },
-        { strain: 'OG Kush', quantity: 300, price: 14.50, notes: 'Fresh harvest' },
-        { strain: 'Gelato', quantity: 200, price: 16.00, notes: 'Premium smalls' }
-      ];
-      for (const d of demos) {
-        await fetch('/api/grower/lots', {
-          method: 'POST',
-          headers: {'Content-Type':'application/json'},
-          body: JSON.stringify(d)
-        });
-      }
-      loadDeals();
-    }
+    // Load initial views
+    show('pitch');
   </script>
 </body>
 </html>
