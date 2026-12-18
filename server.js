@@ -1,7 +1,6 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const { Pool } = require('pg');
 const path = require('path');
 
 const app = express();
@@ -11,38 +10,73 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Postgres pool (works with Render DATABASE_URL)
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
-});
+// In-memory store for demo (replace with Postgres later)
+let orders = [];
+let lots = [];
+let nextSpot = 1;
 
-// Health check
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', product: 'Green Spot' });
 });
 
-// Placeholder routes
-app.get('/api/orders', async (req, res) => {
-  res.json({ message: 'Order queue endpoint - coming soon' });
+// Place order and assign spot number
+app.post('/api/orders', (req, res) => {
+  const spotNumber = nextSpot++;
+  const order = {
+    id: orders.length + 1,
+    spotNumber,
+    status: 'pending',
+    arrived: false,
+    createdAt: new Date().toISOString(),
+    items: req.body.items || ['Sample order']
+  };
+  orders.push(order);
+  res.json({ spotNumber, orderId: order.id, message: 'Order placed' });
 });
 
-app.post('/api/orders', async (req, res) => {
-  // TODO: create order and assign spot number
-  const spotNumber = Math.floor(Math.random() * 900) + 100;
-  res.json({ spotNumber, message: 'Order placed' });
+// Customer arrival check-in
+app.post('/api/orders/arrive', (req, res) => {
+  const { spotNumber } = req.body;
+  const order = orders.find(o => o.spotNumber == spotNumber);
+  if (!order) return res.status(404).json({ error: 'Spot not found' });
+  order.arrived = true;
+  order.status = 'arrived';
+  res.json({ success: true, spotNumber, message: 'Staff notified' });
 });
 
-app.get('/api/orders/spot/:spotNumber', async (req, res) => {
-  res.json({ message: `Lookup for spot ${req.params.spotNumber}` });
+// Get all orders (staff queue)
+app.get('/api/orders', (req, res) => {
+  res.json(orders);
 });
 
-app.get('/api/grower/lots', async (req, res) => {
-  res.json({ message: 'Grower inventory lots' });
+// Lookup by spot
+app.get('/api/orders/spot/:spotNumber', (req, res) => {
+  const order = orders.find(o => o.spotNumber == req.params.spotNumber);
+  if (!order) return res.status(404).json({ error: 'Not found' });
+  res.json(order);
 });
 
-app.post('/api/grower/lots', async (req, res) => {
-  res.json({ message: 'Lot submitted' });
+// Mark order fulfilled
+app.post('/api/orders/:id/fulfill', (req, res) => {
+  const order = orders.find(o => o.id == req.params.id);
+  if (!order) return res.status(404).json({ error: 'Not found' });
+  order.status = 'fulfilled';
+  res.json(order);
+});
+
+// Grower lots
+app.get('/api/grower/lots', (req, res) => {
+  res.json(lots);
+});
+
+app.post('/api/grower/lots', (req, res) => {
+  const lot = {
+    id: lots.length + 1,
+    ...req.body,
+    createdAt: new Date().toISOString()
+  };
+  lots.push(lot);
+  res.json(lot);
 });
 
 app.listen(port, () => {
