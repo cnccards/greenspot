@@ -9,13 +9,15 @@
     body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; max-width: 420px; margin: 0 auto; padding: 0; background: #f5f5f5; min-height: 100vh; }
     .header { background: white; padding: 1rem; text-align: center; border-bottom: 1px solid #eee; }
     h1 { color: #2d6a4f; margin: 0; font-size: 1.4rem; }
-    .nav { display: flex; background: white; border-bottom: 1px solid #eee; }
-    .nav button { flex: 1; background: none; border: none; padding: 0.8rem; cursor: pointer; font-size: 0.95rem; color: #666; }
+    .tagline { color: #666; font-size: 0.85rem; margin-top: 0.2rem; }
+    .nav { display: flex; background: white; border-bottom: 1px solid #eee; overflow-x: auto; }
+    .nav button { flex: 1; min-width: 70px; background: none; border: none; padding: 0.8rem 0.4rem; cursor: pointer; font-size: 0.85rem; color: #666; white-space: nowrap; }
     .nav button.active { color: #2d6a4f; border-bottom: 2px solid #2d6a4f; font-weight: 600; }
     .content { padding: 1rem; }
     .card { background: white; border-radius: 12px; padding: 1.2rem; margin: 0.8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
     button.primary { background: #2d6a4f; color: white; border: none; padding: 0.8rem 1.2rem; border-radius: 8px; cursor: pointer; font-size: 1rem; width: 100%; }
     button.secondary { background: #e9ecef; color: #333; border: none; padding: 0.5rem 0.8rem; border-radius: 6px; cursor: pointer; font-size: 0.85rem; }
+    button.small { background: #2d6a4f; color: white; border: none; padding: 0.4rem 0.7rem; border-radius: 6px; cursor: pointer; font-size: 0.8rem; }
     input { padding: 0.7rem; margin: 0.4rem 0; width: 100%; border: 1px solid #ddd; border-radius: 8px; font-size: 1rem; }
     .success-title { color: #2d6a4f; font-size: 1.5rem; font-weight: 700; line-height: 1.3; margin: 0.5rem 0; }
     .subtitle { color: #555; margin: 0.8rem 0; }
@@ -24,10 +26,14 @@
     .hidden { display: none; }
     .status-arrived { background: #e8f5e9; }
     .deal { border-left: 4px solid #2d6a4f; }
+    .value { background: #f0f7f4; border-radius: 8px; padding: 0.8rem; margin: 0.5rem 0; font-size: 0.9rem; }
   </style>
 </head>
 <body>
-  <div class="header"><h1>Green Spot</h1></div>
+  <div class="header">
+    <h1>Green Spot</h1>
+    <div class="tagline">Spot pickup + grower deals in minutes</div>
+  </div>
   <div class="nav">
     <button class="active" onclick="show('customer')">Customer</button>
     <button onclick="show('staff')">Staff</button>
@@ -38,6 +44,7 @@
   <div class="content">
     <!-- Customer -->
     <div id="customer">
+      <div class="value">Customers love it: arrive, tap once, order comes out. No app download required.</div>
       <div class="card" id="placeOrder">
         <h2 style="margin-top:0;">Ready for pickup?</h2>
         <p>Place an order and get your spot number.</p>
@@ -62,6 +69,7 @@
 
     <!-- Staff -->
     <div id="staff" class="hidden">
+      <div class="value">Staff see arrivals instantly. No radio calls, no confusion.</div>
       <div class="card">
         <h2 style="margin-top:0;">Order Queue</h2>
         <button class="primary" onclick="loadOrders()">Refresh</button>
@@ -71,6 +79,7 @@
 
     <!-- Grower -->
     <div id="grower" class="hidden">
+      <div class="value">Growers: share a lot in under a minute. Retailers turn it into a deal with one click.</div>
       <div class="card">
         <h2 style="margin-top:0;">Submit Available Lot</h2>
         <input id="strain" placeholder="Strain name">
@@ -88,10 +97,11 @@
 
     <!-- Deals -->
     <div id="deals" class="hidden">
+      <div class="value">Retailers create specials from live grower inventory — no spreadsheets.</div>
       <div class="card">
         <h2 style="margin-top:0;">Specials from Growers</h2>
-        <p>Deals built from available grower lots.</p>
-        <div id="dealsList"></div>
+        <button class="primary" onclick="loadDemo()">Load Demo Data</button>
+        <div id="dealsList" style="margin-top:1rem;"></div>
       </div>
     </div>
   </div>
@@ -127,7 +137,7 @@
         body: JSON.stringify({ spotNumber: currentSpot })
       });
       const data = await res.json();
-      document.getElementById('arriveMsg').innerText = data.success ? 'Staff notified! They\'ll be out shortly.' : 'Error';
+      document.getElementById('arriveMsg').innerText = data.success ? "Staff notified! They'll be out shortly." : 'Error';
     }
 
     async function loadOrders() {
@@ -161,7 +171,7 @@
         headers: {'Content-Type':'application/json'},
         body: JSON.stringify(lot)
       });
-      document.getElementById('lotResult').innerText = 'Lot submitted!';
+      document.getElementById('lotResult').innerText = 'Lot submitted! Retailers can turn this into a deal instantly.';
       document.getElementById('strain').value = '';
       document.getElementById('quantity').value = '';
       document.getElementById('price').value = '';
@@ -177,21 +187,37 @@
           <strong>${l.strain}</strong> — ${l.quantity}g @ $${l.price}<br>
           <small>${l.notes || 'No notes'}</small>
         </div>`
-      ).join('') || '<p>No lots yet</p>';
+      ).join('') || '<p>No lots yet — submit one above</p>';
     }
 
     async function loadDeals() {
       const res = await fetch('/api/grower/lots');
       const lots = await res.json();
       const html = lots.map(l => {
-        const discount = l.notes && l.notes.toLowerCase().includes('special') ? '15% off' : '10% off';
+        const discount = (l.notes && l.notes.toLowerCase().includes('special')) ? '15% off' : '10% off';
         return `<div class="card deal">
-          <strong>${l.strain}</strong><br>
-          ${discount} — from grower lot<br>
-          <small>${l.quantity}g available • $${l.price}</small>
+          <strong>${l.strain}</strong> — ${discount}<br>
+          <small>${l.quantity}g available • Suggested $${l.price}</small><br>
+          <button class="small" style="margin-top:0.5rem;" onclick="alert('Deal activated! (demo)')">Activate Deal</button>
         </div>`;
       }).join('');
-      document.getElementById('dealsList').innerHTML = html || '<p>No grower lots yet — submit some to create deals.</p>';
+      document.getElementById('dealsList').innerHTML = html || '<p>No grower lots yet. Load demo data or have a grower submit one.</p>';
+    }
+
+    async function loadDemo() {
+      const demos = [
+        { strain: 'Blue Dream', quantity: 500, price: 12.00, notes: 'Limited drop — special' },
+        { strain: 'OG Kush', quantity: 300, price: 14.50, notes: 'Fresh harvest' },
+        { strain: 'Gelato', quantity: 200, price: 16.00, notes: 'Premium smalls' }
+      ];
+      for (const d of demos) {
+        await fetch('/api/grower/lots', {
+          method: 'POST',
+          headers: {'Content-Type':'application/json'},
+          body: JSON.stringify(d)
+        });
+      }
+      loadDeals();
     }
   </script>
 </body>
