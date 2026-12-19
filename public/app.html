@@ -3,196 +3,102 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Green Spot — Loyalty & Sales</title>
+  <title>Green Spot Product</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: #f4f6f8; color: #1a1a1a; }
-    .topbar { background: #1b4332; color: white; padding: 0.8rem 1.5rem; display: flex; justify-content: space-between; align-items: center; }
-    .layout { display: flex; min-height: calc(100vh - 52px); }
-    .sidebar { width: 210px; background: #081c15; color: #d8f3dc; padding: 1rem 0; }
-    .sidebar a { display: block; padding: 0.65rem 1rem; color: #d8f3dc; text-decoration: none; font-size: 0.9rem; }
-    .sidebar a.active, .sidebar a:hover { background: #1b4332; }
+    body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: #f4f6f8; }
+    .topbar { background: #1b4332; color: white; padding: 0.8rem 1.5rem; display: flex; justify-content: space-between; }
+    .layout { display: flex; min-height: calc(100vh - 50px); }
+    .sidebar { width: 200px; background: #081c15; color: #d8f3dc; padding: 1rem 0; }
+    .sidebar a { display: block; padding: 0.6rem 1rem; color: #d8f3dc; text-decoration: none; font-size: 0.85rem; }
+    .sidebar a:hover, .sidebar a.active { background: #1b4332; }
     .main { flex: 1; padding: 1.2rem; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
-    .stat-card { background: white; padding: 0.9rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
-    .stat-card h3 { font-size: 0.75rem; color: #666; text-transform: uppercase; }
-    .stat-card .value { font-size: 1.5rem; font-weight: 700; color: #2d6a4f; }
     .card { background: white; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
-    .insight { background: #e8f5e9; padding: 0.8rem; border-radius: 8px; margin: 0.5rem 0; }
     button.primary { background: #2d6a4f; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; }
-    button.small { background: #2d6a4f; color: white; border: none; padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; font-size: 0.75rem; }
     .hidden { display: none; }
-    input, select, textarea { padding: 0.5rem; margin: 0.3rem 0; width: 100%; border: 1px solid #ddd; border-radius: 6px; }
-    .preview { background: #f8f9fa; padding: 1rem; border-radius: 8px; margin-top: 0.5rem; font-size: 0.9rem; }
-    @media (max-width: 700px) { .sidebar { display: none; } }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #eee; }
+    input, select { padding: 0.4rem; margin: 0.2rem 0; width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+    .ai { background: #e8f5e9; padding: 0.8rem; border-radius: 8px; }
   </style>
 </head>
 <body>
-  <div class="topbar">
-    <div style="font-weight:700;">Green Spot</div>
-    <a href="/" style="color:#95d5b2; text-decoration:none;">Landing</a>
-  </div>
+  <div class="topbar"><strong>Green Spot Product</strong><a href="/" style="color:#95d5b2; text-decoration:none;">Home</a></div>
   <div class="layout">
     <div class="sidebar">
-      <a href="#" class="active" onclick="show('dashboard');return false;">Dashboard</a>
-      <a href="#" onclick="show('loyalty');return false;">Loyalty & Marketing</a>
-      <a href="#" onclick="show('builder');return false;">Custom Special Builder</a>
-      <a href="#" onclick="show('segments');return false;">Segments</a>
-      <a href="#" onclick="show('menu');return false;">Customer Menu</a>
-      <a href="#" onclick="show('deals');return false;">Deal Review</a>
+      <a href="#" class="active" onclick="show('inventory');return false;">Inventory</a>
+      <a href="#" onclick="show('register');return false;">Register</a>
+      <a href="#" onclick="show('compliance');return false;">Compliance</a>
+      <a href="#" onclick="show('ai');return false;">Native AI</a>
+      <a href="#" onclick="show('loyalty');return false;">Loyalty</a>
       <a href="#" onclick="show('pickup');return false;">Spot Pickup</a>
-      <a href="#" onclick="show('grower');return false;">Grower Lots</a>
     </div>
     <div class="main">
-      <div id="dashboard">
-        <h2 style="margin-bottom:1rem;">Dashboard</h2>
-        <div class="stats">
-          <div class="stat-card"><h3>Repeat Rate</h3><div class="value">38%</div></div>
-          <div class="stat-card"><h3>Est. Lift</h3><div class="value">+$4.2k</div></div>
-          <div class="stat-card"><h3>Active Specials</h3><div class="value">3</div></div>
-          <div class="stat-card"><h3>Campaigns Sent</h3><div class="value" id="campCount">0</div></div>
-        </div>
-        <div class="insight" id="insightBox">Loading...</div>
-      </div>
-
-      <div id="loyalty" class="hidden">
-        <h2>Loyalty & Personalized Specials</h2>
+      <div id="inventory"><h2>Inventory + Lab Data</h2><div class="card" id="invTable"></div></div>
+      <div id="register" class="hidden">
+        <h2>Register / Checkout</h2>
         <div class="card">
-          <label>Customer</label>
-          <select id="custSelect" onchange="loadLoyalty()">
-            <option>Alex</option><option>Sam</option><option>Jordan</option><option>Taylor</option>
-          </select>
-          <div id="loyaltyResult"></div>
-          <button class="primary" style="margin-top:0.8rem;" onclick="sendSpecial()">Send Special to This Customer</button>
-          <div id="sendResult" style="margin-top:0.5rem; color:#2d6a4f;"></div>
+          <select id="regItem"><option>Blue Dream</option><option>OG Kush</option><option>Gelato</option></select>
+          <select id="regPay"><option value="cash">Cash</option><option value="pin_debit">PIN Debit</option><option value="ach">ACH / Pay-by-Bank</option></select>
+          <button class="primary" onclick="checkout()">Complete Sale</button>
+          <div id="receipt" style="margin-top:1rem;"></div>
         </div>
       </div>
-
-      <div id="builder" class="hidden">
-        <h2>Custom Special Builder</h2>
+      <div id="compliance" class="hidden">
+        <h2>Compliance Check</h2>
         <div class="card">
-          <label>Strain / Product</label>
-          <select id="bStrain"><option>Blue Dream</option><option>OG Kush</option><option>Gelato</option></select>
-          <label>Discount %</label>
-          <input id="bDiscount" type="number" value="15" min="5" max="50">
-          <label>Audience</label>
-          <select id="bAudience">
-            <option value="past">Past buyers of this strain</option>
-            <option value="all">All customers</option>
-            <option value="new">New customers only</option>
-          </select>
-          <label>Message preview</label>
-          <div class="preview" id="msgPreview">Hey Alex! Blue Dream is 15% off — you bought this before. Grab it today.</div>
-          <button class="primary" style="margin-top:0.8rem;" onclick="buildAndSend()">Create & Send Special</button>
-          <div id="builderResult" style="margin-top:0.5rem; color:#2d6a4f;"></div>
+          <select id="compCust"><option value="1">Alex</option><option value="2">Sam</option><option value="3">Jordan</option></select>
+          <button class="primary" onclick="checkCompliance()">Run Check</button>
+          <div id="compResult" style="margin-top:0.8rem;"></div>
         </div>
       </div>
-
-      <div id="segments" class="hidden">
-        <h2>Customer Segments</h2>
-        <div class="card" id="segmentList"></div>
-      </div>
-
-      <div id="menu" class="hidden">
-        <h2>Customer Menu</h2>
-        <div class="card">
-          <label>View as:</label>
-          <select id="menuCust" onchange="loadMenu()"><option value="">Guest</option><option>Alex</option><option>Sam</option><option>Jordan</option></select>
-        </div>
-        <div id="menuGrid" style="display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:0.8rem;"></div>
-      </div>
-
-      <div id="deals" class="hidden"><h2>Deal Review</h2><div class="card" id="dealList"></div></div>
-      <div id="pickup" class="hidden"><h2>Spot Pickup</h2><div class="card"><button class="primary" onclick="placeOrder()">Place Order</button><div id="conf" class="hidden" style="margin-top:1rem;">Spot <strong id="spotNum"></strong> <button class="primary" onclick="arrive()">I'm Here</button><div id="arriveMsg"></div></div></div></div>
-      <div id="grower" class="hidden"><h2>Grower Lots</h2><div class="card"><input id="strain" placeholder="Strain"><input id="quantity" type="number" placeholder="Grams"><input id="price" type="number" step="0.01" placeholder="Price"><input id="notes" placeholder="Notes"><button class="primary" onclick="submitLot()">Submit</button><div id="lotsList" style="margin-top:1rem;"></div></div></div>
+      <div id="ai" class="hidden"><h2>Native AI Suggestions</h2><div class="card ai" id="aiResult">Loading...</div></div>
+      <div id="loyalty" class="hidden"><h2>Loyalty</h2><div class="card" id="loyResult"></div></div>
+      <div id="pickup" class="hidden"><h2>Spot Pickup</h2><div class="card"><button class="primary" onclick="placePickup()">New Pickup</button><div id="pickupResult"></div></div></div>
     </div>
   </div>
-
   <script>
-    let currentSpot = null;
-    function show(view) {
-      ['dashboard','loyalty','builder','segments','menu','deals','pickup','grower'].forEach(v => document.getElementById(v).classList.toggle('hidden', v !== view));
+    function show(v) {
+      ['inventory','register','compliance','ai','loyalty','pickup'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== v));
       document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
       event.target.classList.add('active');
-      if (view === 'dashboard') loadDashboard();
-      if (view === 'loyalty') loadLoyalty();
-      if (view === 'segments') loadSegments();
-      if (view === 'menu') loadMenu();
-      if (view === 'deals') loadDeals();
-      if (view === 'grower') loadLots();
+      if (v === 'inventory') loadInventory();
+      if (v === 'ai') loadAI();
+      if (v === 'loyalty') loadLoyalty();
     }
-    document.getElementById('bStrain').onchange = document.getElementById('bDiscount').oninput = document.getElementById('bAudience').onchange = updatePreview;
-    function updatePreview() {
-      const s = document.getElementById('bStrain').value;
-      const d = document.getElementById('bDiscount').value;
-      const a = document.getElementById('bAudience').value;
-      const who = a === 'past' ? 'you bought this before' : a === 'new' ? 'welcome offer' : 'limited time';
-      document.getElementById('msgPreview').innerText = `Hey! ${s} is ${d}% off — ${who}. Grab it today at Green Spot.`;
+    async function loadInventory() {
+      const data = await (await fetch('/api/v1/inventory')).json();
+      document.getElementById('invTable').innerHTML = '<table><tr><th>Strain</th><th>Batch</th><th>THC%</th><th>Qty</th><th>Price</th><th>Lab</th></tr>' +
+        data.map(i => `<tr><td>${i.strain}</td><td>${i.batchId||''}</td><td>${i.thc}</td><td>${i.quantity}</td><td>$${i.price}</td><td>${i.labResult}</td></tr>`).join('') + '</table>';
     }
-    async function loadDashboard() {
-      const ins = await (await fetch('/api/marketing/insights')).json();
-      document.getElementById('insightBox').innerHTML = `<strong>${ins.message}</strong><br><br>${ins.topOpportunity}<br><br><em>${ins.estimatedMonthlyLift}</em>`;
-      const camps = await (await fetch('/api/campaigns')).json();
-      document.getElementById('campCount').innerText = camps.length;
+    async function checkout() {
+      const item = document.getElementById('regItem').value;
+      const pay = document.getElementById('regPay').value;
+      const res = await fetch('/api/v1/checkout', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ items: [item], paymentMethod: pay }) });
+      const order = await res.json();
+      document.getElementById('receipt').innerHTML = `<strong>Sale complete</strong><br>Total: $${order.total} (tax $${order.tax})<br>Payment: ${order.paymentMethod}<br>Spot: ${order.spotNumber}`;
+    }
+    async function checkCompliance() {
+      const id = document.getElementById('compCust').value;
+      const res = await fetch('/api/v1/compliance/check', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ customerId: id, items: ['item'] }) });
+      const data = await res.json();
+      document.getElementById('compResult').innerHTML = `Approved: ${data.approved}<br>Limit remaining: ${data.purchaseLimitRemaining}g<br>ID verified: ${data.idVerified}<br>${data.message}`;
+    }
+    async function loadAI() {
+      const data = await (await fetch('/api/v1/ai/suggestions')).json();
+      document.getElementById('aiResult').innerHTML = '<strong>Deal suggestions:</strong><br>' + data.dealSuggestions.join('<br>') +
+        '<br><br><strong>Alerts:</strong><br>' + data.inventoryAlerts.join('<br>') +
+        '<br><br><strong>Loyalty:</strong><br>' + data.loyaltyOpportunity;
     }
     async function loadLoyalty() {
-      const cust = document.getElementById('custSelect').value;
-      const data = await (await fetch(`/api/loyalty/${cust}`)).json();
-      let html = `<p><strong>Bought before:</strong> ${data.past.join(', ') || 'None'}</p>`;
-      if (data.onSaleNow.length) html += `<div class="insight">On sale now: ${data.onSaleNow.map(l => l.strain).join(', ')}</div>`;
-      document.getElementById('loyaltyResult').innerHTML = html;
+      const data = await (await fetch('/api/loyalty/Alex')).json();
+      document.getElementById('loyResult').innerHTML = 'Past: ' + data.past.join(', ') + '<br>On sale: ' + data.onSaleNow.map(x => x.strain).join(', ');
     }
-    async function sendSpecial() {
-      const cust = document.getElementById('custSelect').value;
-      await fetch('/api/campaigns', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ type: 'personalized', audience: cust }) });
-      document.getElementById('sendResult').innerText = 'Sent! Estimated lift: 12-18% repeat orders';
-      loadDashboard();
+    async function placePickup() {
+      const data = await (await fetch('/api/orders', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' })).json();
+      document.getElementById('pickupResult').innerHTML = 'Spot number: <strong>' + data.spotNumber + '</strong>';
     }
-    async function buildAndSend() {
-      const payload = { type: 'custom', strain: document.getElementById('bStrain').value, discount: document.getElementById('bDiscount').value, audience: document.getElementById('bAudience').value };
-      await fetch('/api/campaigns', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-      document.getElementById('builderResult').innerText = 'Custom special created and sent!';
-      loadDashboard();
-    }
-    async function loadSegments() {
-      const segs = await (await fetch('/api/segments')).json();
-      document.getElementById('segmentList').innerHTML = segs.map(s => `<div style="padding:0.6rem 0; border-bottom:1px solid #eee;"><strong>${s.name}</strong> — ${s.past.join(', ')} <button class="small" onclick="sendTo('${s.name}')">Send</button></div>`).join('');
-    }
-    async function sendTo(name) {
-      await fetch('/api/campaigns', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ type: 'segment', audience: name }) });
-      alert('Sent to ' + name);
-      loadDashboard();
-    }
-    async function loadMenu() {
-      const lots = await (await fetch('/api/grower/lots')).json();
-      document.getElementById('menuGrid').innerHTML = lots.map(l => `<div style="background:white; border-radius:8px; padding:0.5rem;"><strong>${l.strain}</strong><br>$${l.price}</div>`).join('');
-    }
-    async function loadDeals() {
-      const lots = await (await fetch('/api/grower/lots')).json();
-      document.getElementById('dealList').innerHTML = lots.map(l => `<div>${l.strain} — ${l.notes || ''}</div>`).join('');
-    }
-    async function placeOrder() {
-      const data = await (await fetch('/api/orders', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})).json();
-      currentSpot = data.spotNumber;
-      document.getElementById('spotNum').innerText = currentSpot;
-      document.getElementById('conf').classList.remove('hidden');
-    }
-    async function arrive() {
-      await fetch('/api/orders/arrive', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({spotNumber: currentSpot})});
-      document.getElementById('arriveMsg').innerText = 'Staff notified';
-    }
-    async function submitLot() {
-      const lot = { strain: document.getElementById('strain').value, quantity: +document.getElementById('quantity').value, price: +document.getElementById('price').value, notes: document.getElementById('notes').value };
-      if (!lot.strain) return;
-      await fetch('/api/grower/lots', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(lot)});
-      ['strain','quantity','price','notes'].forEach(id => document.getElementById(id).value='');
-      loadLots();
-    }
-    async function loadLots() {
-      const lots = await (await fetch('/api/grower/lots')).json();
-      document.getElementById('lotsList').innerHTML = lots.map(l => `<div>${l.strain}</div>`).join('');
-    }
-    show('dashboard');
+    show('inventory');
   </script>
 </body>
 </html>
