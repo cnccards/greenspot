@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store setup questions</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f4f6f5; color: #1d2b24; margin: 0; }
+  main { max-width: 760px; margin: 0 auto; padding: 1.25rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .3rem; }
+  .card { background: #fff; border: 1px solid #dde5e0; border-radius: 12px; padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
+  .muted { color: #5b6b63; font-size: .92rem; }
+  .ok { color: #1f7a4d; font-weight: 600; }
+  .no { color: #9b1c1c; font-weight: 600; }
+  .warn { color: #8a5a00; font-weight: 600; }
+  input, select, textarea { box-sizing: border-box; padding: .5rem .65rem; border: 1px solid #c8d3cc; border-radius: 8px; font: inherit; }
+  input.wide { width: 100%; }
+  button { background: #2d6a4f; color: #fff; border: 0; border-radius: 8px; padding: .55rem 1rem; font: inherit; cursor: pointer; }
+  button.ghost { background: #fff; color: #2d6a4f; border: 1px solid #2d6a4f; }
+  .item { border-top: 1px solid #eef2ef; padding: .9rem 0; display: flex; flex-direction: column; gap: .35rem; }
+  .item:first-child { border-top: 0; }
+  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .err { color: #9b1c1c; min-height: 1.2rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Setup questions</h1>
+  <p class="muted">Answer each question from your state's official source or your license, and say where it comes from. Green Spot CS checks each answer before your store can use the feature it unlocks. You can do this during onboarding, and CS can help finish it.</p>
+  <div class="card" id="noSignIn" hidden>
+    <p>Sign in to the store app first, then come back here.</p>
+    <p><a href="/app.html">Open the store app</a></p>
+  </div>
+  <div class="card" id="panel" hidden>
+    <div class="row" style="justify-content:space-between;">
+      <label class="muted">Store <select id="storePick"></select></label>
+      <span class="muted" id="progress"></span>
+    </div>
+    <div id="items" style="margin-top:.6rem;"></div>
+    <div class="err" id="err" role="alert"></div>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const token = () => sessionStorage.getItem('gsAdminToken') || '';
+  let stores = [];
+  let current = null;
+
+  async function call(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token(), ...(opts.headers || {}) } });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+  const errText = r => (r.data && r.data.error) || ('Request failed (' + r.status + ')');
+
+  async function start() {
+    if (!token()) { $('noSignIn').hidden = false; return; }
+    const r = await call('/api/v1/session');
+    if (!r.ok) { $('noSignIn').hidden = false; return; }
+    stores = r.data.stores || [];
+    if (!stores.length) { $('err').textContent = 'No stores are set up for your login yet.'; $('panel').hidden = false; return; }
+    $('storePick').innerHTML = stores.map(s => `<option value="${s.id}">${esc(s.name)} (${esc(s.state || 'no state')})</option>`).join('');
+    $('storePick').onchange = () => load(Number($('storePick').value));
+    $('panel').hidden = false;
+    load(stores[0].id);
+  }
+
+  async function load(id) {
+    $('err').textContent = '';
+    const r = await call(`/api/v1/store-setup/${id}`);
+    if (!r.ok) { $('err').textContent = errText(r); return; }
+    current = r.data;
+    const open = current.items.filter(i => i.status !== 'confirmed').length;
+    $('progress').textContent = open ? `${open} still to answer or confirm` : 'All answered and confirmed';
+    $('items').innerHTML = current.items.map(item).join('');
+  }
+
+  function field(i) {
+    const v = i.answer ? i.answer.value : '';
+    if (i.kind === 'yesno') return `<select data-f><option value="false" ${v === false ? 'selected' : ''}>No</option><option value="true" ${v === true ? 'selected' : ''}>Yes</option></select>`;
+    if (i.kind === 'choice') return `<select data-f>${i.choices.map(c => `<option value="${c.value}" ${v === c.value ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`;
+    if (i.kind === 'percent') return `<input type="number" step="0.01" min="0" max="50" data-f value="${v === '' ? '' : esc((v * 100).toFixed(2))}" style="width:120px;"> %`;
+    if (i.kind === 'number') return `<input type="number" step="0.5" min="1" data-f value="${esc(v)}" style="width:120px;"> grams`;
+    return `<textarea class="wide" data-f rows="2" maxlength="500">${esc(v)}</textarea>`;
+  }
+
+  function item(i) {
+    const badge = i.status === 'confirmed' ? '<span class="ok">Confirmed by Green Spot</span>' : i.status === 'answered' ? '<span class="warn">Answered, waiting for Green Spot</span>' : '<span class="no">Not answered</span>';
+    const needed = i.neededFor === 'always' ? '' : ` <span class="muted">Needed to turn on ${esc(i.neededFor.replace(/_/g, ' '))}.</span>`;
+    return `<div class="item" data-item="${esc(i.id)}">
+      <div class="row" style="justify-content:space-between;"><b>${esc(i.label)}</b>${badge}</div>
+      <span class="muted">${esc(i.help)}${needed}</span>
+      <div class="row">${field(i)}</div>
+      <input type="text" class="wide" data-src maxlength="300" placeholder="Where this comes from (state page, letter, license)" value="${i.answer ? esc(i.answer.source) : ''}">
+      <div class="row"><button data-save>Save answer</button></div>
+    </div>`;
+  }
+
+  document.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-save]');
+    if (!btn) return;
+    const row = btn.closest('[data-item]');
+    const id = row.dataset.item;
+    const item = current.items.find(i => i.id === id);
+    const el = row.querySelector('[data-f]');
+    let value = el.value;
+    if (item.kind === 'yesno') value = value === 'true';
+    if (item.kind === 'choice' || item.kind === 'number') value = Number(value);
+    if (item.kind === 'percent') value = Number(value);
+    const body = { value, source: row.querySelector('[data-src]').value.trim() };
+    const r = await call(`/api/v1/store-setup/${current.storeId}/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+    if (!r.ok) { $('err').textContent = errText(r); return; }
+    $('err').textContent = '';
+    current.items = r.data.items;
+    load(current.storeId);
+  });
+
+  start();
+</script>
+</body>
+</html>

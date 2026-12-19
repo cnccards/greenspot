@@ -9,6 +9,8 @@ const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts')
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
 const { rulesFor, isStateCode } = require('./lib/jurisdictions');
+const setupLib = require('./lib/setup');
+const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
 const { PERMISSIONS, ALL_PERMISSIONS, hasPermission, mergeBuiltIns, OWNER_ROLE } = require('./lib/roles');
 const { sendEmail } = require('./lib/mailer');
 const { createThrottle, createRateLimit } = require('./lib/throttle');
@@ -245,11 +247,21 @@ const canSeeStore = (req, sid) => !(req.staff && req.staff.storeIds) || req.staf
 const inScope = (req, storeId) => canSeeStore(req, storeId) && (!scopeStore(req) || storeId === scopeStore(req));
 const findLot = (key, sid) => inventory.find(i => i.storeId === sid && (i.sku === key || i.strain === key));
 // A store's rules: the state's placeholder rules, replaced by the figures Green Spot confirmed for that store.
+// Medical and concentrate figures, from answers Green Spot has confirmed for this store.
+function setupRules(st) {
+  const mt = confirmedValue(st, 'medical_tax_rate');
+  return {
+    medicalTaxRate: mt,
+    medicalDelivery: confirmedValue(st, 'medical_delivery') === true,
+    medicalMinAge: confirmedValue(st, 'medical_min_age') || 21,
+    concentrateLimitGrams: confirmedValue(st, 'concentrate_limit') || 24,
+  };
+}
 function storeRules(st) {
-  const base = rulesFor(st ? st.state : null);
+  const base = { ...rulesFor(st ? st.state : null), ...setupRules(st) };
   if (!st || !st.rulesConfirmed) return base;
   const c = st.rulesConfirmed;
-  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, medicalTaxRate: c.medicalTaxRate, medicalDelivery: c.medicalDelivery === true, verified: true, confirmedAt: c.at, confirmedSource: c.source };
+  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, verified: true, confirmedAt: c.at, confirmedSource: c.source, ...setupRules(st) };
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
@@ -310,7 +322,8 @@ app.get('/api/v1/inventory/:id', (req, res) => {
 app.post('/api/v1/inventory', requireAdmin, requirePerm('stock_edit'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this stock is for' });
-  const item = { id: nextInventoryId++, ...req.body, storeId: sid };
+  const category = ['flower', 'concentrate'].includes((req.body || {}).category) ? req.body.category : undefined;
+  const item = { id: nextInventoryId++, ...req.body, category, storeId: sid };
   inventory.push(item);
   res.json(item);
 });
@@ -336,11 +349,12 @@ app.put('/api/v1/data/demo', requireAdmin, requirePerm('sample_data_manage'), (r
 // All-or-nothing: every line is validated before any stock is removed.
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
 // Checks a scanned ID against the store's age rule. Keeps only what the record needs.
-function verifyIdScan(raw, st) {
+function verifyIdScan(raw, st, medical) {
   const id = parseId(raw);
   if (!id.ok) return { error: id.error };
   const rules = storeRules(st);
-  if (id.age < rules.ageMin) return { error: `The customer is under ${rules.ageMin}. This sale cannot go ahead.` };
+  const minAge = medical ? rules.medicalMinAge : rules.ageMin;
+  if (id.age < minAge) return { error: `The customer is under ${minAge}. This sale cannot go ahead.` };
   return { idCheck: { checkedAt: new Date().toISOString(), state: id.state, licenseLast4: id.licenseLast4, age: id.age, expires: id.expires } };
 }
 
@@ -348,8 +362,9 @@ function verifyIdScan(raw, st) {
 function parseMedical(med, st, fulfilment) {
   if (!med) return { medical: null };
   if (!featureOn(st.id, 'medical')) return { status: 409, error: 'Medical sales are not turned on for this store yet' };
-  if (!st.rulesConfirmed || st.rulesConfirmed.medicalTaxRate === undefined) return { status: 409, error: 'Green Spot has not confirmed the medical tax rate for this store' };
-  if (fulfilment === 'delivery' && !st.rulesConfirmed.medicalDelivery) return { status: 409, error: 'Medical delivery is not confirmed for this store yet. Pick up at the counter instead.' };
+  const rules = storeRules(st);
+  if (rules.medicalTaxRate === undefined) return { status: 409, error: 'Green Spot has not confirmed the medical setup for this store yet (tax rate, registry check, and age).' };
+  if (fulfilment === 'delivery' && !rules.medicalDelivery) return { status: 409, error: 'Medical delivery is not confirmed for this store yet. Pick up inside or curbside instead.' };
   const registryId = String(med.registryId || '').trim();
   if (!/^[A-Za-z0-9-]{6,20}$/.test(registryId)) return { status: 400, error: 'Enter the registry ID from the patient or caregiver certification' };
   if (!['patient', 'caregiver'].includes(med.role)) return { status: 400, error: 'Say whether the buyer is the patient or a designated caregiver' };
@@ -385,7 +400,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   }
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
-  const checked = verifyIdScan(req.body.idScan, store);
+  const checked = verifyIdScan(req.body.idScan, store, !!(req.body && req.body.medical));
   if (checked.error) return res.status(400).json({ error: checked.error });
   const idCheck = checked.idCheck;
 
@@ -414,6 +429,10 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (totalGrams > cap) {
     return res.status(409).json({ error: `This sale is ${totalGrams} g. The limit per transaction is ${cap} g. Split it or lower the amount.` });
   }
+  const concentrateGrams = lines.filter(l => l.inv.category !== 'flower').reduce((sum, l) => sum + l.grams, 0);
+  if (concentrateGrams > storeRules(store).concentrateLimitGrams) {
+    return res.status(409).json({ error: `Concentrates in this sale are ${concentrateGrams} g. The limit is ${storeRules(store).concentrateLimitGrams} g. Lots not tagged as flower count as concentrate.` });
+  }
   for (const [inv, grams] of needed) {
     if (inv.quantity < grams) {
       return res.status(409).json({ error: `Insufficient stock for ${inv.strain}: ${inv.quantity}g available, ${grams}g requested` });
@@ -435,7 +454,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const netSubtotal = round2(subtotal - discountTotal);
 
   const rules = storeRules(store);
-  const rate = medical ? store.rulesConfirmed.medicalTaxRate : rules.taxRate;
+  const rate = medical ? storeRules(store).medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
 
@@ -910,14 +929,8 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   if (!(limit > 0) || limit > 1000) return res.status(400).json({ error: 'Purchase limit must be grams above 0' });
   if (!(taxRate >= 0) || taxRate > 0.5) return res.status(400).json({ error: 'Tax rate must be between 0% and 50%' });
   if (typeof body.source !== 'string' || !/^https:\/\//.test(body.source.trim())) return res.status(400).json({ error: 'Give the official source web address (https://)' });
-  const medicalDelivery = body.medicalDelivery === true;
-  let medicalTaxRate;
-  if (body.medicalTaxRate !== undefined && body.medicalTaxRate !== null && body.medicalTaxRate !== '') {
-    medicalTaxRate = Number(body.medicalTaxRate);
-    if (!(medicalTaxRate >= 0) || medicalTaxRate > 0.5) return res.status(400).json({ error: 'Medical tax rate must be between 0% and 50%' });
-  }
   const confirmed = {
-    ageMin, onlinePurchaseLimitGrams: limit, taxRate, medicalTaxRate, medicalDelivery, source: body.source.trim().slice(0, 300),
+    ageMin, onlinePurchaseLimitGrams: limit, taxRate, source: body.source.trim().slice(0, 300),
     note: String(body.note || '').trim().slice(0, 300), at: new Date().toISOString(), by: 'Green Spot',
   };
   st.rulesConfirmed = confirmed;
@@ -985,6 +998,51 @@ app.post('/api/v1/cs/issues/:id(\\d+)/reply', requireGreenSpotAdmin, (req, res) 
   res.json(visibleIssue(issue, true));
 });
 
+// Setup questions. The store's owner or admin answers with a source; Green Spot CS confirms. Only confirmed answers count.
+const setupStatus = a => !a ? 'open' : a.confirmedAt ? 'confirmed' : 'answered';
+const setupView = st => SETUP_ITEMS.map(i => {
+  const a = (st.setup || {})[i.id] || null;
+  return { id: i.id, label: i.label, help: i.help, kind: i.kind, choices: i.choices || null, neededFor: i.needed_for, answer: a ? { value: a.value, source: a.source, answeredBy: a.answeredBy, answeredAt: a.answeredAt, confirmedBy: a.confirmedBy || null, confirmedAt: a.confirmedAt || null } : null, status: setupStatus(a) };
+});
+app.get('/api/v1/store-setup/:id(\\d+)', requireAdmin, requirePerm('settings_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  res.json({ storeId: st.id, storeName: st.name, state: st.state, items: setupView(st) });
+});
+app.put('/api/v1/store-setup/:id(\\d+)/:item', requireAdmin, requirePerm('settings_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const item = SETUP_ITEMS.find(i => i.id === req.params.item);
+  if (!item) return res.status(404).json({ error: 'Unknown question' });
+  const body = req.body || {};
+  const source = String(body.source || '').trim().slice(0, 300);
+  if (source.length < 3) return res.status(400).json({ error: 'Add where this answer comes from (a state page, a letter, or your license)' });
+  const parsed = parseAnswer(item, body.value);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const now = new Date().toISOString();
+  st.setup = { ...(st.setup || {}), [item.id]: { value: parsed.value, source, answeredBy: req.staff.name || 'Owner', answeredAt: now, confirmedAt: null, confirmedBy: null } };
+  st.updatedAt = now;
+  res.json({ storeId: st.id, items: setupView(st) });
+});
+app.get('/api/v1/cs/setup', requireGreenSpotAdmin, (req, res) => {
+  res.json(stores.map(st => ({ storeId: st.id, storeName: st.name, state: st.state, items: setupView(st) })));
+});
+app.put('/api/v1/cs/setup/:id(\\d+)/:item/confirm', requireGreenSpotAdmin, (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  const item = SETUP_ITEMS.find(i => i.id === req.params.item);
+  if (!item) return res.status(404).json({ error: 'Unknown question' });
+  const a = (st.setup || {})[item.id];
+  if (!a) return res.status(409).json({ error: 'The store has not answered this yet' });
+  const now = new Date().toISOString();
+  const confirmed = (req.body || {}).confirmed !== false;
+  a.confirmedAt = confirmed ? now : null;
+  a.confirmedBy = confirmed ? 'Green Spot CS' : null;
+  const note = String((req.body || {}).note || '').trim().slice(0, 300);
+  auditLog.push({ at: now, method: 'PUT', path: `/api/v1/cs/setup/${st.id}/${item.id}/confirm`, status: 200, grantId: null, by: 'Green Spot', change: { setup: item.id, confirmed }, store: st.name, note });
+  res.json({ storeId: st.id, items: setupView(st) });
+});
+
 // Features are off until Green Spot's admin or CS team turns them on for a store, after checking that store's setup.
 app.put('/api/v1/stores/:id(\\d+)/features', requireGreenSpotAdmin, (req, res) => {
   const st = storeById(req.params.id);
@@ -996,7 +1054,13 @@ app.put('/api/v1/stores/:id(\\d+)/features', requireGreenSpotAdmin, (req, res) =
     if (typeof body[key] !== 'boolean') return res.status(400).json({ error: `${key} must be true or false` });
     changes[key] = body[key];
   }
-  if (!Object.keys(changes).length) return res.status(400).json({ error: 'Send delivery and/or stateTracking as true or false' });
+  if (!Object.keys(changes).length) return res.status(400).json({ error: 'Send delivery, stateTracking, or medical as true or false' });
+  const needs = { medical: 'medical', delivery: 'delivery', stateTracking: 'state_tracking' };
+  for (const [key, on] of Object.entries(changes)) {
+    if (!on) continue;
+    const missing = missingFor(st, needs[key]);
+    if (missing.length) return res.status(409).json({ error: `Green Spot needs these confirmed first: ${missing.join('; ')}` });
+  }
   st.features = { ...DEFAULT_FEATURES, ...(st.features || {}), ...changes };
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
   auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/features`, status: 200, grantId: null, by: 'Green Spot', change: changes, store: st.name, note });
@@ -1256,8 +1320,8 @@ app.get('/api/account/orders', requireAccount, (req, res) => {
 app.get('/api/account/options', (req, res) => {
   const sid = resolveStore(req) || (stores.length === 1 ? stores[0].id : null);
   const st = sid ? storeById(sid) : null;
-  const medicalOn = !!st && featureOn(sid, 'medical') && !!st.rulesConfirmed && st.rulesConfirmed.medicalTaxRate !== undefined;
-  res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null, medical: medicalOn, medicalDelivery: medicalOn && st.rulesConfirmed.medicalDelivery === true && featureOn(sid, 'delivery') });
+  const medicalOn = !!st && featureOn(sid, 'medical') && storeRules(st).medicalTaxRate !== undefined;
+  res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null, medical: medicalOn, medicalDelivery: medicalOn && storeRules(st).medicalDelivery && featureOn(sid, 'delivery') });
 });
 
 app.post('/api/account/orders', requireAccount, (req, res) => {
@@ -1303,6 +1367,10 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
   const cap = medical ? Math.max(rules.onlinePurchaseLimitGrams, medical.supplyGrams) : rules.onlinePurchaseLimitGrams;
   if (totalGrams > cap) {
     return res.status(400).json({ error: `Online orders are limited to ${cap} g per transaction` });
+  }
+  const concentrateGrams = [...need].filter(([inv]) => inv.category !== 'flower').reduce((sum, [, grams]) => sum + grams, 0);
+  if (concentrateGrams > rules.concentrateLimitGrams) {
+    return res.status(400).json({ error: `Concentrates in this order are ${concentrateGrams} g. The limit is ${rules.concentrateLimitGrams} g.` });
   }
   for (const [inv, grams] of need) {
     if (inv.quantity < grams) return res.status(409).json({ error: `Not enough ${inv.strain} left (${inv.quantity} g)` });
@@ -1374,7 +1442,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before you hand over the order." });
-  const checked = verifyIdScan(req.body.idScan, storeById(o.storeId) || stores[0]);
+  const checked = verifyIdScan(req.body.idScan, storeById(o.storeId) || stores[0], o.saleType === 'medical');
   if (checked.error) return res.status(400).json({ error: checked.error });
 
   const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), discounts);
@@ -1388,7 +1456,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (medicalOrder && String((req.body || {}).registryLast4 || '') !== (o.medical || {}).registryLast4) {
     return res.status(400).json({ error: 'Check the registry ID on the certification. The last four digits do not match this order.' });
   }
-  const rate = medicalOrder ? (st.rulesConfirmed || {}).medicalTaxRate : rules.taxRate;
+  const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   Object.assign(o, {
     status: 'completed', paymentMethod: method, subtotal, discount, tax,

@@ -108,6 +108,7 @@
   ];
   let overview = null;
   let issuesCache = [];
+  let setupCache = {};
 
   async function call(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': sessionStorage.getItem(KEY) || '', ...(opts.headers || {}) };
@@ -131,12 +132,19 @@
   async function refresh() {
     const r = await call('/api/v1/cs/overview');
     if (r.ok) overview = r.data;
+    await loadSetup();
     await loadIssues();
     render();
   }
   async function loadAll() {
+    await loadSetup();
     await loadIssues();
     render();
+  }
+  async function loadSetup() {
+    const r = await call('/api/v1/cs/setup');
+    setupCache = {};
+    if (r.ok) r.data.forEach(x => { setupCache[x.storeId] = x.items; });
   }
   async function loadIssues() {
     const r = await call('/api/v1/cs/issues');
@@ -198,12 +206,11 @@
           <label>Minimum age <input type="number" min="18" max="25" step="1" data-f="age" value="${st.confirmed ? esc(st.confirmed.ageMin) : (sug ? esc(sug.ageMin) : 21)}"></label>
           <label>Online limit (grams) <input type="number" min="1" step="0.5" data-f="limit" value="${val('onlinePurchaseLimitGrams', 'onlinePurchaseLimitGrams')}"></label>
           <label>Tax rate (%) <input type="number" min="0" max="50" step="0.01" data-f="tax" value="${val('taxRate', 'taxRate', 100)}"></label>
-          <label>Medical tax rate (%) <input type="number" min="0" max="50" step="0.01" data-f="medtax" value="${st.confirmed && st.confirmed.medicalTaxRate != null ? esc((st.confirmed.medicalTaxRate * 100).toFixed(2)) : ''}" placeholder="Only for medical sales"></label>
         </div>
-        <label class="switch" style="border:0; padding:.4rem 0 0;"><input type="checkbox" data-f="meddel" ${st.confirmed && st.confirmed.medicalDelivery ? 'checked' : ''} style="margin-top:.2rem;"><span><b>Medical delivery allowed</b><br><span class="muted">Only tick this if the state's rules for this store confirm medical delivery. Customers can't pick medical delivery until you do.</span></span></label>
         <label class="muted" style="display:block;margin-top:.6rem;">Official source web address (https://)
           <input type="text" class="wide" data-f="source" placeholder="https://..." value="${st.confirmed ? esc(st.confirmed.source) : (sug ? esc(sug.source) : '')}">
         </label>
+        ${setupBlock(st.id)}
         <div class="row" style="margin-top:.6rem;">
           <button data-act="rules">${st.confirmed ? 'Update confirmed rules' : 'Confirm these rules'}</button>
           ${st.confirmed ? '<button class="ghost" data-act="clear">Clear rules</button>' : ''}
@@ -222,6 +229,52 @@
         </div>
       </div>`;
     }).join('') || '<p class="muted">No stores yet.</p>';
+  }
+
+  const KIND_HELP = { percent: '%', number: 'grams', text: '' };
+  function setupField(item, current) {
+    const v = current ? current.value : '';
+    if (item.kind === 'yesno') return `<select data-sval><option value="false" ${v === false ? 'selected' : ''}>No</option><option value="true" ${v === true ? 'selected' : ''}>Yes</option></select>`;
+    if (item.kind === 'choice') return `<select data-sval>${item.choices.map(c => `<option value="${c.value}" ${v === c.value ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select>`;
+    if (item.kind === 'percent') return `<input type="number" step="0.01" min="0" max="50" data-sval value="${v === '' ? '' : esc((v * 100).toFixed(2))}" style="width:110px;"> %`;
+    if (item.kind === 'number') return `<input type="number" step="0.5" min="1" data-sval value="${esc(v)}" style="width:110px;"> grams`;
+    return `<input type="text" class="wide" data-sval value="${esc(v)}" maxlength="500">`;
+  }
+  function setupBlock(storeId) {
+    const items = setupCache[storeId] || [];
+    const open = items.filter(i => i.status !== 'confirmed').length;
+    return `<details style="margin:.6rem 0;"><summary><b>Setup questions</b> ${open ? `<span class="warn">${open} to finish</span>` : '<span class="ok">all confirmed</span>'}</summary>
+      ${items.map(i => `
+        <div class="switch" data-setup="${esc(i.id)}" style="flex-direction:column; gap:.3rem;">
+          <div class="row" style="justify-content:space-between; width:100%;"><b>${esc(i.label)}</b>
+            <span class="${i.status === 'confirmed' ? 'ok' : i.status === 'answered' ? 'warn' : 'no'}">${i.status === 'confirmed' ? 'Confirmed' : i.status === 'answered' ? 'Answered, not confirmed' : 'Open'}</span></div>
+          <span class="muted">${esc(i.help)}${i.neededFor !== 'always' ? ' Needed for ' + esc(i.neededFor.replace('_', ' ')) + '.' : ''}</span>
+          <div class="row" style="width:100%;">${setupField(i, i.answer)}
+            <input type="text" class="wide" data-ssource placeholder="Where this comes from (state page, letter, license)" value="${i.answer ? esc(i.answer.source) : ''}"></div>
+          <div class="row"><button class="ghost" data-act="setup-save" data-item="${esc(i.id)}">Save answer</button>
+            ${i.answer && i.status !== 'confirmed' ? `<button data-act="setup-confirm" data-item="${esc(i.id)}">Confirm</button>` : ''}
+            ${i.status === 'confirmed' ? `<button class="ghost" data-act="setup-undo" data-item="${esc(i.id)}">Undo confirm</button>` : ''}</div>
+        </div>`).join('') || '<p class="muted">No questions loaded.</p>'}
+    </details>`;
+  }
+  async function setupAction(storeId, itemId, card, action) {
+    $('saveErr').textContent = '';
+    const row = card.querySelector(`[data-setup="${itemId}"]`);
+    let r;
+    if (action === 'save') {
+      const sel = row.querySelector('[data-sval]');
+      const kind = (setupCache[storeId] || []).find(i => i.id === itemId).kind;
+      let value = sel.value;
+      if (kind === 'yesno') value = sel.value === 'true';
+      if (kind === 'choice' || kind === 'number' || kind === 'percent') value = Number(sel.value);
+      if (kind === 'percent') value = value / 100;
+      const body = { value: kind === 'percent' ? value * 100 : value, source: row.querySelector('[data-ssource]').value.trim() };
+      r = await call(`/api/v1/store-setup/${storeId}/${itemId}`, { method: 'PUT', body: JSON.stringify(body) });
+    } else {
+      r = await call(`/api/v1/cs/setup/${storeId}/${itemId}/confirm`, { method: 'PUT', body: JSON.stringify({ confirmed: action === 'confirm' }) });
+    }
+    if (!r.ok) { $('saveErr').textContent = errText(r); return; }
+    await refresh();
   }
 
   function renderIssues() {
@@ -257,6 +310,9 @@
     if (action === 'clear') return clearRules(card.dataset.store, card);
     if (action === 'features') return saveFeatures(card.dataset.store, card);
     if (action === 'reply') return sendReply(card.dataset.issue, card);
+    if (action === 'setup-save') return setupAction(card.dataset.store, act.dataset.item, card, 'save');
+    if (action === 'setup-confirm') return setupAction(card.dataset.store, act.dataset.item, card, 'confirm');
+    if (action === 'setup-undo') return setupAction(card.dataset.store, act.dataset.item, card, 'undo');
   });
 
   function showTab(name) {
@@ -270,8 +326,7 @@
       ageMin: Number(g('age')), onlinePurchaseLimitGrams: Number(g('limit')),
       taxRate: Number(g('tax')) / 100, source: g('source').trim(), note: g('note') || '',
     };
-    if (g('medtax') !== '') body.medicalTaxRate = Number(g('medtax')) / 100;
-    body.medicalDelivery = card.querySelector('[data-f="meddel"]').checked;
+
     const r = await call(`/api/v1/stores/${id}/rules`, { method: 'PUT', body: JSON.stringify(body) });
     if (!r.ok) { $('saveErr').textContent = errText(r); return; }
     await refresh();

@@ -373,6 +373,17 @@ const account = (suffix) => ({
   password: 'correct horse battery', ageConfirmed: true,
 });
 const bearer = token => ({ Authorization: 'Bearer ' + token });
+// Answers and confirms setup questions for a store, the way the owner and CS would.
+const confirmSetup = async (storeId, answers) => {
+  for (const [id, value] of Object.entries(answers)) {
+    const put = await json('PUT', `/api/v1/store-setup/${storeId}/${id}`, { value, source: 'State page, checked in test' }, admin);
+    if (put.status !== 200) throw new Error(`answer ${id}: ${put.status} ${JSON.stringify(put.body)}`);
+    const ok = await json('PUT', `/api/v1/cs/setup/${storeId}/${id}/confirm`, { confirmed: true }, admin);
+    if (ok.status !== 200) throw new Error(`confirm ${id}: ${ok.status}`);
+  }
+};
+const DELIVERY_SETUP = { delivery_rules: 'Brooklyn, 9am to 9pm, driver checks ID' };
+const MEDICAL_SETUP = { medical_tax_rate: 3.15, medical_registry_check: 'State verification tool and the certification', medical_min_age: 21, medical_delivery: false };
 const qtyOf = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
 
 test('online accounts stay closed until the store sets its state', async () => {
@@ -867,6 +878,7 @@ test('delivery and state tracking stay off until Green Spot turns them on for a 
   assert.deepStrictEqual(st.features, { delivery: false, stateTracking: false, medical: false });
   const bad = await json('PUT', '/api/v1/stores/1/features', { delivery: 'yes' }, admin);
   assert.strictEqual(bad.status, 400);
+  await confirmSetup(1, DELIVERY_SETUP);
   const on = await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
   assert.strictEqual(on.status, 200);
   assert.strictEqual(on.body.features.delivery, true);
@@ -880,6 +892,7 @@ test('a delivery needs a full address, and is only handed over at the door after
   const t = bearer(made.body.token);
   const off = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' }, storeId: 1 }, t);
   assert.strictEqual(off.status, 409, 'delivery is refused while it is turned off');
+  await confirmSetup(1, DELIVERY_SETUP);
   await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
   const noAddress = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '12', state: 'NY' }, storeId: 1 }, t);
   assert.strictEqual(noAddress.status, 400);
@@ -930,6 +943,7 @@ test('a register sale without an ID scan is refused', async () => {
 
 // ---------- delivery only within the store's state ----------
 test('customers see whether delivery is on, and delivery addresses must be in the store state', async () => {
+  await confirmSetup(1, DELIVERY_SETUP);
   await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
   const opts = await json('GET', '/api/account/options?storeId=1');
   assert.deepStrictEqual(opts.body, { delivery: true, storeState: 'NY', medical: false, medicalDelivery: false });
@@ -971,6 +985,7 @@ test('the CS overview needs the Green Spot admin key, and shows features with th
   assert.ok(r.body.checklist.items.length >= 6);
   assert.strictEqual(typeof r.body.checklist.ready, 'boolean');
   assert.ok(r.body.stores.every(st => 'features' in st && 'rules' in st));
+  await confirmSetup(1, DELIVERY_SETUP);
   const noted = await json('PUT', '/api/v1/stores/1/features', { delivery: true, note: 'Owner asked; state rules checked' }, admin);
   assert.strictEqual(noted.status, 200);
   const after = await json('GET', '/api/v1/cs/overview', undefined, admin);
@@ -1086,7 +1101,7 @@ test('medical sales need the switch, a medical tax rate, and a registry ID; the 
     const made = (await json('POST', '/api/v1/stores', { name: 'Medical Test', state: 'NY' }, admin)).body;
     const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' };
     await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
-    await json('POST', '/api/v1/inventory', { sku: 'MED-1', strain: 'Med Lot', quantity: 500, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+    await json('POST', '/api/v1/inventory', { sku: 'MED-1', strain: 'Med Lot', quantity: 500, price: 10, labResult: 'Pass', category: 'flower', storeId: made.id }, admin);
     const sale = body => json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 10 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...body }, admin);
     const medBody = { medical: { registryId: 'MMP-123456-7890', role: 'patient', supplyGrams: 120 } };
 
@@ -1097,12 +1112,12 @@ test('medical sales need the switch, a medical tax rate, and a registry ID; the 
 
     // Medical is off until CS switches it on
     assert.strictEqual((await sale(medBody)).status, 409);
-    await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true }, admin);
-
-    // Medical tax rate must be confirmed first
-    assert.strictEqual((await sale(medBody)).status, 409);
-    const withMedTax = await json('PUT', `/api/v1/stores/${made.id}/rules`, { ...rules, medicalTaxRate: 0.0315 }, admin);
-    assert.strictEqual(withMedTax.status, 200);
+    // The switch cannot go on until the medical setup questions are confirmed
+    const tooEarly = await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true }, admin);
+    assert.strictEqual(tooEarly.status, 409);
+    assert.match(tooEarly.body.error, /medical sales tax rate/i);
+    await confirmSetup(made.id, MEDICAL_SETUP);
+    assert.strictEqual((await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true }, admin)).status, 200);
 
     // Registry ID and role are required
     assert.strictEqual((await sale({ medical: { registryId: 'x', role: 'patient', supplyGrams: 120 } })).status, 400);
@@ -1130,9 +1145,9 @@ test('medical online orders: pickup needs the medical tax and the registry; deli
     const made = (await json('POST', '/api/v1/stores', { name: 'Medical Online', state: 'NY' }, admin)).body;
     const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' };
     await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
-    await json('POST', '/api/v1/inventory', { sku: 'MOL-1', strain: 'Med Online Lot', quantity: 500, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+    await json('POST', '/api/v1/inventory', { sku: 'MOL-1', strain: 'Med Online Lot', quantity: 500, price: 10, labResult: 'Pass', category: 'flower', storeId: made.id }, admin);
+    await confirmSetup(made.id, { ...MEDICAL_SETUP, ...DELIVERY_SETUP });
     await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true, delivery: true }, admin);
-    await json('PUT', `/api/v1/stores/${made.id}/rules`, { ...rules, medicalTaxRate: 0.0315 }, admin);
     const reg = await json('POST', '/api/account/register', account('medonline'));
     const h = bearer(reg.body.token);
     const medical = { registryId: 'MMP-99887766', role: 'patient', supplyGrams: 100 };
@@ -1142,7 +1157,7 @@ test('medical online orders: pickup needs the medical tax and the registry; deli
     const addr = { line1: '1 Main Street', city: 'Brooklyn', zip: '11201', state: 'NY' };
     const deliv = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
     assert.strictEqual(deliv.status, 409, 'medical delivery is blocked until CS confirms it');
-    await json('PUT', `/api/v1/stores/${made.id}/rules`, { ...rules, medicalTaxRate: 0.0315, medicalDelivery: true }, admin);
+    await confirmSetup(made.id, { medical_delivery: true });
     const deliv2 = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
     assert.strictEqual(deliv2.status, 201, JSON.stringify(deliv2.body));
     const opts = await json('GET', `/api/account/options?storeId=${made.id}`, undefined, {});
@@ -1182,6 +1197,33 @@ test('online pickup: inside at the counter, or curbside in my spot (customer tap
     const other = await json('POST', '/api/account/register', account('curbside-other'));
     const notYours = await json('POST', `/api/account/orders/${curb.body.id}/arrived`, undefined, bearer(other.body.token));
     assert.strictEqual(notYours.status, 404);
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
+});
+
+test('setup answers need a source, lose confirmation when changed, and the concentrate limit applies to concentrate lots', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const made = (await json('POST', '/api/v1/stores', { name: 'Setup Test', state: 'NY' }, admin)).body;
+    const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' };
+    await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
+    const noSource = await json('PUT', `/api/v1/store-setup/${made.id}/medical_min_age`, { value: 21, source: '' }, admin);
+    assert.strictEqual(noSource.status, 400, 'a source is required');
+    await confirmSetup(made.id, { concentrate_limit: 24 });
+    const changed = await json('PUT', `/api/v1/store-setup/${made.id}/concentrate_limit`, { value: 30, source: 'State page, revised' }, admin);
+    const row = changed.body.items.find(i => i.id === 'concentrate_limit');
+    assert.strictEqual(row.status, 'answered', 'a changed answer needs confirming again');
+    await json('POST', '/api/v1/inventory', { sku: 'CONC-1', strain: 'Concentrate Lot', quantity: 200, price: 10, labResult: 'Pass', category: 'concentrate', storeId: made.id }, admin);
+    await json('POST', '/api/v1/inventory', { sku: 'FLOW-1', strain: 'Flower Lot', quantity: 200, price: 10, labResult: 'Pass', category: 'flower', storeId: made.id }, admin);
+    // Confirmed limit is still 24, so 30 g of concentrate is refused
+    const conc = await json('POST', '/api/v1/checkout', { items: [{ sku: 'CONC-1', grams: 30 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id }, admin);
+    assert.strictEqual(conc.status, 409);
+    assert.match(conc.body.error, /Concentrates in this sale are 30 g/);
+    const flower = await json('POST', '/api/v1/checkout', { items: [{ sku: 'FLOW-1', grams: 30 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id }, admin);
+    assert.strictEqual(flower.status, 200, 'flower is not counted against the concentrate limit');
+    const cs = await json('GET', '/api/v1/cs/setup', undefined, admin);
+    assert.ok(cs.body.find(x => x.storeId === made.id), 'CS sees setup answers for every store');
   } finally {
     process.env.SALES_RULES_CHECK = 'off';
   }
