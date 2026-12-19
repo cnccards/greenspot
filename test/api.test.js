@@ -1103,7 +1103,7 @@ test('medical sales need the switch, a medical tax rate, and a registry ID; the 
     await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
     await json('POST', '/api/v1/inventory', { sku: 'MED-1', strain: 'Med Lot', quantity: 500, price: 10, labResult: 'Pass', category: 'flower', storeId: made.id }, admin);
     const sale = body => json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 10 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...body }, admin);
-    const medBody = { medical: { registryId: 'MMP-123456-7890', role: 'patient', supplyGrams: 120 } };
+    const medBody = { medical: { registryId: 'MMP-123456-7890', role: 'patient', supplyGrams: 120, verifiedInSystem: true } };
 
     // Adult-use sale over the 84 g limit is refused
     const big = await json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 90 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id }, admin);
@@ -1119,6 +1119,9 @@ test('medical sales need the switch, a medical tax rate, and a registry ID; the 
     await confirmSetup(made.id, MEDICAL_SETUP);
     assert.strictEqual((await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true }, admin)).status, 200);
 
+    const unchecked = await sale({ medical: { registryId: 'MMP-123456-7890', role: 'patient', supplyGrams: 120 } });
+    assert.strictEqual(unchecked.status, 400, 'staff must confirm the registry check in the state system');
+    assert.match(unchecked.body.error, /state dispensing system/);
     // Registry ID and role are required
     assert.strictEqual((await sale({ medical: { registryId: 'x', role: 'patient', supplyGrams: 120 } })).status, 400);
     assert.strictEqual((await sale({ medical: { registryId: 'MMP-123456-7890', role: 'friend', supplyGrams: 120 } })).status, 400);
@@ -1151,6 +1154,7 @@ test('medical online orders: pickup needs the medical tax and the registry; deli
     const reg = await json('POST', '/api/account/register', account('medonline'));
     const h = bearer(reg.body.token);
     const medical = { registryId: 'MMP-99887766', role: 'patient', supplyGrams: 100 };
+    const medicalChecked = { ...medical, verifiedInSystem: true };
     const pick = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 2 }], medical, storeId: made.id }, h);
     assert.strictEqual(pick.status, 201, JSON.stringify(pick.body));
     assert.strictEqual(pick.body.saleType, 'medical');
@@ -1158,16 +1162,18 @@ test('medical online orders: pickup needs the medical tax and the registry; deli
     const deliv = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
     assert.strictEqual(deliv.status, 409, 'medical delivery is blocked until CS confirms it');
     await confirmSetup(made.id, { medical_delivery: true });
-    const deliv2 = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
+    const deliv2 = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical: medicalChecked, storeId: made.id }, h);
     assert.strictEqual(deliv2.status, 201, JSON.stringify(deliv2.body));
     const opts = await json('GET', `/api/account/options?storeId=${made.id}`, undefined, {});
     assert.strictEqual(opts.body.medical, true);
     assert.strictEqual(opts.body.medicalDelivery, true);
     // Handover needs the last four digits to match
     await json('POST', '/api/orders/arrive', { spotNumber: pick.body.spotNumber }, admin);
-    const wrong = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '0000' }, admin);
+    const notChecked = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '7766' }, admin);
+    assert.strictEqual(notChecked.status, 400, 'handover needs the state system check');
+    const wrong = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '0000', verifiedInSystem: true }, admin);
     assert.strictEqual(wrong.status, 400);
-    const right = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '7766' }, admin);
+    const right = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '7766', verifiedInSystem: true }, admin);
     assert.strictEqual(right.status, 200, JSON.stringify(right.body));
     assert.strictEqual(right.body.taxRate, 0.0315);
   } finally {
@@ -1227,4 +1233,15 @@ test('setup answers need a source, lose confirmation when changed, and the conce
   } finally {
     process.env.SALES_RULES_CHECK = 'off';
   }
+});
+
+test('state facts are served with their source, and unknown states say so', async () => {
+  const ny = await json('GET', '/api/v1/state-facts/NY', undefined, admin);
+  assert.strictEqual(ny.status, 200);
+  assert.strictEqual(ny.body.facts.taxRate, 0.13);
+  assert.match(ny.body.facts.source, /^https:\/\//);
+  const other = await json('GET', '/api/v1/state-facts/WY', undefined, admin);
+  assert.strictEqual(other.body.facts, null);
+  const bad = await json('GET', '/api/v1/state-facts/ZZ', undefined, admin);
+  assert.strictEqual(bad.status, 400);
 });

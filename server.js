@@ -8,7 +8,7 @@ const { buildDemoDataset } = require('./lib/demo');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
-const { rulesFor, isStateCode } = require('./lib/jurisdictions');
+const { rulesFor, isStateCode, RESEARCH } = require('./lib/jurisdictions');
 const setupLib = require('./lib/setup');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
 const { PERMISSIONS, ALL_PERMISSIONS, hasPermission, mergeBuiltIns, OWNER_ROLE } = require('./lib/roles');
@@ -370,7 +370,7 @@ function parseMedical(med, st, fulfilment) {
   if (!['patient', 'caregiver'].includes(med.role)) return { status: 400, error: 'Say whether the buyer is the patient or a designated caregiver' };
   const supplyGrams = Number(med.supplyGrams);
   if (!(supplyGrams > 0)) return { status: 400, error: 'Enter the supply amount in grams from the certification (60-day supply)' };
-  return { medical: { registryLast4: registryId.slice(-4), role: med.role, supplyGrams } };
+  return { medical: { registryLast4: registryId.slice(-4), role: med.role, supplyGrams, verifiedInSystem: med.verifiedInSystem === true } };
 }
 
 // Every completed sale goes on the compliance queue. It keeps what a state tracking system needs, and no names.
@@ -408,6 +408,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const parsed = parseMedical(req.body.medical, store, 'counter');
   if (parsed.error) return res.status(parsed.status).json({ error: parsed.error });
   const medical = parsed.medical;
+  if (medical && !medical.verifiedInSystem) return res.status(400).json({ error: 'Check the registry ID in the state dispensing system, then confirm it on this sale.' });
 
   // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
   const needed = new Map(); // inventory item -> grams
@@ -723,6 +724,15 @@ function applyStoreFields(st, body) {
 }
 
 app.get('/api/v1/setup/status', (req, res) => res.json({ setUp: !!company }));
+
+// State facts we have sourced, for onboarding. Each has its source and date. Staff confirm them for the store.
+app.get('/api/v1/state-facts/:code', requireAdmin, (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  if (!isStateCode(code)) return res.status(400).json({ error: 'Enter a two-letter state code' });
+  const facts = RESEARCH[code];
+  if (!facts) return res.json({ state: code, facts: null, note: 'We have not sourced this state yet. Enter its figures from the state\'s official site.' });
+  res.json({ state: code, facts });
+});
 
 app.post('/api/v1/setup', (req, res) => {
   if (company) return res.status(409).json({ error: 'This system is already set up. Sign in instead.' });
@@ -1456,6 +1466,10 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (medicalOrder && String((req.body || {}).registryLast4 || '') !== (o.medical || {}).registryLast4) {
     return res.status(400).json({ error: 'Check the registry ID on the certification. The last four digits do not match this order.' });
   }
+  if (medicalOrder && (req.body || {}).verifiedInSystem !== true) {
+    return res.status(400).json({ error: 'Check the registry ID in the state dispensing system, then confirm it before handing over.' });
+  }
+  if (medicalOrder) o.medical.verifiedInSystem = true;
   const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   Object.assign(o, {

@@ -1080,7 +1080,19 @@
     // The scanner types the ID in and presses Enter. The ID is checked before the order is handed over.
     const idScan = window.prompt("Scan the customer's ID now. The scanner types it in, then Enter.");
     if (!idScan) { toast('The ID must be scanned before handover', true); return; }
-    const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify({ paymentMethod: m ? m.value : 'cash', idScan }) });
+    const body = { paymentMethod: m ? m.value : 'cash', idScan };
+    // Medical orders: check the registry ID in the state's dispensing system, then confirm here.
+    const all = await api('/api/v1/orders');
+    const order = all.ok ? (all.data || []).find(o => o.id == id) : null;
+    if (order && order.saleType === 'medical') {
+      const last4 = order.medical && order.medical.registryLast4;
+      const typed = window.prompt('Medical order. Type the last four characters of the registry ID on the certification to match it.');
+      if (typed !== last4) { toast('Those characters do not match this order', true); return; }
+      if (!window.confirm('Did you check this registry ID in the state dispensing system?')) { toast('Check the registry ID in the state system before handover', true); return; }
+      body.registryLast4 = typed;
+      body.verifiedInSystem = true;
+    }
+    const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
     toast(r.ok ? 'Pickup complete · ' + money(r.data.total) : errText(r), !r.ok);
     loadQueue();
   }
