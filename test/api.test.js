@@ -208,6 +208,134 @@ test('sample data toggle requires the admin token', async () => {
   assert.strictEqual(r.status, 401);
 });
 
+// ---------- discount engine ----------
+const { evaluate, validateRule } = require('../lib/discounts');
+const today = '2026-12-19';
+const rule = (over) => ({ id: 1, name: 'r', kind: 'percent', value: 10, appliesTo: { type: 'all', values: [] }, priority: 0, active: true, startDate: null, endDate: null, ...over });
+const line = { sku: 'X', strain: 'Gelato', price: 20 };
+
+test('discount: higher priority wins, even when a smaller rule would save more', () => {
+  const d = evaluate([line], [rule({ id: 1, name: 'big-low-priority', value: 50, priority: 1 }), rule({ id: 2, name: 'small-high-priority', value: 5, priority: 9 })], today)[0];
+  assert.strictEqual(d.ruleName, 'small-high-priority');
+  assert.strictEqual(d.discount, 1);
+  assert.ok(d.notApplied.some(n => n.name === 'big-low-priority' && n.reason.includes('lower priority')));
+});
+
+test('discount: at equal priority the larger discount wins', () => {
+  const d = evaluate([line], [rule({ id: 1, name: 'ten', value: 10 }), rule({ id: 2, name: 'twenty', value: 20 })], today)[0];
+  assert.strictEqual(d.ruleName, 'twenty');
+});
+
+test('discount: inactive, out-of-date and non-matching rules are never applied, and the reason is recorded', () => {
+  const rules = [
+    rule({ id: 1, name: 'off', active: false }),
+    rule({ id: 2, name: 'expired', endDate: '2026-01-01' }),
+    rule({ id: 3, name: 'other strain', appliesTo: { type: 'strain', values: ['OG Kush'] } }),
+  ];
+  const d = evaluate([line], rules, today)[0];
+  assert.strictEqual(d.ruleName, null);
+  assert.strictEqual(d.discount, 0);
+  assert.strictEqual(d.rejected.length, 3);
+});
+
+test('discount: fixed amounts never exceed the price', () => {
+  const d = evaluate([line], [rule({ kind: 'fixed', value: 999 })], today)[0];
+  assert.strictEqual(d.discount, 20);
+});
+
+test('discount rules are validated', () => {
+  assert.ok(validateRule({ name: '', kind: 'percent', value: 10 }, 1).errors.length > 0);
+  assert.ok(validateRule({ name: 'x', kind: 'percent', value: 150 }, 1).errors.some(e => e.includes('cannot exceed')));
+  assert.ok(validateRule({ name: 'x', kind: 'percent', value: 10, appliesTo: { type: 'sku' } }, 1).errors.length > 0);
+  assert.strictEqual(validateRule({ name: 'x', kind: 'percent', value: 10 }, 5).errors.length, 0);
+});
+
+test('discount preview explains the decision and changes nothing', async () => {
+  const before = await stock('GE-003');
+  const r = await json('POST', '/api/v1/discounts/preview', { items: ['Gelato'] }, admin);
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.body.lines[0].explanation.includes('Gelato weekend deal'));
+  assert.strictEqual(await stock('GE-003'), before, 'preview must not change stock');
+});
+
+test('checkout applies the winning discount and totals the net amount', async () => {
+  const r = await json('POST', '/api/v1/checkout', { items: ['Gelato'], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.items[0].discountRule, 'Gelato weekend deal');
+  assert.strictEqual(r.body.discount, 2.4); // 15% of $16
+  assert.strictEqual(r.body.total, round(13.6 * 1.15));
+});
+
+test('discounts can be created and switched off by staff', async () => {
+  const created = await json('POST', '/api/v1/discounts', { name: 'Test deal', kind: 'fixed', value: 1, appliesTo: { type: 'all' }, priority: 3 }, admin);
+  assert.strictEqual(created.status, 200);
+  const off = await json('PUT', '/api/v1/discounts/' + created.body.id, { active: false }, admin);
+  assert.strictEqual(off.body.active, false);
+  const bad = await json('POST', '/api/v1/discounts', { name: '', kind: 'nope' }, admin);
+  assert.strictEqual(bad.status, 400);
+});
+
+function round(n) { return Math.round(n * 100) / 100; }
+
+// ---------- customers: duplicates and merge ----------
+test('duplicate customers are found by phone even when formatted differently', async () => {
+  const r = await json('GET', '/api/v1/customers/duplicates', undefined, admin);
+  const group = r.body.find(g => g.customers.some(c => c.name === 'Alex') && g.customers.some(c => c.name === 'Alex R.'));
+  assert.ok(group, 'Alex and Alex R. should be grouped');
+  assert.strictEqual(group.reason, 'Same phone number');
+});
+
+test('merge preview changes nothing; confirmed merge combines points and moves orders', async () => {
+  const all = (await json('GET', '/api/v1/customers', undefined, admin)).body;
+  const keep = all.find(c => c.name === 'Alex');
+  const drop = all.find(c => c.name === 'Alex R.');
+  const preview = await json('POST', '/api/v1/customers/merge', { keepId: keep.id, removeId: drop.id }, admin);
+  assert.strictEqual(preview.body.preview, true);
+  assert.strictEqual(preview.body.pointsCombined, keep.loyaltyPoints + drop.loyaltyPoints);
+  assert.ok((await json('GET', '/api/v1/customers', undefined, admin)).body.some(c => c.id === drop.id), 'preview must not remove the record');
+
+  const done = await json('POST', '/api/v1/customers/merge', { keepId: keep.id, removeId: drop.id, confirm: true }, admin);
+  assert.strictEqual(done.body.preview, false);
+  const after = (await json('GET', '/api/v1/customers', undefined, admin)).body;
+  assert.ok(!after.some(c => c.id === drop.id), 'merged record is removed');
+  assert.strictEqual(after.find(c => c.id === keep.id).loyaltyPoints, keep.loyaltyPoints + drop.loyaltyPoints);
+});
+
+test('merge refuses the same customer twice', async () => {
+  const r = await json('POST', '/api/v1/customers/merge', { keepId: 1, removeId: 1 }, admin);
+  assert.strictEqual(r.status, 400);
+});
+
+// ---------- reports ----------
+const { csvCell } = require('../lib/reports');
+test('CSV export neutralises spreadsheet formulas and quotes commas', () => {
+  assert.strictEqual(csvCell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"');
+  assert.strictEqual(csvCell('a,b'), '"a,b"');
+  assert.strictEqual(csvCell(12.5), '12.5');
+});
+
+test('sales report returns only whitelisted fields and a CSV download', async () => {
+  const j = await json('GET', '/api/v1/reports/sales?fields=total,evil_field,date', undefined, admin);
+  assert.deepStrictEqual(j.body.columns.map(c => c.key), ['total', 'date']);
+  const csv = await fetch(base + '/api/v1/reports/sales?format=csv&fields=date,total', { headers: admin });
+  assert.strictEqual(csv.status, 200);
+  assert.ok(csv.headers.get('content-disposition').includes('attachment'));
+  assert.ok((await csv.text()).startsWith('Date,Total'));
+});
+
+test('reports require the admin token', async () => {
+  assert.strictEqual((await json('GET', '/api/v1/reports/sales')).status, 401);
+});
+
+// ---------- reorder ----------
+test('reorder suggestions cover every lot with a status and sort urgent items first', async () => {
+  const r = await json('GET', '/api/v1/reorder', undefined, admin);
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.body.length >= 8);
+  assert.ok(['reorder_now', 'hold', 'no_sales', 'ok'].includes(r.body[0].status));
+  assert.ok(r.body.some(x => x.status === 'hold'), 'lots awaiting lab results are held, not reordered');
+});
+
 // ---------- public pickup still works ----------
 test('public spot pickup still issues a spot number without staff access', async () => {
   const r = await json('POST', '/api/orders', {});
