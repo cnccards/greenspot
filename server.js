@@ -49,8 +49,8 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceQueue,
-    counters: { nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceQueue, supportIssues,
+    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
 
@@ -73,11 +73,13 @@ function restore(s) {
   supportGrants = s.supportGrants || [];
   auditLog = s.auditLog || [];
   complianceQueue = s.complianceQueue || [];
+  supportIssues = s.supportIssues || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
   nextGrantId = c.nextGrantId || 1;
   nextQueueId = c.nextQueueId || 1;
+  nextIssueId = c.nextIssueId || 1;
   nextStoreId = c.nextStoreId || (Math.max(0, ...stores.map(x => x.id)) + 1);
   nextStaffId = c.nextStaffId || (Math.max(0, ...staff.map(x => x.id)) + 1);
   nextRoleNum = c.nextRoleNum || 1;
@@ -222,6 +224,8 @@ let auditLog = [];                       // what support did while signed in: { 
 let nextGrantId = 1;
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let nextQueueId = 1;
+let supportIssues = [];                  // store questions and problems for Green Spot CS: { id, storeId, subject, status, messages }
+let nextIssueId = 1;
 
 const defaultStoreId = () => stores[0].id;
 const storeById = id => stores.find(s => s.id == id) || null;
@@ -885,6 +889,66 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   st.rulesConfirmed = confirmed;
   auditLog.push({ at: confirmed.at, method: 'PUT', path: `/api/v1/stores/${st.id}/rules`, status: 200, grantId: null, by: 'Green Spot', change: { rules: 'confirmed', ageMin, onlinePurchaseLimitGrams: limit, taxRate }, store: st.name, note: confirmed.note });
   res.json(publicStore(st));
+});
+
+// Copy one store's confirmed rules to other stores in the same state. Each store keeps its own record of who confirmed it.
+app.post('/api/v1/cs/rules/copy', requireGreenSpotAdmin, (req, res) => {
+  const from = storeById(Number((req.body || {}).fromStoreId));
+  if (!from || !from.rulesConfirmed) return res.status(400).json({ error: 'Pick a store with confirmed rules to copy from' });
+  const ids = Array.isArray((req.body || {}).toStoreIds) ? req.body.toStoreIds.map(Number) : [];
+  const copied = [], skipped = [];
+  for (const id of ids) {
+    const to = storeById(id);
+    if (!to || to.id === from.id) continue;
+    if (to.state !== from.state) { skipped.push({ id: to.id, name: to.name, reason: `State is ${to.state || 'not set'}, not ${from.state}` }); continue; }
+    const at = new Date().toISOString();
+    to.rulesConfirmed = { ...from.rulesConfirmed, copiedFrom: from.id, at, by: 'Green Spot' };
+    auditLog.push({ at, method: 'POST', path: '/api/v1/cs/rules/copy', status: 200, grantId: null, by: 'Green Spot', change: { rules: 'copied', from: from.id, ageMin: from.rulesConfirmed.ageMin, onlinePurchaseLimitGrams: from.rulesConfirmed.onlinePurchaseLimitGrams, taxRate: from.rulesConfirmed.taxRate }, store: to.name, note: `Copied from ${from.name}` });
+    copied.push({ id: to.id, name: to.name });
+  }
+  res.json({ copied, skipped });
+});
+
+// Store questions and problems. Staff write in; Green Spot CS answers. Each store sees only its own.
+const visibleIssue = (i, forCs) => ({ id: i.id, storeId: i.storeId, subject: i.subject, status: i.status, createdAt: i.createdAt, updatedAt: i.updatedAt, messages: i.messages, store: forCs ? (storeById(i.storeId) || {}).name : undefined });
+app.post('/api/v1/support-issues', requireAdmin, (req, res) => {
+  const body = req.body || {};
+  const sid = Number(body.storeId || (stores.length === 1 ? stores[0].id : 0));
+  const st = storeById(sid);
+  if (!st || !canSeeStore(req, st.id)) return res.status(400).json({ error: 'Choose which store this is about' });
+  const subject = String(body.subject || '').trim().slice(0, 120), text = String(body.text || '').trim().slice(0, 2000);
+  if (!subject || !text) return res.status(400).json({ error: 'Add a short subject and describe the problem' });
+  const now = new Date().toISOString();
+  const issue = { id: nextIssueId++, storeId: st.id, subject, status: 'open', createdAt: now, updatedAt: now, messages: [{ at: now, by: req.staff.name || 'Staff', text }] };
+  supportIssues.push(issue);
+  res.status(201).json(visibleIssue(issue));
+});
+app.get('/api/v1/support-issues', requireAdmin, (req, res) => {
+  res.json(supportIssues.filter(i => canSeeStore(req, i.storeId)).map(i => visibleIssue(i)).reverse());
+});
+app.post('/api/v1/support-issues/:id(\\d+)/reply', requireAdmin, (req, res) => {
+  const issue = supportIssues.find(i => i.id === Number(req.params.id));
+  if (!issue || !canSeeStore(req, issue.storeId)) return res.status(404).json({ error: 'Issue not found' });
+  const text = String((req.body || {}).text || '').trim().slice(0, 2000);
+  if (!text) return res.status(400).json({ error: 'Write a reply' });
+  const now = new Date().toISOString();
+  issue.messages.push({ at: now, by: req.staff.name || 'Staff', text });
+  issue.status = 'open'; issue.updatedAt = now;
+  res.json(visibleIssue(issue));
+});
+app.get('/api/v1/cs/issues', requireGreenSpotAdmin, (req, res) => {
+  res.json(supportIssues.map(i => visibleIssue(i, true)).reverse());
+});
+app.post('/api/v1/cs/issues/:id(\\d+)/reply', requireGreenSpotAdmin, (req, res) => {
+  const issue = supportIssues.find(i => i.id === Number(req.params.id));
+  if (!issue) return res.status(404).json({ error: 'Issue not found' });
+  const body = req.body || {};
+  const text = String(body.text || '').trim().slice(0, 2000);
+  const status = ['open', 'waiting', 'resolved'].includes(body.status) ? body.status : issue.status;
+  const now = new Date().toISOString();
+  if (text) issue.messages.push({ at: now, by: 'Green Spot CS', text });
+  issue.status = status; issue.updatedAt = now;
+  res.json(visibleIssue(issue, true));
 });
 
 // Features are off until Green Spot's admin or CS team turns them on for a store, after checking that store's setup.

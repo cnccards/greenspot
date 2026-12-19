@@ -6,61 +6,95 @@
 <title>Green Spot CS</title>
 <style>
   body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f4f6f5; color: #1d2b24; margin: 0; }
-  main { max-width: 900px; margin: 0 auto; padding: 1.5rem; }
+  main { max-width: 960px; margin: 0 auto; padding: 1.25rem; }
   h1 { font-size: 1.4rem; margin: 0 0 .2rem; }
-  h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
-  .card { background: #fff; border: 1px solid #dde5e0; border-radius: 10px; padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
-  .muted { color: #5b6b63; font-size: .9rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  .card { background: #fff; border: 1px solid #dde5e0; border-radius: 12px; padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
+  .muted { color: #5b6b63; font-size: .92rem; }
   .ok { color: #1f7a4d; font-weight: 600; }
   .no { color: #9b1c1c; font-weight: 600; }
-  input[type=password], input[type=text], textarea { width: 100%; box-sizing: border-box; padding: .55rem .7rem; border: 1px solid #c8d3cc; border-radius: 8px; font: inherit; }
+  .warn { color: #8a5a00; font-weight: 600; }
+  input[type=password], input[type=text], input[type=number], textarea, select { box-sizing: border-box; padding: .5rem .65rem; border: 1px solid #c8d3cc; border-radius: 8px; font: inherit; }
+  input.wide, textarea.wide { width: 100%; }
+  textarea { width: 100%; min-height: 4rem; }
   button { background: #2d6a4f; color: #fff; border: 0; border-radius: 8px; padding: .55rem 1rem; font: inherit; cursor: pointer; }
   button.ghost { background: #fff; color: #2d6a4f; border: 1px solid #2d6a4f; }
   button:disabled { opacity: .5; cursor: default; }
-  label.feature { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem 0; border-top: 1px solid #eef2ef; }
-  .store { border-top: 1px solid #eef2ef; padding-top: 1rem; margin-top: 1rem; }
-  .store:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .tabs { display: flex; gap: .4rem; flex-wrap: wrap; margin: 1rem 0; }
+  .tabs button { background: #fff; color: #2d6a4f; border: 1px solid #c8d3cc; }
+  .tabs button.on { background: #2d6a4f; color: #fff; border-color: #2d6a4f; }
+  .store { border: 1px solid #dde5e0; border-radius: 10px; padding: .9rem 1rem; margin-bottom: .8rem; }
   .tag { display: inline-block; font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: #eef2ef; color: #3e4f46; margin-left: .3rem; }
-  .err { color: #9b1c1c; min-height: 1.2rem; }
-  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
-  li { margin: .35rem 0; }
-  ul { padding-left: 1.2rem; }
+  .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-top: .6rem; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  .grid label { display: flex; flex-direction: column; gap: .2rem; font-size: .88rem; color: #5b6b63; }
+  .switch { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem 0; border-top: 1px solid #eef2ef; }
+  .err { color: #9b1c1c; min-height: 1.2rem; margin-top: .4rem; }
+  .issue { border: 1px solid #dde5e0; border-radius: 10px; padding: .8rem 1rem; margin-bottom: .7rem; }
+  .msg { background: #f7faf8; border-radius: 8px; padding: .5rem .7rem; margin: .4rem 0; }
+  .msg b { font-size: .85rem; }
+  ul.plain { list-style: none; padding: 0; margin: 0; }
+  ul.plain li { padding: .35rem 0; border-top: 1px solid #eef2ef; }
+  ul.plain li:first-child { border-top: 0; }
 </style>
 </head>
 <body>
 <main>
   <div class="card" id="signIn">
     <h1>Green Spot CS</h1>
-    <p class="muted">For Green Spot's support team only. Enter the Green Spot admin key for this dispensary's system. It stays in this browser tab.</p>
+    <p class="muted">For Green Spot's support team only. Enter the Green Spot admin key for this dispensary's system. It stays in this browser tab only.</p>
     <label for="csKey" class="muted">Admin key</label>
-    <input type="password" id="csKey" autocomplete="off">
-    <p class="row" style="margin-top:.8rem;"><button onclick="signIn()">Open</button></p>
+    <input type="password" id="csKey" class="wide" autocomplete="off">
+    <p class="row" style="margin-top:.8rem;"><button id="openBtn">Open</button></p>
     <div class="err" id="signInErr" role="alert"></div>
   </div>
 
   <div id="panel" hidden>
     <div class="row" style="justify-content:space-between;">
       <div><h1 id="companyName">Dispensary</h1><div class="muted" id="storageLine"></div></div>
-      <button class="ghost" onclick="signOut()">Close</button>
+      <button class="ghost" id="closeBtn">Close</button>
     </div>
 
-    <div class="card" style="margin-top:1rem;">
-      <h2>Setup checklist</h2>
-      <p class="muted">Check these before turning on any optional feature for a store.</p>
-      <ul id="checklist" style="list-style:none; padding-left:0;"></ul>
+    <div class="card" style="margin-top:1rem;" id="readyCard">
+      <h2 id="readyTitle">Setup</h2>
+      <ul class="plain" id="checklist"></ul>
     </div>
 
-    <div class="card">
-      <h2>Stores and optional features</h2>
-      <p class="muted">Features are off until you turn them on. Owners can see them, but only Green Spot can change them. Add a note so the next person knows why.</p>
+    <nav class="tabs" role="tablist">
+      <button data-tab="stores" class="on">Stores</button>
+      <button data-tab="issues">Customer and store issues <span id="openCount"></span></button>
+      <button data-tab="changes">Changes</button>
+    </nav>
+
+    <section id="tab-stores">
+      <div class="card" id="copyCard" hidden>
+        <h2>Same rules for more stores</h2>
+        <p class="muted">Stores in the same state can use the rules you confirmed for one store. Each copy is recorded with your note.</p>
+        <div class="row">
+          <label class="muted">Copy from <select id="copyFrom"></select></label>
+          <button id="copyBtn">Copy to the other stores in this state</button>
+        </div>
+        <div class="err" id="copyErr" role="alert"></div>
+      </div>
       <div id="stores"></div>
       <div class="err" id="saveErr" role="alert"></div>
-    </div>
+    </section>
 
-    <div class="card">
-      <h2>Recent changes made by Green Spot</h2>
-      <ul id="changes"></ul>
-    </div>
+    <section id="tab-issues" hidden>
+      <div class="card">
+        <h2>Open issues</h2>
+        <p class="muted">Questions and problems that dispensaries send to Green Spot. Reply here, and set the status to waiting when you need the store, or resolved when it's done.</p>
+        <div id="issues"></div>
+      </div>
+    </section>
+
+    <section id="tab-changes" hidden>
+      <div class="card">
+        <h2>Changes Green Spot made</h2>
+        <ul class="plain" id="changes"></ul>
+      </div>
+    </section>
   </div>
 </main>
 <script>
@@ -71,6 +105,8 @@
     { key: 'delivery', label: 'Delivery', help: 'Customers can choose delivery to an address in the store\'s state. Check the state\'s delivery rules first.' },
     { key: 'stateTracking', label: 'State tracking', help: 'Sales queue for the state system. Sending is not connected yet, so this only prepares the export.' },
   ];
+  let overview = null;
+  let issuesCache = [];
 
   async function call(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': sessionStorage.getItem(KEY) || '', ...(opts.headers || {}) };
@@ -86,83 +122,193 @@
     const r = await call('/api/v1/cs/overview');
     if (!r.ok) { sessionStorage.removeItem(KEY); $('signInErr').textContent = r.status === 401 ? 'That key is not right.' : errText(r); return; }
     $('csKey').value = '';
-    show(r.data);
+    overview = r.data;
+    await loadAll();
   }
   function signOut() { sessionStorage.removeItem(KEY); location.reload(); }
 
-  function show(d) {
+  async function refresh() {
+    const r = await call('/api/v1/cs/overview');
+    if (r.ok) overview = r.data;
+    await loadIssues();
+    render();
+  }
+  async function loadAll() {
+    await loadIssues();
+    render();
+  }
+  async function loadIssues() {
+    const r = await call('/api/v1/cs/issues');
+    issuesCache = r.ok ? r.data : [];
+  }
+
+  function render() {
+    const d = overview;
     $('signIn').hidden = true;
     $('panel').hidden = false;
     $('companyName').textContent = d.company ? d.company.name : 'Not set up yet';
     $('storageLine').textContent = (d.storage === 'postgres' ? 'Data is saved to a database.' : 'Data is kept in memory only. Changes are lost on restart.') + (d.supportSwitchedOff ? ' Operator key is switched off for dispensary support.' : '');
-    $('checklist').innerHTML = d.checklist.items.map(i => `<li><span class="${i.ok ? 'ok' : 'no'}">${i.ok ? 'Done' : 'To do'}</span> · ${esc(i.label)}</li>`).join('')
-      + `<li><b>${d.checklist.ready ? 'Ready for features to be turned on.' : 'Not ready. Finish the items above first.'}</b></li>`;
-    $('stores').innerHTML = d.stores.map(st => `
-      <div class="store" data-store="${st.id}">
-        <div><b>${esc(st.name)}</b> <span class="tag">${esc(st.state || 'no state')}</span> <span class="${st.salesOpen ? 'ok' : 'no'}">${st.salesOpen ? 'Sales open' : 'Sales closed until rules are confirmed'}</span></div>
-        ${st.confirmed ? `<p class="muted" style="margin:.4rem 0;">Confirmed: age ${esc(st.confirmed.ageMin)}+, limit ${esc(st.confirmed.onlinePurchaseLimitGrams)} g, tax ${esc((st.confirmed.taxRate * 100).toFixed(2))}%, on ${esc(new Date(st.confirmed.at).toLocaleDateString())}. Source: <a href="${esc(st.confirmed.source)}" target="_blank" rel="noopener">${esc(st.confirmed.source)}</a></p>` : '<p class="muted" style="margin:.4rem 0;">Not confirmed yet. Enter the figures from the state\'s official source, with its web address.</p>'}
-        ${!st.confirmed && st.suggested ? `<p class="muted" style="margin:.4rem 0;">Research suggestion (not confirmed): age ${esc(st.suggested.ageMin)}+, limit ${esc(st.suggested.onlinePurchaseLimitGrams)} g, tax ${esc((st.suggested.taxRate * 100).toFixed(2))}%. ${esc(st.suggested.note)} Checked ${esc(st.suggested.checkedOn)}.</p>` : ''}
-        <details style="margin:.4rem 0 .6rem;"><summary>${st.confirmed ? 'Change the confirmed rules' : 'Confirm the rules'}</summary>
-          <div class="row" style="margin-top:.5rem;">
-            <label class="muted">Minimum age <input type="number" min="18" max="25" step="1" data-age="${st.id}" value="${st.confirmed ? esc(st.confirmed.ageMin) : 21}" style="width:80px;"></label>
-            <label class="muted">Online limit (grams) <input type="number" min="1" step="0.5" data-limit="${st.id}" value="${st.confirmed ? esc(st.confirmed.onlinePurchaseLimitGrams) : (st.suggested ? esc(st.suggested.onlinePurchaseLimitGrams) : '')}" style="width:100px;"></label>
-            <label class="muted">Tax rate (%) <input type="number" min="0" max="50" step="0.01" data-tax="${st.id}" value="${st.confirmed ? esc((st.confirmed.taxRate * 100).toFixed(2)) : (st.suggested ? esc((st.suggested.taxRate * 100).toFixed(2)) : '')}" style="width:90px;"></label>
-          </div>
-          <input type="text" data-source="${st.id}" placeholder="Official source, https://..." style="margin-top:.5rem;" value="${st.confirmed ? esc(st.confirmed.source) : (st.suggested ? esc(st.suggested.source) : '')}">
-          <p class="row" style="margin-top:.5rem;"><button onclick="saveRules(${st.id})">Save confirmed rules</button>${st.confirmed ? `<button class="ghost" onclick="clearRules(${st.id})">Clear</button>` : ''}</p>
-        </details>
-        ${FEATURES.map(f => `
-          <label class="feature">
-            <input type="checkbox" data-feature="${f.key}" ${st.features[f.key] ? 'checked' : ''} style="margin-top:.3rem;">
-            <span><b>${esc(f.label)}</b> ${st.features[f.key] ? '<span class="ok">on</span>' : '<span class="muted">off</span>'}<br><span class="muted">${esc(f.help)}</span></span>
-          </label>`).join('')}
-        <label class="muted" style="display:block; margin-top:.5rem;">Note for the record (optional)
-          <input type="text" data-note="${st.id}" maxlength="300" placeholder="e.g. Owner asked on the 19th; state delivery rules checked">
-        </label>
-        <p class="row" style="margin-top:.6rem;"><button onclick="saveStore(${st.id})">Save changes for ${esc(st.name)}</button></p>
-      </div>`).join('') || '<p class="muted">No stores yet.</p>';
-    $('changes').innerHTML = d.changes.map(c => `<li>${esc(new Date(c.at).toLocaleString())} · ${esc(c.store || '')} · ${esc(Object.entries(c.change || {}).map(([k, v]) => `${k} ${v ? 'on' : 'off'}`).join(', '))}${c.note ? ' · ' + esc(c.note) : ''}</li>`).join('') || '<li class="muted">No changes yet.</li>';
+
+    const ready = d.checklist.ready;
+    $('readyTitle').textContent = ready ? 'Setup is complete' : 'Setup still needs work';
+    $('readyTitle').className = ready ? 'ok' : 'warn';
+    $('checklist').innerHTML = d.checklist.items.map(i => `<li><span class="${i.ok ? 'ok' : 'no'}">${i.ok ? 'Done' : 'To do'}</span> · ${esc(i.label)}</li>`).join('');
+
+    const open = issuesCache.filter(i => i.status !== 'resolved').length;
+    $('openCount').textContent = open ? `(${open} open)` : '';
+
+    renderStores(d);
+    renderIssues();
+    $('changes').innerHTML = d.changes.map(c => `<li>${esc(new Date(c.at).toLocaleString())} · ${esc(c.store || '')} · ${esc(describeChange(c.change))}${c.note ? ' · ' + esc(c.note) : ''}</li>`).join('') || '<li class="muted">No changes yet.</li>';
   }
 
-  async function saveRules(id) {
+  function describeChange(ch) {
+    if (!ch) return '';
+    if (ch.rules === 'confirmed') return `rules confirmed: age ${ch.ageMin}+, ${ch.onlinePurchaseLimitGrams} g, ${(ch.taxRate * 100).toFixed(2)}% tax`;
+    if (ch.rules === 'cleared') return 'rules cleared';
+    if (ch.rules === 'copied') return `rules copied from store ${ch.from}`;
+    return Object.entries(ch).map(([k, v]) => `${k} ${v === true ? 'on' : v === false ? 'off' : v}`).join(', ');
+  }
+
+  function renderStores(d) {
+    const stores = d.stores;
+    $('copyFrom').innerHTML = stores.filter(st => st.confirmed).map(st => `<option value="${st.id}">${esc(st.name)} (${esc(st.state)})</option>`).join('');
+    const copyable = stores.filter(st => st.confirmed && stores.some(o => o.id !== st.id && o.state === st.state));
+    $('copyCard').hidden = copyable.length === 0;
+
+    $('stores').innerHTML = stores.map(st => {
+      const sug = st.suggested;
+      const confirmedLine = st.confirmed
+        ? `<p class="muted" style="margin:.4rem 0;">Confirmed: age ${esc(st.confirmed.ageMin)}+, ${esc(st.confirmed.onlinePurchaseLimitGrams)} g limit, ${esc((st.confirmed.taxRate * 100).toFixed(2))}% tax, on ${esc(new Date(st.confirmed.at).toLocaleDateString())}. Source: <a href="${esc(st.confirmed.source)}" target="_blank" rel="noopener">${esc(st.confirmed.source)}</a></p>`
+        : `<p class="muted" style="margin:.4rem 0;">Rules not confirmed yet. Sales stay closed until they are.</p>`;
+      const sugLine = !st.confirmed && sug ? `<p class="muted" style="margin:.4rem 0;">Suggested from public sources (not confirmed): ${esc(sug.note)} Checked ${esc(sug.checkedOn)}.</p>` : '';
+      const val = (confirmedKey, sugKey, mult) => {
+        const v = st.confirmed ? st.confirmed[confirmedKey] : (sug ? sug[sugKey] : '');
+        return v === '' || v == null ? '' : esc(mult ? (v * mult).toFixed(2) : v);
+      };
+      return `
+      <div class="store" data-store="${st.id}">
+        <div class="row" style="justify-content:space-between;">
+          <div><b>${esc(st.name)}</b><span class="tag">${esc(st.state || 'no state')}</span></div>
+          <span class="${st.salesOpen ? 'ok' : 'no'}">${st.salesOpen ? 'Sales open' : 'Sales closed'}</span>
+        </div>
+        ${confirmedLine}${sugLine}
+        <div class="grid">
+          <label>Minimum age <input type="number" min="18" max="25" step="1" data-f="age" value="${st.confirmed ? esc(st.confirmed.ageMin) : (sug ? esc(sug.ageMin) : 21)}"></label>
+          <label>Online limit (grams) <input type="number" min="1" step="0.5" data-f="limit" value="${val('onlinePurchaseLimitGrams', 'onlinePurchaseLimitGrams')}"></label>
+          <label>Tax rate (%) <input type="number" min="0" max="50" step="0.01" data-f="tax" value="${val('taxRate', 'taxRate', 100)}"></label>
+        </div>
+        <label class="muted" style="display:block;margin-top:.6rem;">Official source web address (https://)
+          <input type="text" class="wide" data-f="source" placeholder="https://..." value="${st.confirmed ? esc(st.confirmed.source) : (sug ? esc(sug.source) : '')}">
+        </label>
+        <div class="row" style="margin-top:.6rem;">
+          <button data-act="rules">${st.confirmed ? 'Update confirmed rules' : 'Confirm these rules'}</button>
+          ${st.confirmed ? '<button class="ghost" data-act="clear">Clear rules</button>' : ''}
+        </div>
+        <div style="margin-top:.9rem;">
+          <h2 style="font-size:.95rem;">Switches for this store</h2>
+          ${FEATURES.map(f => `
+            <label class="switch">
+              <input type="checkbox" data-feature="${f.key}" ${st.features[f.key] ? 'checked' : ''} style="margin-top:.25rem;">
+              <span><b>${esc(f.label)}</b> ${st.features[f.key] ? '<span class="ok">on</span>' : '<span class="muted">off</span>'}<br><span class="muted">${esc(f.help)}</span></span>
+            </label>`).join('')}
+          <div class="row" style="margin-top:.5rem;">
+            <input type="text" class="wide" data-f="note" maxlength="300" placeholder="Note for the record, e.g. owner asked on the 19th">
+          </div>
+          <div class="row" style="margin-top:.5rem;"><button class="ghost" data-act="features">Save switches</button></div>
+        </div>
+      </div>`;
+    }).join('') || '<p class="muted">No stores yet.</p>';
+  }
+
+  function renderIssues() {
+    $('issues').innerHTML = issuesCache.map(i => `
+      <div class="issue" data-issue="${i.id}">
+        <div class="row" style="justify-content:space-between;">
+          <div><b>${esc(i.subject)}</b> <span class="tag">${esc(i.store || '')}</span></div>
+          <span class="${i.status === 'resolved' ? 'ok' : i.status === 'waiting' ? 'warn' : 'no'}">${esc(i.status)}</span>
+        </div>
+        ${i.messages.map(m => `<div class="msg"><b>${esc(m.by)}</b> <span class="muted">${esc(new Date(m.at).toLocaleString())}</span><br>${esc(m.text)}</div>`).join('')}
+        <textarea data-reply placeholder="Write a reply to the store"></textarea>
+        <div class="row" style="margin-top:.4rem;">
+          <select data-status>
+            <option value="open" ${i.status === 'open' ? 'selected' : ''}>Open</option>
+            <option value="waiting" ${i.status === 'waiting' ? 'selected' : ''}>Waiting on the store</option>
+            <option value="resolved" ${i.status === 'resolved' ? 'selected' : ''}>Resolved</option>
+          </select>
+          <button data-act="reply">Send reply</button>
+        </div>
+      </div>`).join('') || '<p class="muted">No issues yet.</p>';
+  }
+
+  // One place handles every button, so each action reads the same card.
+  document.addEventListener('click', async e => {
+    const tab = e.target.closest('[data-tab]');
+    if (tab) return showTab(tab.dataset.tab);
+    const act = e.target.closest('[data-act]');
+    if (!act) return;
+    const card = act.closest('[data-store], [data-issue]');
+    const action = act.dataset.act;
     $('saveErr').textContent = '';
-    const box = document.querySelector(`[data-store="${id}"]`);
+    if (action === 'rules') return saveRules(card.dataset.store, card);
+    if (action === 'clear') return clearRules(card.dataset.store, card);
+    if (action === 'features') return saveFeatures(card.dataset.store, card);
+    if (action === 'reply') return sendReply(card.dataset.issue, card);
+  });
+
+  function showTab(name) {
+    document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    ['stores', 'issues', 'changes'].forEach(n => { $('tab-' + n).hidden = n !== name; });
+  }
+
+  async function saveRules(id, card) {
+    const g = f => card.querySelector(`[data-f="${f}"]`).value;
     const body = {
-      ageMin: Number(box.querySelector(`[data-age="${id}"]`).value),
-      onlinePurchaseLimitGrams: Number(box.querySelector(`[data-limit="${id}"]`).value),
-      taxRate: Number(box.querySelector(`[data-tax="${id}"]`).value) / 100,
-      source: box.querySelector(`[data-source="${id}"]`).value.trim(),
-      note: box.querySelector(`[data-note="${id}"]`).value,
+      ageMin: Number(g('age')), onlinePurchaseLimitGrams: Number(g('limit')),
+      taxRate: Number(g('tax')) / 100, source: g('source').trim(), note: g('note') || '',
     };
     const r = await call(`/api/v1/stores/${id}/rules`, { method: 'PUT', body: JSON.stringify(body) });
     if (!r.ok) { $('saveErr').textContent = errText(r); return; }
-    const again = await call('/api/v1/cs/overview');
-    if (again.ok) show(again.data);
+    await refresh();
   }
-  async function clearRules(id) {
-    if (!confirm('Clear the confirmed rules? Sales will stop at this store until they are confirmed again.')) return;
-    const box = document.querySelector(`[data-store="${id}"]`);
-    const r = await call(`/api/v1/stores/${id}/rules`, { method: 'PUT', body: JSON.stringify({ clear: true, note: box.querySelector(`[data-note="${id}"]`).value }) });
+  async function clearRules(id, card) {
+    if (!confirm('Clear the confirmed rules? Sales stop at this store until they are confirmed again.')) return;
+    const r = await call(`/api/v1/stores/${id}/rules`, { method: 'PUT', body: JSON.stringify({ clear: true, note: (card.querySelector('[data-f="note"]') || {}).value || '' }) });
     if (!r.ok) { $('saveErr').textContent = errText(r); return; }
-    const again = await call('/api/v1/cs/overview');
-    if (again.ok) show(again.data);
+    await refresh();
   }
-
-  async function saveStore(id) {
-    $('saveErr').textContent = '';
-    const box = document.querySelector(`[data-store="${id}"]`);
-    const body = { note: box.querySelector(`[data-note="${id}"]`).value };
-    FEATURES.forEach(f => { body[f.key] = box.querySelector(`[data-feature="${f.key}"]`).checked; });
+  async function saveFeatures(id, card) {
+    const body = { note: card.querySelector('[data-f="note"]').value };
+    FEATURES.forEach(f => { body[f.key] = card.querySelector(`[data-feature="${f.key}"]`).checked; });
     const r = await call(`/api/v1/stores/${id}/features`, { method: 'PUT', body: JSON.stringify(body) });
     if (!r.ok) { $('saveErr').textContent = errText(r); return; }
-    const again = await call('/api/v1/cs/overview');
-    if (again.ok) show(again.data);
+    await refresh();
   }
+  async function sendReply(id, card) {
+    const text = card.querySelector('[data-reply]').value.trim();
+    const status = card.querySelector('[data-status]').value;
+    const r = await call(`/api/v1/cs/issues/${id}/reply`, { method: 'POST', body: JSON.stringify({ text, status }) });
+    if (!r.ok) { $('saveErr').textContent = errText(r); return; }
+    await refresh();
+  }
+  $('copyBtn').addEventListener('click', async () => {
+    $('copyErr').textContent = '';
+    const from = Number($('copyFrom').value);
+    const toStoreIds = overview.stores.filter(st => st.id !== from && st.state === overview.stores.find(s => s.id === from).state).map(st => st.id);
+    const r = await call('/api/v1/cs/rules/copy', { method: 'POST', body: JSON.stringify({ fromStoreId: from, toStoreIds }) });
+    if (!r.ok) { $('copyErr').textContent = errText(r); return; }
+    const skipped = (r.data.skipped || []).map(s => s.name + ': ' + s.reason).join('; ');
+    if (skipped) $('copyErr').textContent = 'Some stores were skipped: ' + skipped;
+    await refresh();
+  });
+  $('openBtn').addEventListener('click', signIn);
+  $('closeBtn').addEventListener('click', signOut);
+  $('csKey').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
 
   (async () => {
     if (sessionStorage.getItem(KEY)) {
       const r = await call('/api/v1/cs/overview');
-      if (r.ok) show(r.data); else sessionStorage.removeItem(KEY);
+      if (r.ok) { overview = r.data; await loadAll(); } else sessionStorage.removeItem(KEY);
     }
   })();
 </script>

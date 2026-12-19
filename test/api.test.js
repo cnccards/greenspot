@@ -1025,3 +1025,37 @@ test('research suggestions show on the CS page but do not open sales', async () 
     process.env.SALES_RULES_CHECK = 'off';
   }
 });
+
+test('confirmed rules copy to stores in the same state only, and store issues reach CS', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const a = (await json('POST', '/api/v1/stores', { name: 'Copy A', state: 'NY' }, admin)).body;
+    const b = (await json('POST', '/api/v1/stores', { name: 'Copy B', state: 'NY' }, admin)).body;
+    const c = (await json('POST', '/api/v1/stores', { name: 'Copy C', state: 'FL' }, admin)).body;
+    const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'checked' };
+    assert.strictEqual((await json('PUT', `/api/v1/stores/${a.id}/rules`, rules, admin)).status, 200);
+    const copy = await json('POST', '/api/v1/cs/rules/copy', { fromStoreId: a.id, toStoreIds: [b.id, c.id] }, admin);
+    assert.strictEqual(copy.status, 200);
+    assert.deepStrictEqual(copy.body.copied.map(x => x.id), [b.id]);
+    assert.strictEqual(copy.body.skipped[0].id, c.id, 'a store in another state is skipped');
+    const cs = (await json('GET', '/api/v1/cs/overview', undefined, admin)).body;
+    assert.strictEqual(cs.stores.find(x => x.id === b.id).salesOpen, true);
+    assert.strictEqual(cs.stores.find(x => x.id === c.id).salesOpen, false);
+
+    // A store writes in; CS sees it and replies
+    const ownerLogin = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+    const issue = await json('POST', '/api/v1/support-issues', { storeId: a.id, subject: 'Tax on receipt', text: 'Receipt shows 15 percent' }, bearer(ownerLogin.body.token));
+    assert.strictEqual(issue.status, 201, JSON.stringify(issue.body));
+    const list = await json('GET', '/api/v1/cs/issues', undefined, admin);
+    const found = list.body.find(i => i.id === issue.body.id);
+    assert.ok(found, 'CS sees the issue');
+    assert.strictEqual(found.store, 'Copy A');
+    const reply = await json('POST', `/api/v1/cs/issues/${issue.body.id}/reply`, { text: 'Fixed, confirm the new tax', status: 'waiting' }, admin);
+    assert.strictEqual(reply.status, 200);
+    assert.strictEqual(reply.body.status, 'waiting');
+    const mine = await json('GET', '/api/v1/support-issues', undefined, bearer(ownerLogin.body.token));
+    assert.ok(mine.body.some(i => i.id === issue.body.id && i.messages.length === 2), 'the store sees CS replies');
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
+});
