@@ -363,6 +363,12 @@
             <input class="input" id="invSearch" type="search" placeholder="Search strain, SKU or batch" aria-label="Search inventory" oninput="renderInventory()">
           </div>
         </div>
+        <div class="card" style="margin-bottom:1rem;" id="tagCard" hidden>
+          <div class="between" style="flex-wrap:wrap; gap:.5rem;"><h3 style="margin:0;">Tag stock without a category</h3><span class="unit" id="tagCount"></span></div>
+          <div class="hint">Lots without a category count as concentrate toward the per-sale concentrate limit. Choose flower or concentrate for each lot, then save. Every change is recorded.</div>
+          <div id="tagList" style="margin-top:.6rem;"></div>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveTags()">Save categories</button></div>
+        </div>
         <div class="card" style="margin-bottom:1rem;">
           <div class="between"><h3>Import current stock</h3><a class="btn ghost sm" href="/stock-template.csv" download>Download template</a></div>
           <div class="hint">Export the stock from the current system as CSV and add it here. Columns: SKU, Product name, Quantity (g) on hand, Price per 3.5 g unit. Optional: Category (flower or concentrate), Lab result (Pass, Fail or Pending), Notes. Matching SKUs are updated, new SKUs are added. Nothing saves until you press Import.</div>
@@ -436,6 +442,14 @@
         <div class="top">
           <div><h2 id="rpTitle">Reports</h2><div class="sub">Choose the columns and dates, preview, then download a CSV for your books.</div></div>
           <button class="btn" onclick="downloadCsv()">Download CSV</button>
+        </div>
+        <div class="card" style="margin-bottom:1rem;">
+          <div class="between" style="flex-wrap:wrap; gap:.5rem;"><h3 style="margin:0;">Medical sales log</h3><span class="unit">One row per medical sale. Last four of the registry ID only.</span></div>
+          <div class="row" style="gap:.5rem; flex-wrap:wrap; margin-top:.6rem;">
+            <input class="input" type="date" id="medFrom" aria-label="From date">
+            <input class="input" type="date" id="medTo" aria-label="To date">
+            <button class="btn" onclick="downloadMedicalLog()">Download medical log (CSV)</button>
+          </div>
         </div>
         <div class="card" style="margin-bottom:1rem;" id="sumCard">
           <div class="between" style="flex-wrap:wrap; gap:.5rem;">
@@ -553,6 +567,19 @@
         <div class="top">
           <div><h2 id="coTitle">Compliance check</h2><div class="sub">Purchase limit and ID check before a sale.</div></div>
           <span class="pill off">Placeholder rules</span>
+        </div>
+        <div class="card" style="max-width:640px; margin-bottom:1rem;" id="recordsCard">
+          <h3>Compliance records</h3>
+          <div class="hint">Every sale, stock change, setup answer and confirmation, rules and feature change, and export is kept in order. Each entry is linked to the one before it, so an edit or a removed entry shows in the check.</div>
+          <div class="row" style="gap:.5rem; flex-wrap:wrap; margin-top:.6rem;">
+            <button class="btn ghost" onclick="checkRecords()">Check the record chain</button>
+            <button class="btn" onclick="downloadRecords()">Download records CSV</button>
+            <button class="btn ghost" onclick="emailRecordCheck()">Email record check to owner</button>
+          </div>
+          <div id="recordsStatus" style="margin-top:.6rem;"></div>
+          <div style="margin-top:.8rem; overflow:auto;">
+            <table><thead><tr><th>When (UTC)</th><th>What</th><th>Store</th><th>By</th><th>Summary</th></tr></thead><tbody id="recordsBody"></tbody></table>
+          </div>
         </div>
         <div class="card" style="max-width:640px; margin-bottom:1rem;" id="stateQueueCard">
           <h3>State tracking queue</h3>
@@ -824,7 +851,7 @@
   const LOADERS = {
     overview: () => loadOverview(), register: () => loadProducts(), pickup: () => loadQueue(),
     inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(),
-    customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => { loadCustomers(); loadComplianceQueue(); },
+    customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
     insights: () => loadInsights(), settings: () => loadSettings(),
   };
   function go(view) {
@@ -1212,6 +1239,7 @@
     const [inv, re] = await Promise.all([api('/api/v1/inventory' + scopeQ()), api('/api/v1/reorder' + scopeQ())]);
     PRODUCTS = inv.ok ? inv.data : [];
     renderInventory();
+    loadTagging();
     const rows = re.ok ? re.data : [];
     const tagFor = { reorder_now: ['bad', 'Reorder now'], hold: ['pending', 'On hold'], no_sales: ['neutral', 'No sales'], ok: ['ok', 'Covered'] };
     $('reorderBody').innerHTML = rows.length ? rows.map(x => `
@@ -1502,6 +1530,60 @@
   async function loadComplianceQueue() {
     const r = await api('/api/v1/compliance/queue' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''));
     $('queueCounts').textContent = r.ok ? `${r.data.waiting} waiting · ${r.data.sent} sent · ${r.data.failed} failed` : errText(r);
+  }
+  // Downloads a CSV with the staff token. Used by the records and medical log exports.
+  async function downloadFile(path, name) {
+    const res = await fetch(path, { headers: { 'X-Admin-Token': token() } });
+    if (!res.ok) { toast('Could not download ' + name, true); return; }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+    URL.revokeObjectURL(url);
+  }
+  async function loadRecords() {
+    const r = await api('/api/v1/compliance/records?limit=100' + (STORE_SCOPE ? '&storeId=' + STORE_SCOPE : ''));
+    $('recordsBody').innerHTML = r.ok && r.data.items.length
+      ? r.data.items.map(x => `<tr><td>${esc(x.at.slice(0, 19).replace('T', ' '))}</td><td>${esc(x.kind.replace(/_/g, ' '))}</td><td>${esc(x.store || '')}</td><td>${esc(x.by)}</td><td>${esc(x.summary)}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="unit">No records yet.</td></tr>';
+  }
+  async function checkRecords() {
+    const r = await api('/api/v1/compliance/records/verify');
+    if (!r.ok) { $('recordsStatus').innerHTML = `<div class="note-box warn">${esc(errText(r))}</div>`; return; }
+    $('recordsStatus').innerHTML = r.data.ok
+      ? `<div class="note-box">Chain intact: ${r.data.records} records, none changed or removed. Latest ${esc(r.data.latestHash.slice(0, 16))}…</div>`
+      : `<div class="note-box warn">The chain breaks at record ${r.data.brokenAt}. Do not change records by hand. Tell Green Spot support.</div>`;
+  }
+  async function emailRecordCheck() {
+    const r = await api('/api/v1/compliance/anchor', { method: 'POST' });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(r.data.sent ? `Record check emailed to ${r.data.sent} owner address(es)` : 'Not emailed: add the owner email and set up email on the server');
+    loadRecords();
+  }
+  function downloadRecords() {
+    downloadFile('/api/v1/compliance/records.csv' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''), 'compliance-records.csv');
+  }
+  function downloadMedicalLog() {
+    if (!STORE_SCOPE) { toast('Choose one store for the medical log', true); return; }
+    const q = new URLSearchParams({ storeId: STORE_SCOPE });
+    if (val('medFrom')) q.set('from', val('medFrom'));
+    if (val('medTo')) q.set('to', val('medTo'));
+    downloadFile('/api/v1/reports/medical-log.csv?' + q.toString(), 'medical-sales-log.csv');
+  }
+  async function loadTagging() {
+    const card = $('tagCard');
+    if (!STORE_SCOPE) { card.hidden = true; return; }
+    const r = await api('/api/v1/inventory' + scopeQ());
+    const lots = r.ok ? r.data.filter(l => !l.category) : [];
+    card.hidden = !lots.length;
+    $('tagCount').textContent = `${lots.length} lot(s)`;
+    $('tagList').innerHTML = lots.map(l => `<div class="row" style="justify-content:space-between; margin:.3rem 0; gap:.5rem;"><span><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')} · ${l.quantity} g</span></span><select class="input" data-tag="${l.id}" aria-label="Category for ${esc(l.strain)}" style="max-width:180px;"><option value="">Choose…</option><option value="flower">Flower</option><option value="concentrate">Concentrate</option></select></div>`).join('');
+  }
+  async function saveTags() {
+    const changes = [...document.querySelectorAll('#tagList select[data-tag]')].filter(x => x.value).map(x => ({ id: Number(x.dataset.tag), category: x.value }));
+    if (!changes.length) { toast('Choose a category for at least one lot', true); return; }
+    const r = await api('/api/v1/inventory/tag', { method: 'POST', body: JSON.stringify({ changes }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(`Saved ${r.data.updated} category change(s)`);
+    loadInventory();
   }
   async function downloadQueue() {
     const res = await fetch('/api/v1/compliance/queue.csv' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''), { headers: { 'X-Admin-Token': token() } });

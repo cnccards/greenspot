@@ -1263,3 +1263,52 @@ test('stock import: check first, then import; SKUs update in place; problems blo
   assert.strictEqual(stock.length, 2);
   assert.strictEqual(stock.find(i => i.sku === 'IMP-1').quantity, 450);
 });
+
+test('compliance records: sales, stock, setup and rules are recorded; the chain verifies; medical log keeps the last four only', async () => {
+  const made = (await json('POST', '/api/v1/stores', { name: 'Records Test', state: 'NY' }, admin)).body;
+  await json('PUT', `/api/v1/stores/${made.id}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' }, admin);
+  await json('POST', '/api/v1/inventory', { sku: 'REC-1', strain: 'Rec Lot', quantity: 300, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+  await confirmSetup(made.id, MEDICAL_SETUP);
+  assert.strictEqual((await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true }, admin)).status, 200);
+  const sale = await json('POST', '/api/v1/checkout', {
+    items: [{ sku: 'REC-1', grams: 10 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id,
+    medical: { registryId: 'MMP-998877-4321', role: 'patient', supplyGrams: 120, verifiedInSystem: true },
+  }, admin);
+  assert.strictEqual(sale.status, 200);
+
+  const recs = (await json('GET', `/api/v1/compliance/records?storeId=${made.id}`, undefined, admin)).body;
+  const kinds = new Set(recs.items.map(r => r.kind));
+  for (const k of ['sale', 'stock_added', 'setup_answer', 'setup_confirmed', 'rules_confirmed', 'features_changed']) {
+    assert.ok(kinds.has(k), `missing record kind ${k}`);
+  }
+  const saleRec = recs.items.find(r => r.kind === 'sale');
+  assert.strictEqual(saleRec.details.medical.registryLast4, '4321');
+  assert.ok(!JSON.stringify(recs.items).includes('MMP-998877-4321'), 'the full registry ID is never stored');
+
+  // Tagging an untagged lot is checked first, then recorded with the old and new category
+  const lot = (await json('GET', '/api/v1/inventory', undefined, admin)).body.find(i => i.sku === 'REC-1');
+  assert.ok(!lot.category, 'the lot starts untagged');
+  assert.strictEqual((await json('POST', '/api/v1/inventory/tag', { changes: [{ id: lot.id, category: 'edibles' }] }, admin)).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/inventory/tag', { changes: [{ id: lot.id, category: 'flower' }] }, admin)).body.updated, 1);
+  const tagRec = (await json('GET', '/api/v1/compliance/records?kind=stock_tagged', undefined, admin)).body.items.find(r => r.details.sku === 'REC-1');
+  assert.strictEqual(tagRec.details.from, null);
+  assert.strictEqual(tagRec.details.to, 'flower');
+
+  // The chain checks out, and the medical log and the records export keep only the last four
+  const verify = (await json('GET', '/api/v1/compliance/records/verify', undefined, admin)).body;
+  assert.strictEqual(verify.ok, true);
+  const csv = await (await fetch(base + `/api/v1/reports/medical-log.csv?storeId=${made.id}`, { headers: admin })).text();
+  assert.match(csv, /4321/);
+  assert.ok(!csv.includes('MMP-998877-4321'));
+  const exported = (await json('GET', '/api/v1/compliance/records?kind=report_exported', undefined, admin)).body;
+  assert.ok(exported.items.some(r => r.details.report === 'medical-log'), 'the medical log export is itself recorded');
+});
+
+test('compliance record check: the checkpoint is recorded and holds the latest hash', async () => {
+  const before = (await json('GET', '/api/v1/compliance/records/verify', undefined, admin)).body;
+  const check = (await json('POST', '/api/v1/compliance/anchor', undefined, admin)).body;
+  assert.strictEqual(check.ok, true);
+  assert.strictEqual(check.latestHash, before.latestHash, 'the checkpoint carries the hash that was current before it');
+  const recorded = (await json('GET', '/api/v1/compliance/records?kind=record_check_emailed', undefined, admin)).body;
+  assert.ok(recorded.items.length >= 1, 'the checkpoint itself is in the record');
+});

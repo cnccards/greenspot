@@ -52,7 +52,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceQueue, supportIssues,
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues,
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
@@ -75,6 +75,7 @@ function restore(s) {
   resets = s.resets || [];
   supportGrants = s.supportGrants || [];
   auditLog = s.auditLog || [];
+  complianceRecords = s.complianceRecords || [];
   complianceQueue = s.complianceQueue || [];
   supportIssues = s.supportIssues || [];
   staffSessions = s.staffSessions || [];
@@ -109,6 +110,47 @@ function flushSaves() { return saveChain; }
 
 function storageStatus() {
   return { storage: store ? 'postgres' : 'memory', lastSaveError };
+}
+
+// ========== COMPLIANCE RECORD ==========
+// Who did what, and when: sales, stock, setup, rules, features and exports. Each entry holds the hash of the one
+// before it, so an edited or removed entry breaks the chain. /api/v1/compliance/records/verify checks it.
+const who = req => (req.staff && req.staff.name) || 'Staff';
+function auditRecord(kind, { storeId = null, by = 'Green Spot', summary = '', details = {} } = {}) {
+  const prev = complianceRecords.length ? complianceRecords[complianceRecords.length - 1].hash : 'GENESIS';
+  const sid = storeId == null ? null : Number(storeId);
+  const body = {
+    id: complianceRecords.length + 1, at: new Date().toISOString(), kind, storeId: sid,
+    store: ((sid && storeById(sid)) || {}).name || null, by, summary: String(summary).slice(0, 300), details,
+  };
+  const hash = crypto.createHash('sha256').update(prev + JSON.stringify(body)).digest('hex');
+  const rec = { ...body, prevHash: prev, hash };
+  complianceRecords.push(rec);
+  return rec;
+}
+// Index of the first entry that does not check out, or -1 when the whole chain is intact.
+function recordBreak(list) {
+  let prev = 'GENESIS';
+  for (let i = 0; i < list.length; i++) {
+    const { prevHash, hash, ...body } = list[i];
+    if (prevHash !== prev) return i;
+    if (crypto.createHash('sha256').update(prev + JSON.stringify(body)).digest('hex') !== hash) return i;
+    prev = hash;
+  }
+  return -1;
+}
+function recordSale(o, by, pickup) {
+  const medical = o.medical ? { registryLast4: o.medical.registryLast4, role: o.medical.role, supplyGrams: o.medical.supplyGrams, verifiedInSystem: o.medical.verifiedInSystem === true } : null;
+  auditRecord('sale', {
+    storeId: o.storeId, by,
+    summary: `${medical ? 'Medical' : 'Adult-use'} sale #${o.id}, total $${o.total}`,
+    details: {
+      orderId: o.id, saleType: o.saleType || 'adult-use', pickup, paymentMethod: o.paymentMethod,
+      subtotal: o.subtotal, discount: o.discount, tax: o.tax, taxRate: o.taxRate, total: o.total,
+      lines: (o.items || []).map(i => ({ sku: i.sku, grams: i.grams, price: i.price })),
+      medical, idCheckedAt: o.idCheck ? o.idCheck.checkedAt : null,
+    },
+  });
 }
 
 // Every API call made by a support session (or the operator override) is recorded.
@@ -223,7 +265,8 @@ let roles = mergeBuiltIns([]);            // built-in roles plus any custom role
 let nextRoleNum = 1;
 let resets = [];                          // password reset links: { kind, subjectId, tokenHash, expiresAt, usedAt }
 let supportGrants = [];                  // owner-granted support access: { id, codeHash, createdAt, createdBy, expiresAt, redeemedAt, revokedAt }
-let auditLog = [];                       // what support did while signed in: { at, method, path, status, grantId }
+let auditLog = [];
+let complianceRecords = [];          // append-only compliance record, hash-chained (never trimmed)                       // what support did while signed in: { at, method, path, status, grantId }
 let nextGrantId = 1;
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let nextQueueId = 1;
@@ -358,6 +401,7 @@ app.post('/api/v1/inventory/import', requireAdmin, requirePerm('stock_edit'), (r
     }
   }
   auditLog.push({ at: now, method: 'POST', path: '/api/v1/inventory/import', status: 200, grantId: null, by: req.staff.name || 'Staff', change: { stockImport: true, added, updated, skipped: plan.summary.problems }, store: (storeById(plan.sid) || {}).name });
+  auditRecord('stock_imported', { storeId: plan.sid, by: who(req), summary: `Stock import: ${added} new, ${updated} updated, ${plan.summary.problems} skipped`, details: { added, updated, skipped: plan.summary.problems, lines: good.slice(0, 1000).map(r => ({ sku: r.item.sku, strain: r.item.strain, quantity: r.item.quantity, price: r.item.price, category: r.item.category || null })) } });
   res.json({ storeId: plan.sid, added, updated, skipped: plan.summary.problems });
 });
 
@@ -367,6 +411,7 @@ app.post('/api/v1/inventory', requireAdmin, requirePerm('stock_edit'), (req, res
   const category = ['flower', 'concentrate'].includes((req.body || {}).category) ? req.body.category : undefined;
   const item = { id: nextInventoryId++, ...req.body, category, storeId: sid };
   inventory.push(item);
+  auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku || 'no SKU'} ${item.strain || ''}`.trim(), details: { sku: item.sku || null, strain: item.strain || null, quantity: item.quantity, price: item.price, category: item.category || null, labResult: item.labResult || null } });
   res.json(item);
 });
 
@@ -376,6 +421,87 @@ app.get('/api/v1/customers', requireAdmin, (req, res) => res.json(customers));
 app.get('/api/v1/customers/:id(\\d+)', requireAdmin, (req, res) => {
   const c = customers.find(x => x.id == req.params.id);
   res.json(c || { error: 'Not found' });
+});
+
+// ========== COMPLIANCE RECORDS AND REPORTS ==========
+const recordsInScope = req => {
+  const sid = req.query.storeId ? Number(req.query.storeId) : null;
+  return complianceRecords.filter(r => {
+    if (sid && r.storeId !== sid) return false;
+    if (r.storeId == null) return !(req.staff && req.staff.storeIds);
+    return inScope(req, r.storeId);
+  });
+};
+const inDateRange = (r, from, to) => (!from || r.at.slice(0, 10) >= from) && (!to || r.at.slice(0, 10) <= to);
+const filterFromQuery = (req, list) => {
+  const kind = req.query.kind ? String(req.query.kind) : null;
+  const from = req.query.from ? String(req.query.from) : null;
+  const to = req.query.to ? String(req.query.to) : null;
+  return list.filter(r => (!kind || r.kind === kind) && inDateRange(r, from, to));
+};
+const storeIdParam = req => (req.query.storeId ? Number(req.query.storeId) : null);
+
+app.get('/api/v1/compliance/records', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 2000);
+  const all = filterFromQuery(req, recordsInScope(req));
+  res.json({ count: all.length, items: all.slice(-limit).reverse() });
+});
+
+// Checks the whole chain. Returns counts and the first broken entry, if any. No record contents.
+app.get('/api/v1/compliance/records/verify', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const brokenAt = recordBreak(complianceRecords);
+  res.json({
+    ok: brokenAt === -1, records: complianceRecords.length, brokenAt: brokenAt === -1 ? null : complianceRecords[brokenAt].id,
+    latestHash: complianceRecords.length ? complianceRecords[complianceRecords.length - 1].hash : null,
+  });
+});
+
+app.get('/api/v1/compliance/records.csv', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const rows = filterFromQuery(req, recordsInScope(req)).map(r => ({ id: r.id, at: r.at, kind: r.kind, store: r.store || '', by: r.by, summary: r.summary, details: JSON.stringify(r.details), hash: r.hash }));
+  auditRecord('report_exported', { storeId: storeIdParam(req), by: who(req), summary: `Compliance records exported (${rows.length})`, details: { report: 'records', kind: req.query.kind || null, from: req.query.from || null, to: req.query.to || null, rows: rows.length } });
+  const cols = ['id', 'at', 'kind', 'store', 'by', 'summary', 'details', 'hash'];
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="compliance-records-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(toCsvRows({ columns: cols.map(k => ({ key: k, label: k })), rows }));
+});
+
+// Medical sales: one row per medical sale. Only the last four registry characters are kept.
+function medicalLogRows(req) {
+  const from = req.query.from ? String(req.query.from) : null;
+  const to = req.query.to ? String(req.query.to) : null;
+  return recordsInScope(req).filter(r => r.kind === 'sale' && r.details.medical && inDateRange(r, from, to)).map(r => ({
+    date: r.at.slice(0, 10), time: r.at.slice(11, 19), sale: r.details.orderId, store: r.store || '', staff: r.by,
+    registryLast4: r.details.medical.registryLast4, role: r.details.medical.role, certifiedSupplyGrams: r.details.medical.supplyGrams,
+    gramsSold: r.details.lines.reduce((sum, l) => sum + (Number(l.grams) || 0), 0), total: r.details.total,
+    pickup: r.details.pickup, verifiedInSystem: r.details.medical.verifiedInSystem ? 'yes' : 'no',
+  }));
+}
+app.get('/api/v1/reports/medical-log.csv', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const rows = medicalLogRows(req);
+  auditRecord('report_exported', { storeId: storeIdParam(req), by: who(req), summary: `Medical sales log exported (${rows.length} sales)`, details: { report: 'medical-log', from: req.query.from || null, to: req.query.to || null, rows: rows.length } });
+  const cols = ['date', 'time', 'sale', 'store', 'staff', 'registryLast4', 'role', 'certifiedSupplyGrams', 'gramsSold', 'total', 'pickup', 'verifiedInSystem'];
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="medical-sales-log-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(toCsvRows({ columns: cols.map(k => ({ key: k, label: k })), rows }));
+});
+
+// Tag existing lots as flower or concentrate. Every change is checked first, then applied and recorded.
+app.post('/api/v1/inventory/tag', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const changes = Array.isArray((req.body || {}).changes) ? req.body.changes : [];
+  if (!changes.length) return res.status(400).json({ error: 'Choose a category for at least one lot' });
+  const plan = [];
+  for (const c of changes) {
+    if (!['flower', 'concentrate'].includes(c.category)) return res.status(400).json({ error: 'Category must be flower or concentrate' });
+    const lot = inventory.find(i => i.id == c.id && canSeeStore(req, i.storeId));
+    if (!lot) return res.status(404).json({ error: `Lot ${c.id} not found` });
+    plan.push({ lot, to: c.category });
+  }
+  for (const { lot, to } of plan) {
+    const from = lot.category || null;
+    lot.category = to;
+    auditRecord('stock_tagged', { storeId: lot.storeId, by: who(req), summary: `${lot.sku || lot.strain} tagged ${to}`, details: { sku: lot.sku || null, strain: lot.strain, from, to } });
+  }
+  res.json({ updated: plan.length });
 });
 
 // ========== SAMPLE DATA (staff) ==========
@@ -520,6 +646,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (idCheck) order.idCheck = idCheck;
   orders.push(order);
   queueSale(order);
+  recordSale(order, who(req), 'counter');
   res.json(order);
 });
 
@@ -975,6 +1102,7 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   if (body.clear === true) {
     delete st.rulesConfirmed;
     auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/rules`, status: 200, grantId: null, by: 'Green Spot', change: { rules: 'cleared' }, store: st.name, note: String(body.note || '').slice(0, 300) });
+    auditRecord('rules_cleared', { storeId: st.id, by: 'Green Spot', summary: `Rules cleared for ${st.name}`, details: { note: String(body.note || '').slice(0, 300) } });
     return res.json(publicStore(st));
   }
   if (!st.state) return res.status(400).json({ error: 'Set the store state first' });
@@ -989,6 +1117,7 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   };
   st.rulesConfirmed = confirmed;
   auditLog.push({ at: confirmed.at, method: 'PUT', path: `/api/v1/stores/${st.id}/rules`, status: 200, grantId: null, by: 'Green Spot', change: { rules: 'confirmed', ageMin, onlinePurchaseLimitGrams: limit, taxRate }, store: st.name, note: confirmed.note });
+  auditRecord('rules_confirmed', { storeId: st.id, by: 'Green Spot CS', summary: `Rules confirmed for ${st.name}`, details: { ageMin, onlinePurchaseLimitGrams: limit, taxRate, note: confirmed.note } });
   res.json(publicStore(st));
 });
 
@@ -1005,6 +1134,7 @@ app.post('/api/v1/cs/rules/copy', requireGreenSpotAdmin, (req, res) => {
     const at = new Date().toISOString();
     to.rulesConfirmed = { ...from.rulesConfirmed, copiedFrom: from.id, at, by: 'Green Spot' };
     auditLog.push({ at, method: 'POST', path: '/api/v1/cs/rules/copy', status: 200, grantId: null, by: 'Green Spot', change: { rules: 'copied', from: from.id, ageMin: from.rulesConfirmed.ageMin, onlinePurchaseLimitGrams: from.rulesConfirmed.onlinePurchaseLimitGrams, taxRate: from.rulesConfirmed.taxRate }, store: to.name, note: `Copied from ${from.name}` });
+    auditRecord('rules_copied', { storeId: to.id, by: 'Green Spot CS', summary: `Rules copied from ${from.name} to ${to.name}`, details: { fromStoreId: from.id, ageMin: from.rulesConfirmed.ageMin, onlinePurchaseLimitGrams: from.rulesConfirmed.onlinePurchaseLimitGrams, taxRate: from.rulesConfirmed.taxRate } });
     copied.push({ id: to.id, name: to.name });
   }
   res.json({ copied, skipped });
@@ -1075,6 +1205,7 @@ app.put('/api/v1/store-setup/:id(\\d+)/:item', requireAdmin, requirePerm('settin
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const now = new Date().toISOString();
   st.setup = { ...(st.setup || {}), [item.id]: { value: parsed.value, source, answeredBy: req.staff.name || 'Owner', answeredAt: now, confirmedAt: null, confirmedBy: null } };
+  auditRecord('setup_answer', { storeId: st.id, by: who(req), summary: `${item.label}: answer saved`, details: { item: item.id, value: parsed.value, source } });
   st.updatedAt = now;
   res.json({ storeId: st.id, items: setupView(st) });
 });
@@ -1094,6 +1225,7 @@ app.put('/api/v1/cs/setup/:id(\\d+)/:item/confirm', requireGreenSpotAdmin, (req,
   a.confirmedBy = confirmed ? 'Green Spot CS' : null;
   const note = String((req.body || {}).note || '').trim().slice(0, 300);
   auditLog.push({ at: now, method: 'PUT', path: `/api/v1/cs/setup/${st.id}/${item.id}/confirm`, status: 200, grantId: null, by: 'Green Spot', change: { setup: item.id, confirmed }, store: st.name, note });
+  auditRecord('setup_confirmed', { storeId: st.id, by: 'Green Spot CS', summary: `${item.label} ${confirmed ? 'confirmed' : 'reopened'}`, details: { item: item.id, confirmed, note } });
   res.json({ storeId: st.id, items: setupView(st) });
 });
 
@@ -1118,6 +1250,7 @@ app.put('/api/v1/stores/:id(\\d+)/features', requireGreenSpotAdmin, (req, res) =
   st.features = { ...DEFAULT_FEATURES, ...(st.features || {}), ...changes };
   const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
   auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/features`, status: 200, grantId: null, by: 'Green Spot', change: changes, store: st.name, note });
+  auditRecord('features_changed', { storeId: st.id, by: 'Green Spot', summary: `Features changed for ${st.name}`, details: { changes, note } });
   res.json(publicStore(st));
 });
 
@@ -1522,6 +1655,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     completedAt: new Date().toISOString(), idCheck: checked.idCheck,
   });
   queueSale(o);
+  recordSale(o, who(req), o.fulfilment === 'delivery' ? 'delivery' : 'pickup');
   res.json(o);
 });
 
@@ -1674,6 +1808,29 @@ app.get('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'),
 });
 
 // Sends the last seven days to each recipient. Needs REPORT_CRON_TOKEN, which only the scheduler knows.
+// Emails the latest record hash to the owner, outside the system. An edited or rewritten record log no longer matches
+// a hash the owner already holds. The checkpoint itself is recorded.
+async function sendRecordAnchor() {
+  const brokenAt = recordBreak(complianceRecords);
+  const latest = complianceRecords.length ? complianceRecords[complianceRecords.length - 1] : null;
+  const title = `${company ? company.name : 'Green Spot'} compliance record check`;
+  const text = brokenAt === -1
+    ? `Records in the compliance log: ${complianceRecords.length}\nLatest record: ${latest ? `${latest.id} at ${latest.at}` : 'none yet'}\nLatest hash: ${latest ? latest.hash : 'none'}\n\nKeep this hash. If a later check shows a different hash for the same record number, records were changed.`
+    : `The compliance log does not check out at record ${complianceRecords[brokenAt].id}. Tell Green Spot support now. Do not change records by hand.`;
+  let sent = 0, failed = 0;
+  for (const address of (company && company.summaryRecipients) || []) {
+    const r = await sendEmail({ to: address, subject: title, text });
+    if (r.sent) sent += 1; else failed += 1;
+  }
+  auditRecord('record_check_emailed', { by: 'Green Spot', summary: `Record check emailed (${sent} sent, ${failed} failed)`, details: {
+    records: complianceRecords.length, latestId: latest ? latest.id : null, latestHash: latest ? latest.hash : null,
+    brokenAt: brokenAt === -1 ? null : complianceRecords[brokenAt].id, sent, failed } });
+  return { sent, failed, records: complianceRecords.length, latestHash: latest ? latest.hash : null, ok: brokenAt === -1 };
+}
+app.post('/api/v1/compliance/anchor', requireAdmin, requirePerm('reports_view'), async (req, res) => {
+  res.json(await sendRecordAnchor());
+});
+
 app.post('/api/v1/reports/send-weekly', async (req, res) => {
   const expected = process.env.REPORT_CRON_TOKEN;
   if (!expected) return res.status(404).json({ error: 'Not found' });
@@ -1687,6 +1844,7 @@ app.post('/api/v1/reports/send-weekly', async (req, res) => {
     const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: summaryText(result, title) });
     if (r.sent) sent += 1; else failed += 1;
   }
+  await sendRecordAnchor();
   res.json({ sent, failed });
 });
 
