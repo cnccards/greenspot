@@ -9,6 +9,7 @@ const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts')
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions } = require('./lib/reports');
 const { createStore } = require('./lib/store');
+const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 
 const round2 = n => Math.round(n * 100) / 100;
 
@@ -28,8 +29,8 @@ let lastSaveError = null;
 
 function snapshot() {
   return {
-    inventory, customers, orders, campaigns, discounts,
-    counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId },
+    inventory, customers, orders, campaigns, discounts, accounts, sessions,
+    counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId },
   };
 }
 
@@ -39,7 +40,10 @@ function restore(s) {
   orders = s.orders || [];
   campaigns = s.campaigns || [];
   discounts = s.discounts || [];
+  accounts = s.accounts || [];
+  sessions = s.sessions || [];
   const c = s.counters || {};
+  nextAccountId = c.nextAccountId || 1;
   nextOrderId = c.nextOrderId || 1;
   nextSpot = c.nextSpot || 1;
   nextInventoryId = c.nextInventoryId || 1;
@@ -110,6 +114,12 @@ let nextSpot = 1;
 let nextInventoryId = 1;
 let nextCustomerId = 1;
 let nextDiscountId = 1;
+let accounts = [];   // customer sign-ins: { id, email, passwordHash, customerId, ageConfirmedAt, createdAt }
+let sessions = [];   // { accountId, tokenHash, expiresAt }
+let nextAccountId = 1;
+
+// A spot counts as an open pickup until it is completed or cancelled.
+const isOpenPickup = o => !!o.spotNumber && !['completed', 'fulfilled', 'cancelled'].includes(o.status);
 
 function removeDemoRecords() {
   inventory = inventory.filter(i => !i.demo);
@@ -330,7 +340,7 @@ app.post('/api/v1/sync', (req, res) => {
 app.get('/api/grower/lots', (req, res) => res.json(inventory
   .filter(i => !i.labResult || i.labResult === LAB_CLEARED)
   .map(i => ({
-    id: i.id, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
+    id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
     image: null,
   }))));
 
@@ -391,7 +401,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
   const lowStock = inventory.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
-  const openPickups = orders.filter(o => o.spotNumber && o.status !== 'completed' && o.status !== 'fulfilled').length;
+  const openPickups = orders.filter(o => isOpenPickup(o)).length;
   const untestedLots = inventory.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
   const attention = [];
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
@@ -487,6 +497,164 @@ app.get('/api/v1/reports/sales', requireAdmin, (req, res) => {
 
 // ========== REORDER ==========
 app.get('/api/v1/reorder', requireAdmin, (req, res) => res.json(reorderSuggestions(inventory, orders)));
+
+// ========== CUSTOMER ACCOUNTS AND ONLINE PICKUP ==========
+// Customers sign in to order ahead. Each account only ever sees its own orders.
+const ONLINE_LIMIT_GRAMS = 28; // placeholder purchase limit, same as the compliance check; verify before launch
+
+function accountFromRequest(req) {
+  const raw = (req.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!raw) return null;
+  const hash = tokenHash(raw);
+  const session = sessions.find(s => s.tokenHash === hash && new Date(s.expiresAt) > new Date());
+  return session ? accounts.find(a => a.id === session.accountId) || null : null;
+}
+
+function requireAccount(req, res, next) {
+  const account = accountFromRequest(req);
+  if (!account) return res.status(401).json({ error: 'Sign in to continue' });
+  req.account = account;
+  next();
+}
+
+function startSession(accountId) {
+  const token = newToken();
+  sessions.push({ accountId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() });
+  return token;
+}
+
+app.post('/api/account/register', (req, res) => {
+  const { name, email, phone, password, ageConfirmed } = req.body || {};
+  if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+  if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  // Placeholder age check: a checkbox only. Real ID verification is not built yet.
+  if (ageConfirmed !== true) return res.status(400).json({ error: 'You must confirm you are 21 or older to order' });
+  const normalised = email.trim().toLowerCase();
+  if (accounts.some(a => a.email === normalised)) return res.status(409).json({ error: 'An account with that email already exists' });
+
+  const customer = {
+    id: nextCustomerId++, name: name.trim(), phone: typeof phone === 'string' ? phone.trim() : '',
+    loyaltyPoints: 0, lastVisit: null, pastPurchases: [],
+  };
+  customers.push(customer);
+  const account = {
+    id: nextAccountId++, email: normalised, passwordHash: hashPassword(password), customerId: customer.id,
+    ageConfirmedAt: new Date().toISOString(), createdAt: new Date().toISOString(),
+  };
+  accounts.push(account);
+  res.status(201).json({ token: startSession(account.id), name: customer.name });
+});
+
+// Same message for an unknown email and a wrong password, so accounts cannot be guessed from the reply.
+app.post('/api/account/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const account = validEmail(email) ? accounts.find(a => a.email === email.trim().toLowerCase()) : null;
+  const ok = account && typeof password === 'string' && verifyPassword(password, account.passwordHash);
+  if (!ok) return res.status(401).json({ error: 'Email or password is wrong' });
+  const customer = customers.find(c => c.id === account.customerId);
+  res.json({ token: startSession(account.id), name: customer ? customer.name : '' });
+});
+
+app.post('/api/account/logout', requireAccount, (req, res) => {
+  const raw = (req.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+  const hash = tokenHash(raw);
+  sessions = sessions.filter(s => s.tokenHash !== hash);
+  res.json({ ok: true });
+});
+
+app.get('/api/account/me', requireAccount, (req, res) => {
+  const customer = customers.find(c => c.id === req.account.customerId) || {};
+  res.json({ name: customer.name || '', email: req.account.email, loyaltyPoints: customer.loyaltyPoints || 0 });
+});
+
+const publicOrder = o => ({
+  id: o.id, spotNumber: o.spotNumber, status: o.status, arrived: !!o.arrived,
+  items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
+  subtotal: o.subtotal, createdAt: o.createdAt,
+});
+
+app.get('/api/account/orders', requireAccount, (req, res) => {
+  res.json(orders.filter(o => o.accountId === req.account.id).map(publicOrder).reverse());
+});
+
+// Items are one unit (3.5 g) each. The stock is held as soon as the order is placed.
+// Prices are list prices before tax. Discounts and tax are worked out at pickup.
+app.post('/api/account/orders', requireAccount, (req, res) => {
+  const items = req.body && req.body.items;
+  if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'Add at least one item' });
+  const need = new Map();
+  const units = [];
+  for (const raw of items) {
+    const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
+    const qty = raw && typeof raw === 'object' && raw.qty !== undefined ? Number(raw.qty) : 1;
+    if (!Number.isInteger(qty) || qty < 1 || qty > 10) return res.status(400).json({ error: 'Quantity must be 1 to 10 for each item' });
+    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
+    if (inv.labResult && inv.labResult !== LAB_CLEARED) {
+      return res.status(409).json({ error: `${inv.strain} is not available (lab result: ${inv.labResult})` });
+    }
+    need.set(inv, (need.get(inv) || 0) + qty * DEFAULT_UNIT_GRAMS);
+    for (let k = 0; k < qty; k++) units.push(inv);
+  }
+  const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
+  if (totalGrams > ONLINE_LIMIT_GRAMS) {
+    return res.status(400).json({ error: `Online orders are limited to ${ONLINE_LIMIT_GRAMS} g` });
+  }
+  for (const [inv, grams] of need) {
+    if (inv.quantity < grams) return res.status(409).json({ error: `Not enough ${inv.strain} left (${inv.quantity} g)` });
+  }
+
+  for (const [inv, grams] of need) inv.quantity -= grams;
+  const lineItems = units.map(inv => ({
+    sku: inv.sku, strain: inv.strain, grams: DEFAULT_UNIT_GRAMS, price: inv.price, discount: 0, discountRule: null,
+  }));
+  const order = {
+    id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false,
+    customerId: req.account.customerId, accountId: req.account.id, source: 'online',
+    items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
+    createdAt: new Date().toISOString(),
+  };
+  orders.push(order);
+  res.status(201).json(publicOrder(order));
+});
+
+// Cancelling gives the stock back. Allowed only before the customer has arrived.
+app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && x.accountId === req.account.id);
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order can no longer be cancelled. Ask staff at the counter.' });
+  o.items.forEach(i => {
+    const inv = inventory.find(x => x.sku === i.sku);
+    if (inv) inv.quantity += i.grams;
+  });
+  o.status = 'cancelled';
+  res.json(publicOrder(o));
+});
+
+// Staff: completes an online pickup. Applies discounts and tax, then counts it as a sale.
+app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id);
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (!isOpenPickup(o)) return res.status(409).json({ error: 'This pickup is already closed' });
+  if (!o.items || !o.items.length) return res.status(400).json({ error: 'This spot has no items. Ring it up in the register instead.' });
+  const method = (req.body && req.body.paymentMethod) || 'cash';
+  if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+
+  const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), discounts);
+  o.items.forEach((item, idx) => { item.discount = decisions[idx].discount; item.discountRule = decisions[idx].ruleName; });
+  const subtotal = round2(o.items.reduce((s, i) => s + i.price, 0));
+  const discount = round2(o.items.reduce((s, i) => s + i.discount, 0));
+  const netSubtotal = round2(subtotal - discount);
+  const taxRule = TAX_TABLE.PLACEHOLDER;
+  const tax = round2(netSubtotal * taxRule.rate);
+  Object.assign(o, {
+    status: 'completed', paymentMethod: method, subtotal, discount, tax,
+    total: round2(netSubtotal + tax), taxRate: taxRule.rate, taxRateVerified: taxRule.verified,
+    completedAt: new Date().toISOString(),
+  });
+  res.json(o);
+});
 
 // ========== STARTUP ==========
 // Connects to Postgres if DATABASE_URL is set. Saved data is loaded if it exists.

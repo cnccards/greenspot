@@ -873,17 +873,27 @@
   }
 
   // ---------- pickup ----------
+  const isOpenPickup = o => !!o.spotNumber && !['completed', 'fulfilled', 'cancelled'].includes(o.status);
   async function loadQueue() {
     const r = await api('/api/v1/orders');
     const all = r.ok ? r.data : [];
-    const waiting = all.filter(o => o.spotNumber && o.status !== 'completed' && o.status !== 'fulfilled').sort((a, b) => a.spotNumber - b.spotNumber);
+    const waiting = all.filter(isOpenPickup).sort((a, b) => a.spotNumber - b.spotNumber);
     $('nextSpot').textContent = all.reduce((m, o) => Math.max(m, o.spotNumber || 0), 0) + 1;
     $('queue').innerHTML = waiting.length ? waiting.map(o => `
       <tr>
         <td><span class="spot-big" style="font-size:1.3rem;">${o.spotNumber}</span></td>
         <td><span class="tag ${o.arrived ? 'pass' : 'pending'}">${o.arrived ? 'Arrived' : 'On the way'}</span></td>
-        <td class="num">${o.arrived ? '' : `<button class="btn ghost sm" onclick="markArrived(${o.spotNumber})">Mark arrived</button>`}</td>
+        <td class="num">
+          ${o.arrived ? '' : `<button class="btn ghost sm" onclick="markArrived(${o.spotNumber})">Mark arrived</button>`}
+          ${o.items && o.items.length ? `<select class="input" id="pay-${o.id}" style="width:auto; display:inline-block;">${Object.entries(PAY_LABEL).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select> <button class="btn sm" onclick="fulfil(${o.id})">Complete pickup</button>` : ''}
+        </td>
       </tr>`).join('') : '<tr><td colspan="3"><div class="empty"><b>No one waiting</b>Issue a spot when a customer checks in.</div></td></tr>';
+  }
+  async function fulfil(id) {
+    const m = document.getElementById('pay-' + id);
+    const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify({ paymentMethod: m ? m.value : 'cash' }) });
+    toast(r.ok ? 'Pickup complete · ' + money(r.data.total) : errText(r), !r.ok);
+    loadQueue();
   }
   async function newSpot() {
     const r = await api('/api/orders', { method: 'POST', body: '{}' });

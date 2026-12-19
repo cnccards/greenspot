@@ -364,3 +364,94 @@ test('health reports in-memory storage when no database is configured', async ()
   const r = await json('GET', '/api/v1/health');
   assert.strictEqual(r.body.storage, 'memory');
 });
+
+// ---------- customer accounts and online pickup ----------
+const account = (suffix) => ({
+  name: 'Test Customer', email: `shopper-${suffix}-${Date.now()}@example.com`, phone: '555-0100',
+  password: 'correct horse battery', ageConfirmed: true,
+});
+const bearer = token => ({ Authorization: 'Bearer ' + token });
+const qtyOf = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
+
+test('creating an account needs an age confirmation and a valid password', async () => {
+  const noAge = await json('POST', '/api/account/register', { ...account('a'), ageConfirmed: false });
+  assert.strictEqual(noAge.status, 400);
+  const short = await json('POST', '/api/account/register', { ...account('b'), password: 'short' });
+  assert.strictEqual(short.status, 400);
+  const bad = await json('POST', '/api/account/register', { ...account('c'), email: 'not-an-email' });
+  assert.strictEqual(bad.status, 400);
+});
+
+test('sign in works, and a wrong password gives the same reply as an unknown email', async () => {
+  const a = account('login');
+  const made = await json('POST', '/api/account/register', a);
+  assert.strictEqual(made.status, 201);
+  assert.ok(made.body.token);
+  const ok = await json('POST', '/api/account/login', { email: a.email, password: a.password });
+  assert.strictEqual(ok.status, 200);
+  const wrong = await json('POST', '/api/account/login', { email: a.email, password: 'wrong password' });
+  const unknown = await json('POST', '/api/account/login', { email: 'nobody@example.com', password: 'wrong password' });
+  assert.strictEqual(wrong.status, 401);
+  assert.deepStrictEqual(wrong.body, unknown.body);
+  const dup = await json('POST', '/api/account/register', a);
+  assert.strictEqual(dup.status, 409);
+});
+
+test('account pages need a signed-in customer', async () => {
+  assert.strictEqual((await json('GET', '/api/account/orders')).status, 401);
+  assert.strictEqual((await json('POST', '/api/account/orders', { items: ['OG-002'] })).status, 401);
+  assert.strictEqual((await json('GET', '/api/account/orders', undefined, bearer('not-a-real-token'))).status, 401);
+});
+
+test('an online order holds stock, and cancelling gives it back', async () => {
+  const made = await json('POST', '/api/account/register', account('hold'));
+  const before = await qtyOf('OG-002');
+  const placed = await json('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 2 }] }, bearer(made.body.token));
+  assert.strictEqual(placed.status, 201);
+  assert.ok(placed.body.spotNumber > 0);
+  assert.strictEqual(placed.body.items.length, 2);
+  assert.strictEqual(await qtyOf('OG-002'), round(before - 7));
+
+  const cancelled = await json('POST', `/api/account/orders/${placed.body.id}/cancel`, undefined, bearer(made.body.token));
+  assert.strictEqual(cancelled.status, 200);
+  assert.strictEqual(cancelled.body.status, 'cancelled');
+  assert.strictEqual(await qtyOf('OG-002'), before);
+  const again = await json('POST', `/api/account/orders/${placed.body.id}/cancel`, undefined, bearer(made.body.token));
+  assert.strictEqual(again.status, 409);
+});
+
+test('a customer sees only their own orders and cannot cancel someone else\'s', async () => {
+  const one = await json('POST', '/api/account/register', account('one'));
+  const two = await json('POST', '/api/account/register', account('two'));
+  const placed = await json('POST', '/api/account/orders', { items: ['WC-004'] }, bearer(one.body.token));
+  const mine = await json('GET', '/api/account/orders', undefined, bearer(two.body.token));
+  assert.ok(!mine.body.some(o => o.id === placed.body.id), 'second customer must not see the first order');
+  const steal = await json('POST', `/api/account/orders/${placed.body.id}/cancel`, undefined, bearer(two.body.token));
+  assert.strictEqual(steal.status, 404);
+});
+
+test('online orders are refused for lab-blocked lots, unknown items and over the limit', async () => {
+  const made = await json('POST', '/api/account/register', account('limits'));
+  const t = bearer(made.body.token);
+  const failed = await json('POST', '/api/account/orders', { items: ['Lemon Cherry Gelato'] }, t);
+  assert.strictEqual(failed.status, 409);
+  const unknown = await json('POST', '/api/account/orders', { items: ['Nonexistent'] }, t);
+  assert.strictEqual(unknown.status, 400);
+  const tooMuch = await json('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 9 }] }, t);
+  assert.strictEqual(tooMuch.status, 400, 'more than 28 g in one order is refused');
+});
+
+test('staff completes an online pickup: discounts and tax applied, counted as a sale', async () => {
+  const made = await json('POST', '/api/account/register', account('pickup'));
+  const placed = await json('POST', '/api/account/orders', { items: ['OG-002'] }, bearer(made.body.token));
+  const done = await json('POST', `/api/v1/orders/${placed.body.id}/fulfil`, { paymentMethod: 'cash' }, admin);
+  assert.strictEqual(done.status, 200);
+  assert.strictEqual(done.body.status, 'completed');
+  assert.strictEqual(done.body.total, round(done.body.subtotal - done.body.discount + done.body.tax));
+  const again = await json('POST', `/api/v1/orders/${placed.body.id}/fulfil`, { paymentMethod: 'cash' }, admin);
+  assert.strictEqual(again.status, 409);
+  const denied = await json('POST', `/api/v1/orders/${placed.body.id}/fulfil`, {});
+  assert.strictEqual(denied.status, 401);
+});
+
+function round(n) { return Math.round(n * 100) / 100; }

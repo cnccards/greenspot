@@ -79,3 +79,22 @@ test('a refused request is not saved', { skip: !DB && 'set TEST_DATABASE_URL' },
   `);
   assert.strictEqual(check.found, false, 'a request without the admin token must not change saved data');
 });
+
+test('customer accounts survive a restart and can still sign in', { skip: !DB && 'set TEST_DATABASE_URL' }, () => {
+  const email = `restart-${Date.now()}@example.com`;
+  const password = 'restart-password-1';
+  runServer(`
+    await call('POST', '/api/account/register', { name: 'Restart Tester', email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)}, ageConfirmed: true }, { 'Content-Type': 'application/json' });
+    result = {};
+  `);
+  const after = runServer(`
+    const login = await call('POST', '/api/account/login', { email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)} }, { 'Content-Type': 'application/json' });
+    const me = login.body && login.body.token
+      ? await call('GET', '/api/account/me', undefined, { Authorization: 'Bearer ' + login.body.token })
+      : { status: 0, body: null };
+    result = { loginStatus: login.status, meStatus: me.status, name: me.body && me.body.name };
+  `);
+  assert.strictEqual(after.loginStatus, 200, 'the account should sign in after a restart');
+  assert.strictEqual(after.meStatus, 200);
+  assert.strictEqual(after.name, 'Restart Tester');
+});

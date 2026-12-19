@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot · Order ahead</title>
+<style>
+  :root { --ink:#0f1f17; --muted:#5b6b62; --brand:#1f7a4d; --soft:#eef6f1; --line:#d6e3db; --warn:#8a5a00; --bad:#9b1c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f5f8f6; }
+  header { background:#0f1f17; color:#fff; padding:1rem 1.25rem; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-size:1.1rem; }
+  main { max-width:760px; margin:0 auto; padding:1.25rem; display:grid; gap:1rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:1.1rem 1.2rem; }
+  h2 { margin:0 0 .6rem; font-size:1.05rem; }
+  .muted { color:var(--muted); font-size:.9rem; }
+  .notice { background:#fff8e6; border:1px solid #f0d58a; color:var(--warn); border-radius:10px; padding:.7rem .9rem; font-size:.9rem; }
+  .tabs { display:flex; gap:.4rem; margin-bottom:.8rem; }
+  .tabs button, .btn { font:inherit; cursor:pointer; border-radius:10px; border:1px solid var(--line); background:#fff; padding:.55rem .9rem; color:var(--ink); }
+  .tabs button.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; font-weight:600; }
+  .btn.small { padding:.3rem .6rem; font-size:.85rem; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:.5rem 0 .2rem; }
+  input { width:100%; font:inherit; padding:.6rem .7rem; border:1px solid var(--line); border-radius:9px; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:.8rem; padding:.6rem 0; border-top:1px solid var(--line); }
+  .row:first-child { border-top:0; }
+  .qty { display:flex; align-items:center; gap:.5rem; }
+  .qty span { min-width:1.5rem; text-align:center; font-weight:600; }
+  .pill { display:inline-block; padding:.15rem .55rem; border-radius:999px; font-size:.78rem; background:var(--soft); color:var(--brand); }
+  .pill.bad { background:#fbeaea; color:var(--bad); }
+  .spot { font-size:1.6rem; font-weight:800; }
+  .err { color:var(--bad); font-size:.9rem; min-height:1.2em; margin:.4rem 0 0; }
+  .hidden { display:none !important; }
+  .total { font-weight:700; font-size:1.05rem; }
+</style>
+</head>
+<body>
+<header>
+  <b>Green Spot · Order ahead</b>
+  <button class="btn small hidden" id="signOutBtn" onclick="signOut()">Sign out</button>
+</header>
+
+<main>
+  <div class="notice">Adults 21 and over only. Prices are before tax. Your final total, including any discount and tax, is confirmed when you pick up.</div>
+
+  <!-- Sign in / create account -->
+  <section class="card" id="authCard">
+    <div class="tabs">
+      <button id="tabIn" class="on" onclick="showTab('in')">Sign in</button>
+      <button id="tabUp" onclick="showTab('up')">Create account</button>
+    </div>
+    <form id="authForm" onsubmit="submitAuth(event)">
+      <div id="upFields" class="hidden">
+        <label for="name">Your name</label>
+        <input id="name" autocomplete="name">
+        <label for="phone">Phone (optional)</label>
+        <input id="phone" autocomplete="tel">
+      </div>
+      <label for="email">Email</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <label for="password">Password (8 characters or more)</label>
+      <input id="password" type="password" autocomplete="current-password" required minlength="8">
+      <div id="ageRow" class="hidden" style="margin-top:.7rem;">
+        <label style="display:flex; gap:.5rem; align-items:flex-start; color:var(--ink);">
+          <input type="checkbox" id="age" style="width:auto; margin-top:.2rem;"> I confirm I am 21 or older.
+        </label>
+      </div>
+      <p class="err" id="authErr"></p>
+      <button class="btn primary" id="authBtn" type="submit" style="margin-top:.4rem;">Sign in</button>
+    </form>
+  </section>
+
+  <!-- Menu and cart -->
+  <section class="card hidden" id="menuCard">
+    <h2>Menu</h2>
+    <p class="muted">Each item is one 3.5 g unit. Pick it up at the counter with your spot number.</p>
+    <div id="menu"></div>
+    <div style="margin-top:.8rem; border-top:1px solid var(--line); padding-top:.8rem;">
+      <div class="row"><span>Items</span><span id="cartCount">0</span></div>
+      <div class="row"><span class="total">Estimated subtotal</span><span class="total" id="cartTotal">$0.00</span></div>
+      <p class="err" id="orderErr"></p>
+      <button class="btn primary" id="placeBtn" onclick="placeOrder()" disabled style="width:100%; margin-top:.5rem;">Place pickup order</button>
+    </div>
+  </section>
+
+  <!-- My orders -->
+  <section class="card hidden" id="ordersCard">
+    <h2>My orders</h2>
+    <div id="orders"></div>
+  </section>
+</main>
+
+<script>
+  const TOKEN_KEY = 'gsCustomerToken';
+  let mode = 'in';
+  let MENU = [];
+  let CART = {}; // sku -> qty
+  const UNIT_PRICE_KEY = 'price';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  const money = n => '$' + Number(n || 0).toFixed(2);
+  const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
+
+  async function call(path, opts = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(token() ? { Authorization: 'Bearer ' + token() } : {}) };
+    try {
+      const res = await fetch(path, { ...opts, headers });
+      let data = null; try { data = await res.json(); } catch (e) {}
+      return { ok: res.ok, status: res.status, data };
+    } catch (e) {
+      return { ok: false, status: 0, data: { error: 'Cannot reach the server. Check your connection and try again.' } };
+    }
+  }
+  const errOf = r => (r.data && r.data.error) || 'Something went wrong. Please try again.';
+
+  function showTab(which) {
+    mode = which;
+    $('tabIn').classList.toggle('on', which === 'in');
+    $('tabUp').classList.toggle('on', which === 'up');
+    $('upFields').classList.toggle('hidden', which !== 'up');
+    $('ageRow').classList.toggle('hidden', which !== 'up');
+    $('password').autocomplete = which === 'up' ? 'new-password' : 'current-password';
+    $('authBtn').textContent = which === 'up' ? 'Create account' : 'Sign in';
+    $('authErr').textContent = '';
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    $('authErr').textContent = '';
+    $('authBtn').disabled = true;
+    const email = $('email').value.trim();
+    const password = $('password').value;
+    const r = mode === 'up'
+      ? await call('/api/account/register', { method: 'POST', body: JSON.stringify({ name: $('name').value.trim(), phone: $('phone').value.trim(), email, password, ageConfirmed: $('age').checked }) })
+      : await call('/api/account/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+    $('authBtn').disabled = false;
+    if (!r.ok) { $('authErr').textContent = errOf(r); return; }
+    sessionStorage.setItem(TOKEN_KEY, r.data.token);
+    $('password').value = '';
+    enterApp();
+  }
+
+  function signOut() {
+    call('/api/account/logout', { method: 'POST' });
+    sessionStorage.removeItem(TOKEN_KEY);
+    CART = {};
+    location.reload();
+  }
+
+  function enterApp() {
+    $('authCard').classList.add('hidden');
+    $('menuCard').classList.remove('hidden');
+    $('ordersCard').classList.remove('hidden');
+    $('signOutBtn').classList.remove('hidden');
+    loadMenu();
+    loadOrders();
+  }
+
+  async function loadMenu() {
+    const r = await fetch('/api/grower/lots');
+    MENU = r.ok ? await r.json() : [];
+    renderMenu();
+  }
+
+  function renderMenu() {
+    $('menu').innerHTML = MENU.length ? MENU.map(m => {
+      const qty = CART[m.sku || m.id] || 0;
+      const key = esc(m.sku || m.id);
+      const sold = m.quantity < 3.5;
+      return `<div class="row">
+        <div><b>${esc(m.strain)}</b><div class="muted">${money(m.price)} per 3.5 g${m.notes ? ' · ' + esc(m.notes) : ''}${sold ? ' · <span class="pill bad">Sold out</span>' : ''}</div></div>
+        <div class="qty">
+          <button class="btn small" onclick="changeQty('${key}', -1)" ${qty === 0 ? 'disabled' : ''}>−</button>
+          <span>${qty}</span>
+          <button class="btn small" onclick="changeQty('${key}', 1)" ${sold || qty >= 10 ? 'disabled' : ''}>+</button>
+        </div>
+      </div>`;
+    }).join('') : '<p class="muted">No items are available to order right now.</p>';
+    updateCart();
+  }
+
+  function changeQty(key, delta) {
+    const next = (CART[key] || 0) + delta;
+    if (next <= 0) delete CART[key]; else CART[key] = Math.min(next, 10);
+    renderMenu();
+  }
+
+  function updateCart() {
+    let count = 0, total = 0;
+    for (const m of MENU) {
+      const q = CART[m.sku || m.id] || 0;
+      count += q; total += q * Number(m.price || 0);
+    }
+    $('cartCount').textContent = count;
+    $('cartTotal').textContent = money(total);
+    $('placeBtn').disabled = count === 0;
+  }
+
+  async function placeOrder() {
+    $('orderErr').textContent = '';
+    const items = Object.entries(CART).map(([sku, qty]) => ({ sku, qty }));
+    if (!items.length) return;
+    $('placeBtn').disabled = true;
+    const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify({ items }) });
+    if (!r.ok) {
+      $('orderErr').textContent = errOf(r);
+      $('placeBtn').disabled = false;
+      if (r.status === 401) signOut();
+      return;
+    }
+    CART = {};
+    renderMenu();
+    await loadMenu();
+    await loadOrders();
+    alert(`Your spot number is ${r.data.spotNumber}. Show it at the counter when you arrive.`);
+  }
+
+  async function loadOrders() {
+    const r = await call('/api/account/orders');
+    if (r.status === 401) { signOut(); return; }
+    const list = r.ok ? r.data : [];
+    $('orders').innerHTML = list.length ? list.map(o => {
+      const open = o.status === 'pending' && !o.arrived;
+      const label = { pending: o.arrived ? 'Ready for you' : 'Waiting for pickup', completed: 'Picked up', cancelled: 'Cancelled' }[o.status] || o.status;
+      return `<div class="row">
+        <div>
+          <div class="spot">Spot ${o.spotNumber}</div>
+          <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
+          <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
+        </div>
+        ${open ? `<button class="btn small" onclick="cancelOrder(${o.id})">Cancel</button>` : ''}
+      </div>`;
+    }).join('') : '<p class="muted">No orders yet.</p>';
+  }
+
+  async function cancelOrder(id) {
+    if (!confirm('Cancel this order? Your items go back into stock.')) return;
+    const r = await call(`/api/account/orders/${id}/cancel`, { method: 'POST' });
+    if (!r.ok) alert(errOf(r));
+    loadOrders();
+    loadMenu();
+  }
+
+  // Resume an existing session on reload.
+  if (token()) {
+    call('/api/account/me').then(r => { if (r.ok) enterApp(); else sessionStorage.removeItem(TOKEN_KEY); });
+  }
+</script>
+</body>
+</html>
