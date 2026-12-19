@@ -89,6 +89,21 @@
         <div class="row" style="gap:.4rem;"><input class="input" id="addrCity" placeholder="City" autocomplete="address-level2"><input class="input" id="addrZip" placeholder="ZIP" maxlength="10" autocomplete="postal-code" style="max-width:120px;"><input class="input" id="addrState" placeholder="State" maxlength="2" readonly style="max-width:80px;"></div>
         <div class="hint">We deliver only within the store's state.</div>
       </div>
+      <div id="pickupTypeBox" style="margin-top:.5rem;">
+        <label><input type="radio" name="pickupType" value="inside" checked> Pick up inside at the counter</label>
+        <label style="display:block; margin-top:.3rem;"><input type="radio" name="pickupType" value="curbside"> Pick up in my spot (curbside). I will tap "I'm here" when I park.</label>
+      </div>
+      <div id="medicalBox" hidden style="margin-top:.6rem; border-top:1px solid #eee; padding-top:.6rem;">
+        <label><input type="checkbox" id="medOn" onchange="medChanged()"> This is a medical purchase. I am a certified patient or a registered caregiver.</label>
+        <div id="medFields" hidden style="margin-top:.5rem;">
+          <input class="input" id="medRegistry" placeholder="Registry ID from the certification" maxlength="20" style="width:100%;">
+          <div class="row" style="gap:.4rem; margin-top:.4rem;">
+            <select class="input" id="medRole"><option value="patient">I am the patient</option><option value="caregiver">I am a registered caregiver</option></select>
+            <input class="input" id="medSupply" type="number" min="1" step="1" placeholder="Certified supply (grams)" style="max-width:220px;">
+          </div>
+          <p class="muted" id="medNote">Medical orders are for pickup at the counter. Bring your certification and photo ID.</p>
+        </div>
+      </div>
       <p class="err" id="orderErr"></p>
       <button class="btn primary" id="placeBtn" onclick="placeOrder()" disabled style="width:100%; margin-top:.5rem;">Place pickup order</button>
     </div>
@@ -233,10 +248,27 @@
     if (!r.ok) return;
     $('deliveryOption').hidden = !r.data.delivery;
     $('addrState').value = r.data.storeState || '';
+    MED = { on: !!r.data.medical, delivery: !!r.data.medicalDelivery };
+    $('medicalBox').hidden = !MED.on;
+  }
+  let MED = { on: false, delivery: false };
+  function medChanged() {
+    const on = $('medOn').checked;
+    $('medFields').hidden = !on;
+    // Medical delivery is off unless Green Spot has confirmed it for this store.
+    const deliveryRadio = document.querySelector('input[name="fulfil"][value="delivery"]');
+    if (on && !MED.delivery) {
+      if (deliveryRadio.checked) document.querySelector('input[name="fulfil"][value="pickup"]').checked = true;
+      deliveryRadio.disabled = true;
+    } else {
+      deliveryRadio.disabled = !!document.getElementById('deliveryOption').hidden;
+    }
+    fulfilChanged();
   }
   function fulfilChanged() {
     const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
     $('addressBox').hidden = !delivery;
+    $('pickupTypeBox').hidden = delivery;
     $('placeBtn').textContent = delivery ? 'Place delivery order' : 'Place pickup order';
   }
   async function placeOrder() {
@@ -244,7 +276,10 @@
     const items = Object.entries(CART).map(([sku, qty]) => ({ sku, qty }));
     if (!items.length) return;
     const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
-    const body = { items, fulfilment: delivery ? 'delivery' : 'pickup' };
+    const body = { items, fulfilment: delivery ? 'delivery' : 'pickup', pickupType: document.querySelector('input[name="pickupType"]:checked').value };
+    if ($('medOn').checked) {
+      body.medical = { registryId: $('medRegistry').value.trim(), role: $('medRole').value, supplyGrams: Number($('medSupply').value) };
+    }
     if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
     $('placeBtn').disabled = true;
     const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify(body) });
@@ -296,9 +331,17 @@
           <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
           <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
         </div>
+        ${o.pickupType === 'curbside' && open ? `<button class="btn small" onclick="imHere(${o.id})">I'm here</button>` : ''}
         ${open ? `<button class="btn small" onclick="cancelOrder(${o.id})">Cancel</button>` : ''}
       </div>`;
     }).join('') : '<p class="muted">No orders yet.</p>';
+  }
+
+  async function imHere(id) {
+    const r = await call(`/api/account/orders/${id}/arrived`, { method: 'POST' });
+    if (!r.ok) { alert((r.data && r.data.error) || 'Could not update the order'); return; }
+    await loadOrders();
+    alert('Thanks. Staff will bring your order out to your spot.');
   }
 
   async function cancelOrder(id) {

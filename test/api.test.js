@@ -932,7 +932,7 @@ test('a register sale without an ID scan is refused', async () => {
 test('customers see whether delivery is on, and delivery addresses must be in the store state', async () => {
   await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
   const opts = await json('GET', '/api/account/options?storeId=1');
-  assert.deepStrictEqual(opts.body, { delivery: true, storeState: 'NY' });
+  assert.deepStrictEqual(opts.body, { delivery: true, storeState: 'NY', medical: false, medicalDelivery: false });
   const made = await json('POST', '/api/account/register', account('statecheck'));
   const wrong = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Miami', zip: '33101', state: 'FL' }, storeId: 1 }, bearer(made.body.token));
   assert.strictEqual(wrong.status, 400);
@@ -1119,6 +1119,69 @@ test('medical sales need the switch, a medical tax rate, and a registry ID; the 
     // Over the certified supply is refused
     const over = await json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 130 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...medBody }, admin);
     assert.strictEqual(over.status, 409);
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
+});
+
+test('medical online orders: pickup needs the medical tax and the registry; delivery needs its own CS confirmation', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const made = (await json('POST', '/api/v1/stores', { name: 'Medical Online', state: 'NY' }, admin)).body;
+    const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' };
+    await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
+    await json('POST', '/api/v1/inventory', { sku: 'MOL-1', strain: 'Med Online Lot', quantity: 500, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+    await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true, delivery: true }, admin);
+    await json('PUT', `/api/v1/stores/${made.id}/rules`, { ...rules, medicalTaxRate: 0.0315 }, admin);
+    const reg = await json('POST', '/api/account/register', account('medonline'));
+    const h = bearer(reg.body.token);
+    const medical = { registryId: 'MMP-99887766', role: 'patient', supplyGrams: 100 };
+    const pick = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 2 }], medical, storeId: made.id }, h);
+    assert.strictEqual(pick.status, 201, JSON.stringify(pick.body));
+    assert.strictEqual(pick.body.saleType, 'medical');
+    const addr = { line1: '1 Main Street', city: 'Brooklyn', zip: '11201', state: 'NY' };
+    const deliv = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
+    assert.strictEqual(deliv.status, 409, 'medical delivery is blocked until CS confirms it');
+    await json('PUT', `/api/v1/stores/${made.id}/rules`, { ...rules, medicalTaxRate: 0.0315, medicalDelivery: true }, admin);
+    const deliv2 = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
+    assert.strictEqual(deliv2.status, 201, JSON.stringify(deliv2.body));
+    const opts = await json('GET', `/api/account/options?storeId=${made.id}`, undefined, {});
+    assert.strictEqual(opts.body.medical, true);
+    assert.strictEqual(opts.body.medicalDelivery, true);
+    // Handover needs the last four digits to match
+    await json('POST', '/api/orders/arrive', { spotNumber: pick.body.spotNumber }, admin);
+    const wrong = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '0000' }, admin);
+    assert.strictEqual(wrong.status, 400);
+    const right = await json('POST', `/api/v1/orders/${pick.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, registryLast4: '7766' }, admin);
+    assert.strictEqual(right.status, 200, JSON.stringify(right.body));
+    assert.strictEqual(right.body.taxRate, 0.0315);
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
+});
+
+test('online pickup: inside at the counter, or curbside in my spot (customer taps I am here)', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const made = (await json('POST', '/api/v1/stores', { name: 'Curbside Test', state: 'NY' }, admin)).body;
+    const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' };
+    await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
+    await json('POST', '/api/v1/inventory', { sku: 'CURB-1', strain: 'Curb Lot', quantity: 200, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+    const reg = await json('POST', '/api/account/register', account('curbside'));
+    const h = bearer(reg.body.token);
+    const inside = await json('POST', '/api/account/orders', { items: [{ sku: 'CURB-1', qty: 1 }], pickupType: 'inside', storeId: made.id }, h);
+    assert.strictEqual(inside.status, 201);
+    assert.strictEqual(inside.body.pickupType, 'inside');
+    const curb = await json('POST', '/api/account/orders', { items: [{ sku: 'CURB-1', qty: 1 }], pickupType: 'curbside', storeId: made.id }, h);
+    assert.strictEqual(curb.body.pickupType, 'curbside');
+    const early = await json('POST', `/api/account/orders/${inside.body.id}/arrived`, undefined, h);
+    assert.strictEqual(early.status, 409, 'only curbside orders can be marked I am here');
+    const here = await json('POST', `/api/account/orders/${curb.body.id}/arrived`, undefined, h);
+    assert.strictEqual(here.status, 200);
+    assert.strictEqual(here.body.status, 'arrived');
+    const other = await json('POST', '/api/account/register', account('curbside-other'));
+    const notYours = await json('POST', `/api/account/orders/${curb.body.id}/arrived`, undefined, bearer(other.body.token));
+    assert.strictEqual(notYours.status, 404);
   } finally {
     process.env.SALES_RULES_CHECK = 'off';
   }

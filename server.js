@@ -249,7 +249,7 @@ function storeRules(st) {
   const base = rulesFor(st ? st.state : null);
   if (!st || !st.rulesConfirmed) return base;
   const c = st.rulesConfirmed;
-  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, medicalTaxRate: c.medicalTaxRate, verified: true, confirmedAt: c.at, confirmedSource: c.source };
+  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, medicalTaxRate: c.medicalTaxRate, medicalDelivery: c.medicalDelivery === true, verified: true, confirmedAt: c.at, confirmedSource: c.source };
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
@@ -344,6 +344,20 @@ function verifyIdScan(raw, st) {
   return { idCheck: { checkedAt: new Date().toISOString(), state: id.state, licenseLast4: id.licenseLast4, age: id.age, expires: id.expires } };
 }
 
+// Checks a medical sale against the store's switches and confirmed rules. Returns { error, status } or { medical }.
+function parseMedical(med, st, fulfilment) {
+  if (!med) return { medical: null };
+  if (!featureOn(st.id, 'medical')) return { status: 409, error: 'Medical sales are not turned on for this store yet' };
+  if (!st.rulesConfirmed || st.rulesConfirmed.medicalTaxRate === undefined) return { status: 409, error: 'Green Spot has not confirmed the medical tax rate for this store' };
+  if (fulfilment === 'delivery' && !st.rulesConfirmed.medicalDelivery) return { status: 409, error: 'Medical delivery is not confirmed for this store yet. Pick up at the counter instead.' };
+  const registryId = String(med.registryId || '').trim();
+  if (!/^[A-Za-z0-9-]{6,20}$/.test(registryId)) return { status: 400, error: 'Enter the registry ID from the patient or caregiver certification' };
+  if (!['patient', 'caregiver'].includes(med.role)) return { status: 400, error: 'Say whether the buyer is the patient or a designated caregiver' };
+  const supplyGrams = Number(med.supplyGrams);
+  if (!(supplyGrams > 0)) return { status: 400, error: 'Enter the supply amount in grams from the certification (60-day supply)' };
+  return { medical: { registryLast4: registryId.slice(-4), role: med.role, supplyGrams } };
+}
+
 // Every completed sale goes on the compliance queue. It keeps what a state tracking system needs, and no names.
 function queueSale(o) {
   complianceQueue.push({
@@ -376,18 +390,9 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const idCheck = checked.idCheck;
 
   // Medical sales: only when CS has switched medical on for this store and set its medical tax rate.
-  const med = req.body.medical || null;
-  let medical = null;
-  if (med) {
-    if (!featureOn(sid, 'medical')) return res.status(409).json({ error: 'Medical sales are not turned on for this store yet' });
-    if (!store.rulesConfirmed || store.rulesConfirmed.medicalTaxRate === undefined) return res.status(409).json({ error: 'Green Spot has not confirmed the medical tax rate for this store' });
-    const registryId = String(med.registryId || '').trim();
-    if (!/^[A-Za-z0-9-]{6,20}$/.test(registryId)) return res.status(400).json({ error: 'Enter the registry ID from the patient or caregiver certification' });
-    if (!['patient', 'caregiver'].includes(med.role)) return res.status(400).json({ error: 'Say whether the buyer is the patient or a designated caregiver' });
-    const supplyGrams = Number(med.supplyGrams);
-    if (!(supplyGrams > 0)) return res.status(400).json({ error: 'Enter the supply amount in grams from the certification (60-day supply)' });
-    medical = { registryLast4: registryId.slice(-4), role: med.role, supplyGrams };
-  }
+  const parsed = parseMedical(req.body.medical, store, 'counter');
+  if (parsed.error) return res.status(parsed.status).json({ error: parsed.error });
+  const medical = parsed.medical;
 
   // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
   const needed = new Map(); // inventory item -> grams
@@ -905,13 +910,14 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   if (!(limit > 0) || limit > 1000) return res.status(400).json({ error: 'Purchase limit must be grams above 0' });
   if (!(taxRate >= 0) || taxRate > 0.5) return res.status(400).json({ error: 'Tax rate must be between 0% and 50%' });
   if (typeof body.source !== 'string' || !/^https:\/\//.test(body.source.trim())) return res.status(400).json({ error: 'Give the official source web address (https://)' });
+  const medicalDelivery = body.medicalDelivery === true;
   let medicalTaxRate;
   if (body.medicalTaxRate !== undefined && body.medicalTaxRate !== null && body.medicalTaxRate !== '') {
     medicalTaxRate = Number(body.medicalTaxRate);
     if (!(medicalTaxRate >= 0) || medicalTaxRate > 0.5) return res.status(400).json({ error: 'Medical tax rate must be between 0% and 50%' });
   }
   const confirmed = {
-    ageMin, onlinePurchaseLimitGrams: limit, taxRate, medicalTaxRate, source: body.source.trim().slice(0, 300),
+    ageMin, onlinePurchaseLimitGrams: limit, taxRate, medicalTaxRate, medicalDelivery, source: body.source.trim().slice(0, 300),
     note: String(body.note || '').trim().slice(0, 300), at: new Date().toISOString(), by: 'Green Spot',
   };
   st.rulesConfirmed = confirmed;
@@ -1237,7 +1243,7 @@ app.get('/api/account/me', requireAccount, (req, res) => {
 const publicOrder = o => ({
   id: o.id, spotNumber: o.spotNumber, status: o.status, arrived: !!o.arrived,
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
-  subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null,
+  subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside',
 });
 
 app.get('/api/account/orders', requireAccount, (req, res) => {
@@ -1250,7 +1256,8 @@ app.get('/api/account/orders', requireAccount, (req, res) => {
 app.get('/api/account/options', (req, res) => {
   const sid = resolveStore(req) || (stores.length === 1 ? stores[0].id : null);
   const st = sid ? storeById(sid) : null;
-  res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null });
+  const medicalOn = !!st && featureOn(sid, 'medical') && !!st.rulesConfirmed && st.rulesConfirmed.medicalTaxRate !== undefined;
+  res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null, medical: medicalOn, medicalDelivery: medicalOn && st.rulesConfirmed.medicalDelivery === true && featureOn(sid, 'delivery') });
 });
 
 app.post('/api/account/orders', requireAccount, (req, res) => {
@@ -1289,9 +1296,13 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     }
     deliveryAddress = { line1, city, zip, state };
   }
+  const parsed = parseMedical(req.body.medical, storeById(sid), fulfilment);
+  if (parsed.error) return res.status(parsed.status).json({ error: parsed.error });
+  const medical = parsed.medical;
   const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
-  if (totalGrams > rules.onlinePurchaseLimitGrams) {
-    return res.status(400).json({ error: `Online orders are limited to ${rules.onlinePurchaseLimitGrams} g` });
+  const cap = medical ? Math.max(rules.onlinePurchaseLimitGrams, medical.supplyGrams) : rules.onlinePurchaseLimitGrams;
+  if (totalGrams > cap) {
+    return res.status(400).json({ error: `Online orders are limited to ${cap} g per transaction` });
   }
   for (const [inv, grams] of need) {
     if (inv.quantity < grams) return res.status(409).json({ error: `Not enough ${inv.strain} left (${inv.quantity} g)` });
@@ -1304,11 +1315,23 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
   const order = {
     id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false, storeId: sid,
     customerId: req.account.customerId, accountId: req.account.id, source: 'online', fulfilment, deliveryAddress,
+    saleType: medical ? 'medical' : 'adult-use', medical,
+    pickupType: fulfilment === 'pickup' && req.body.pickupType === 'curbside' ? 'curbside' : 'inside',
     items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
     createdAt: new Date().toISOString(),
   };
   orders.push(order);
   res.status(201).json(publicOrder(order));
+});
+
+// Curbside: the customer taps I am here when they park. Staff then bring the order out.
+app.post('/api/account/orders/:id(\\d+)/arrived', requireAccount, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && x.accountId === req.account.id);
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.pickupType !== 'curbside') return res.status(409).json({ error: 'This order is for pickup inside. Come to the counter.' });
+  if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order is already ready or closed' });
+  o.arrived = true; o.status = 'arrived';
+  res.json(publicOrder(o));
 });
 
 // Cancelling gives the stock back. Allowed only before the customer has arrived.
@@ -1361,10 +1384,15 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const netSubtotal = round2(subtotal - discount);
   const st = storeById(o.storeId) || stores[0];
   const rules = storeRules(st);
-  const tax = round2(netSubtotal * rules.taxRate);
+  const medicalOrder = o.saleType === 'medical';
+  if (medicalOrder && String((req.body || {}).registryLast4 || '') !== (o.medical || {}).registryLast4) {
+    return res.status(400).json({ error: 'Check the registry ID on the certification. The last four digits do not match this order.' });
+  }
+  const rate = medicalOrder ? (st.rulesConfirmed || {}).medicalTaxRate : rules.taxRate;
+  const tax = round2(netSubtotal * rate);
   Object.assign(o, {
     status: 'completed', paymentMethod: method, subtotal, discount, tax,
-    total: round2(netSubtotal + tax), taxRate: rules.taxRate, taxRateVerified: rules.verified, jurisdiction: rules.state,
+    total: round2(netSubtotal + tax), taxRate: rate, taxRateVerified: rules.verified, jurisdiction: rules.state,
     completedAt: new Date().toISOString(), idCheck: checked.idCheck,
   });
   queueSale(o);

@@ -200,6 +200,7 @@
           <label>Tax rate (%) <input type="number" min="0" max="50" step="0.01" data-f="tax" value="${val('taxRate', 'taxRate', 100)}"></label>
           <label>Medical tax rate (%) <input type="number" min="0" max="50" step="0.01" data-f="medtax" value="${st.confirmed && st.confirmed.medicalTaxRate != null ? esc((st.confirmed.medicalTaxRate * 100).toFixed(2)) : ''}" placeholder="Only for medical sales"></label>
         </div>
+        <label class="switch" style="border:0; padding:.4rem 0 0;"><input type="checkbox" data-f="meddel" ${st.confirmed && st.confirmed.medicalDelivery ? 'checked' : ''} style="margin-top:.2rem;"><span><b>Medical delivery allowed</b><br><span class="muted">Only tick this if the state's rules for this store confirm medical delivery. Customers can't pick medical delivery until you do.</span></span></label>
         <label class="muted" style="display:block;margin-top:.6rem;">Official source web address (https://)
           <input type="text" class="wide" data-f="source" placeholder="https://..." value="${st.confirmed ? esc(st.confirmed.source) : (sug ? esc(sug.source) : '')}">
         </label>
@@ -270,6 +271,7 @@
       taxRate: Number(g('tax')) / 100, source: g('source').trim(), note: g('note') || '',
     };
     if (g('medtax') !== '') body.medicalTaxRate = Number(g('medtax')) / 100;
+    body.medicalDelivery = card.querySelector('[data-f="meddel"]').checked;
     const r = await call(`/api/v1/stores/${id}/rules`, { method: 'PUT', body: JSON.stringify(body) });
     if (!r.ok) { $('saveErr').textContent = errText(r); return; }
     await refresh();
