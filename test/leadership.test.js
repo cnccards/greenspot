@@ -82,3 +82,12 @@ test('bad dates are refused, and addDays moves across months', () => {
   assert.throws(() => leadershipReport({ orders: [], from: '2026-12-20', to: '2026-12-19' }), /from and to/);
   assert.strictEqual(addDays('2026-01-01', -1), '2025-12-31');
 });
+
+test('the owner email carries the headline figures and what needs attention', () => {
+  const { leadershipText } = require('../lib/leadership');
+  const r = leadershipReport({ orders: [sale(1, '2026-12-19T15:00:00Z')], stores: [{ id: 1, name: 'S', salesOpen: false, features: {}, setupItems: [] }], tz: 'America/New_York', from: '2026-12-19', to: '2026-12-19' });
+  const text = leadershipText(r);
+  assert.ok(text.includes('Revenue before tax: $90.00'));
+  assert.ok(text.includes('Needs attention:'));
+  assert.ok(text.includes('sales are closed'));
+});

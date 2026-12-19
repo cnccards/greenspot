@@ -1838,10 +1838,18 @@ app.post('/api/v1/reports/send-weekly', async (req, res) => {
   const to = new Date().toISOString().slice(0, 10);
   const from = addDaysISO(to, -6);
   const result = buildSummary({ orders, customers, from, to, tz: DEFAULT_TIMEZONE });
+  const brokenNow = recordBreak(complianceRecords);
+  const lastCheck = complianceRecords.filter(r => r.kind === 'record_check_emailed');
+  const leadershipSummary = leadershipText(leadershipReport({
+    orders, lots: inventory, reorder: reorderSuggestions(inventory, orders, { now: new Date() }),
+    stores: stores.map(st => ({ id: st.id, name: st.name, salesOpen: salesOpen(st), features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, setupItems: setupView(st) })),
+    records: { count: complianceRecords.length, chainOk: brokenNow === -1, brokenAt: brokenNow === -1 ? null : complianceRecords[brokenNow].id, lastCheckpointAt: lastCheck.length ? lastCheck[lastCheck.length - 1].at : null },
+    tz: DEFAULT_TIMEZONE, from, to,
+  }));
   const title = `${company ? company.name : 'Green Spot'} weekly sales summary`;
   let sent = 0, failed = 0;
   for (const address of (company && company.summaryRecipients) || []) {
-    const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: summaryText(result, title) });
+    const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: `${summaryText(result, title)}\n\n${leadershipSummary}` });
     if (r.sent) sent += 1; else failed += 1;
   }
   await sendRecordAnchor();
@@ -1857,7 +1865,7 @@ app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res)
 
 // ========== LEADERSHIP ==========
 // One page for owners and decision makers: sales against the prior period, stores, products, stock, compliance, alerts.
-const { leadershipReport, todayIn, addDays, isDay } = require('./lib/leadership');
+const { leadershipReport, leadershipText, todayIn, addDays, isDay } = require('./lib/leadership');
 app.get('/api/v1/reports/leadership', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const tz = DEFAULT_TIMEZONE;
   const to = req.query.to ? String(req.query.to) : todayIn(tz);
