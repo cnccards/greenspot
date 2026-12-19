@@ -1855,6 +1855,36 @@ app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res)
   ));
 });
 
+// ========== LEADERSHIP ==========
+// One page for owners and decision makers: sales against the prior period, stores, products, stock, compliance, alerts.
+const { leadershipReport, todayIn, addDays, isDay } = require('./lib/leadership');
+app.get('/api/v1/reports/leadership', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const tz = DEFAULT_TIMEZONE;
+  const to = req.query.to ? String(req.query.to) : todayIn(tz);
+  const days = Number(req.query.days) || 30;
+  const from = req.query.from ? String(req.query.from) : addDays(to, -(days - 1));
+  if (!isDay(from) || !isDay(to) || from > to) return res.status(400).json({ error: 'Use dates as YYYY-MM-DD, with from on or before to' });
+  if (Math.round((Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000) > 400) return res.status(400).json({ error: 'Choose 400 days or fewer' });
+  const sid = req.query.storeId ? Number(req.query.storeId) : null;
+  const inStore = id => inScope(req, id) && (!sid || id === sid);
+  const storesIn = stores.filter(st => canSeeStore(req, st.id) && (!sid || st.id === sid));
+  const orderList = orders.filter(o => inStore(o.storeId));
+  const lots = inventory.filter(i => inStore(i.storeId));
+  const reorder = reorderSuggestions(lots, orderList, { now: new Date() });
+  const brokenAt = recordBreak(complianceRecords);
+  const checkpoints = complianceRecords.filter(r => r.kind === 'record_check_emailed');
+  res.json(leadershipReport({
+    orders: orderList, lots, reorder,
+    stores: storesIn.map(st => ({ id: st.id, name: st.name, salesOpen: salesOpen(st), features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, setupItems: setupView(st) })),
+    records: {
+      count: recordsInScope(req).length, chainOk: brokenAt === -1,
+      brokenAt: brokenAt === -1 ? null : complianceRecords[brokenAt].id,
+      lastCheckpointAt: checkpoints.length ? checkpoints[checkpoints.length - 1].at : null,
+    },
+    tz, from, to,
+  }));
+});
+
 // ========== STARTUP ==========
 // Connects to Postgres if DATABASE_URL is set. Saved data is loaded if it exists.
 // If nothing is saved yet, the current state (sample data or empty) is saved as the first snapshot.

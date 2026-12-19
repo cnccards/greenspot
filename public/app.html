@@ -226,6 +226,7 @@
       <nav class="nav" aria-label="Stock">
         <a href="#inventory" data-view="inventory"><span class="ico">▤</span>Inventory</a>
         <a href="#discounts" data-view="discounts"><span class="ico">％</span>Discounts</a>
+        <a href="#leadership" data-view="leadership"><span class="ico">◈</span>Leadership</a>
         <a href="#reports" data-view="reports"><span class="ico">↓</span>Reports</a>
       </nav>
       <div class="nav-title">Customers</div>
@@ -438,6 +439,31 @@
       </section>
 
       <!-- REPORTS -->
+      <section class="view" id="v-leadership" aria-labelledby="ldTitle">
+        <div class="top">
+          <div><h2 id="ldTitle">Leadership</h2><div class="sub" id="ldSub">Sales, stock and compliance on one page.</div></div>
+          <div class="row" style="gap:.4rem; flex-wrap:wrap;">
+            <button class="btn ghost sm" onclick="setLeadRange(7)">7 days</button>
+            <button class="btn ghost sm" onclick="setLeadRange(30)">30 days</button>
+            <button class="btn ghost sm" onclick="setLeadRange(90)">90 days</button>
+            <button class="btn" onclick="window.print()">Print</button>
+          </div>
+        </div>
+        <div id="ldAlerts" style="margin-bottom:1rem;"></div>
+        <div class="grid cols-2" id="ldKpis" style="margin-bottom:1rem;"></div>
+        <div class="grid cols-2" style="margin-bottom:1rem;">
+          <div class="card"><h3>Revenue by day</h3><div class="hint" id="ldChartHint"></div><div id="ldChart" style="margin-top:.8rem;"></div></div>
+          <div class="card"><h3>Stores</h3><div id="ldStores" style="overflow:auto;"></div></div>
+        </div>
+        <div class="grid cols-2" style="margin-bottom:1rem;">
+          <div class="card"><h3>Top products</h3><div id="ldProducts" style="overflow:auto;"></div></div>
+          <div class="card"><h3>How customers paid</h3><div id="ldPay"></div></div>
+        </div>
+        <div class="grid cols-2">
+          <div class="card"><h3>Stock</h3><div id="ldInventory"></div></div>
+          <div class="card"><h3>Compliance</h3><div id="ldCompliance"></div></div>
+        </div>
+      </section>
       <section class="view" id="v-reports" aria-labelledby="rpTitle">
         <div class="top">
           <div><h2 id="rpTitle">Reports</h2><div class="sub">Choose the columns and dates, preview, then download a CSV for your books.</div></div>
@@ -850,7 +876,7 @@
   // ---------- navigation ----------
   const LOADERS = {
     overview: () => loadOverview(), register: () => loadProducts(), pickup: () => loadQueue(),
-    inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(),
+    inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(), leadership: () => loadLeadership(),
     customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
     insights: () => loadInsights(), settings: () => loadSettings(),
   };
@@ -863,7 +889,7 @@
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     history.replaceState(null, '', '#' + view);
-    document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', customers: 'Customers', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
+    document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', leadership: 'Leadership', customers: 'Customers', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
     LOADERS[view] && LOADERS[view]();
   }
   document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); go(a.dataset.view); }));
@@ -1584,6 +1610,45 @@
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Saved ${r.data.updated} category change(s)`);
     loadInventory();
+  }
+  // Leadership: the figures decision makers need, from the server's leadership report.
+  let LEAD_DAYS = 30;
+  function setLeadRange(n) { LEAD_DAYS = n; loadLeadership(); }
+  const pctText = v => (v === null || v === undefined ? '—' : (v > 0 ? '+' : '') + v + '%');
+  async function loadLeadership() {
+    const q = new URLSearchParams({ days: String(LEAD_DAYS) });
+    if (STORE_SCOPE) q.set('storeId', STORE_SCOPE);
+    const r = await api('/api/v1/reports/leadership?' + q.toString());
+    if (!r.ok) { $('ldAlerts').innerHTML = `<div class="note-box warn">${esc(errText(r))}</div>`; return; }
+    const d = r.data, k = d.kpis, c = d.compliance, iv = d.inventory;
+    $('ldSub').textContent = `${d.period.from} to ${d.period.to}, compared with ${d.prior.from} to ${d.prior.to}`;
+    $('ldAlerts').innerHTML = d.alerts.length
+      ? `<div class="stack">${d.alerts.map(a => `<div class="note-box ${a.level === 'warn' ? 'warn' : ''}">${esc(a.text)}</div>`).join('')}</div>`
+      : '<div class="note-box">Nothing needs attention in this period.</div>';
+    const tile = (label, value, sub) => `<div class="card"><div class="unit">${esc(label)}</div><div style="font-size:1.6rem; font-weight:800;">${value}</div><div class="unit">${esc(sub)}</div></div>`;
+    $('ldKpis').innerHTML = [
+      tile('Revenue before tax', money(k.revenue), `${pctText(k.revenueChangePct)} vs prior period`),
+      tile('Sales', k.sales, `${pctText(k.salesChangePct)} vs prior period`),
+      tile('Average sale', money(k.avgBasket), `${k.grams} g sold`),
+      tile('Medical share', k.medicalShare + '%', `${k.medicalSales} medical sale(s), ${money(k.medicalRevenue)}`),
+      tile('Tax collected', money(k.tax), `Adult use ${money(k.adultTax)} · medical ${money(k.medicalTax)}`),
+      tile('Discounts given', money(k.discount), 'Before tax'),
+    ].join('');
+    const max = Math.max(1, ...d.daily.map(x => x.revenue));
+    $('ldChart').innerHTML = `<div style="display:flex; align-items:flex-end; gap:3px; height:160px;">${d.daily.map(x => `<div title="${x.date}: ${money(x.revenue)} from ${x.sales} sale(s)" style="flex:1; min-width:4px; background:var(--ok); height:${Math.round((x.revenue / max) * 100)}%; border-radius:3px 3px 0 0; opacity:${x.sales ? 1 : 0.15};"></div>`).join('')}</div>
+      <div class="unit" style="display:flex; justify-content:space-between; margin-top:.3rem;"><span>${d.period.from}</span><span>${d.period.to}</span></div>`;
+    $('ldChartHint').textContent = 'Each bar is one day. Hover a bar for its total.';
+    $('ldStores').innerHTML = d.stores.length > 1
+      ? `<table><thead><tr><th>Store</th><th class="num">Sales</th><th class="num">Revenue</th><th>Selling</th><th class="num">Setup open</th></tr></thead><tbody>${d.stores.map(x => `<tr><td>${esc(x.name)}</td><td class="num">${x.sales}</td><td class="num">${money(x.revenue)}</td><td>${x.salesOpen ? 'Yes' : 'No'}</td><td class="num">${x.openSetup}</td></tr>`).join('')}</tbody></table>`
+      : (d.stores[0] ? `<div class="kv"><span>Selling</span><b>${d.stores[0].salesOpen ? 'Yes' : 'No'}</b></div><div class="kv"><span>Setup questions open</span><b>${d.stores[0].openSetup}</b></div>` : '<p class="unit">No stores in view.</p>');
+    $('ldProducts').innerHTML = d.topProducts.length
+      ? `<table><thead><tr><th>Product</th><th class="num">Grams</th><th class="num">Revenue</th></tr></thead><tbody>${d.topProducts.map(p => `<tr><td>${esc(p.strain)}</td><td class="num">${p.grams}</td><td class="num">${money(p.revenue)}</td></tr>`).join('')}</tbody></table>`
+      : '<p class="unit">No sales in this period.</p>';
+    $('ldPay').innerHTML = d.paymentMix.length
+      ? d.paymentMix.map(p => `<div style="margin:.5rem 0;"><div class="between"><span>${esc(PAY_LABEL[p.method] || p.method)}</span><b>${money(p.revenue)} · ${p.share}%</b></div><div style="height:8px; background:#e6efe9; border-radius:4px; overflow:hidden;"><div style="height:100%; width:${p.share}%; background:var(--ok);"></div></div></div>`).join('')
+      : '<p class="unit">No sales in this period.</p>';
+    $('ldInventory').innerHTML = `<div class="kv"><span>Lots</span><b>${iv.lots}</b></div><div class="kv"><span>Grams on hand</span><b>${iv.gramsOnHand} g</b></div><div class="kv"><span>Without a category</span><b>${iv.uncategorized}</b></div><div class="kv"><span>Waiting on lab results</span><b>${iv.labPending}</b></div><div class="kv"><span>21 days of stock or less</span><b>${iv.lowStock.length}</b></div>${iv.lowStock.slice(0, 6).map(l => `<div class="unit" style="margin-top:.3rem;">${esc(l.strain)} · ${l.daysLeft} days left</div>`).join('')}`;
+    $('ldCompliance').innerHTML = `<div class="kv"><span>Record chain</span><b>${c.chainOk ? 'Intact' : 'Broken at record ' + c.brokenAt}</b></div><div class="kv"><span>Records kept</span><b>${c.records}</b></div><div class="kv"><span>Last record check</span><b>${c.lastCheckpointAt ? c.lastCheckpointAt.slice(0, 10) : 'Never'}</b></div><div class="unit" style="margin-top:.5rem;">Records are kept for at least five years (9 NYCRR 125.13), with a copy on the licensed premises.</div>`;
   }
   async function downloadQueue() {
     const res = await fetch('/api/v1/compliance/queue.csv' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''), { headers: { 'X-Admin-Token': token() } });

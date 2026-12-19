@@ -1312,3 +1312,17 @@ test('compliance record check: the checkpoint is recorded and holds the latest h
   const recorded = (await json('GET', '/api/v1/compliance/records?kind=record_check_emailed', undefined, admin)).body;
   assert.ok(recorded.items.length >= 1, 'the checkpoint itself is in the record');
 });
+
+test('leadership report: staff only, right shape, day range honored', async () => {
+  const anon = await json('GET', '/api/v1/reports/leadership?days=7');
+  assert.strictEqual(anon.status, 401, 'no token, no report');
+  const r = await json('GET', '/api/v1/reports/leadership?days=7', undefined, admin);
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.body.daily.length, 7, 'seven days of data');
+  for (const key of ['kpis', 'stores', 'topProducts', 'paymentMix', 'inventory', 'compliance', 'alerts']) {
+    assert.ok(key in r.body, `missing ${key}`);
+  }
+  assert.strictEqual(typeof r.body.kpis.revenue, 'number');
+  const bad = await json('GET', '/api/v1/reports/leadership?from=2026-13-40&to=2026-12-19', undefined, admin);
+  assert.strictEqual(bad.status, 400);
+});
