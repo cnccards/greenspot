@@ -210,7 +210,7 @@ let nextAccountId = 1;
 // One deployment per dispensary. The company can hold several stores; each store has its own state,
 // stock and sales. Staff logins and the company name are set up once, on first run.
 let company = null;                       // { name, createdAt }; null until setup is done
-const DEFAULT_FEATURES = { delivery: false, stateTracking: false };
+const DEFAULT_FEATURES = { delivery: false, stateTracking: false, medical: false };
 let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } }];
 let staff = [];                           // { id, name, email, role, passwordHash, disabled, createdAt }
 let staffSessions = [];                   // { staffId, tokenHash, expiresAt }
@@ -249,7 +249,7 @@ function storeRules(st) {
   const base = rulesFor(st ? st.state : null);
   if (!st || !st.rulesConfirmed) return base;
   const c = st.rulesConfirmed;
-  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, verified: true, confirmedAt: c.at, confirmedSource: c.source };
+  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, medicalTaxRate: c.medicalTaxRate, verified: true, confirmedAt: c.at, confirmedSource: c.source };
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
@@ -375,6 +375,20 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (checked.error) return res.status(400).json({ error: checked.error });
   const idCheck = checked.idCheck;
 
+  // Medical sales: only when CS has switched medical on for this store and set its medical tax rate.
+  const med = req.body.medical || null;
+  let medical = null;
+  if (med) {
+    if (!featureOn(sid, 'medical')) return res.status(409).json({ error: 'Medical sales are not turned on for this store yet' });
+    if (!store.rulesConfirmed || store.rulesConfirmed.medicalTaxRate === undefined) return res.status(409).json({ error: 'Green Spot has not confirmed the medical tax rate for this store' });
+    const registryId = String(med.registryId || '').trim();
+    if (!/^[A-Za-z0-9-]{6,20}$/.test(registryId)) return res.status(400).json({ error: 'Enter the registry ID from the patient or caregiver certification' });
+    if (!['patient', 'caregiver'].includes(med.role)) return res.status(400).json({ error: 'Say whether the buyer is the patient or a designated caregiver' });
+    const supplyGrams = Number(med.supplyGrams);
+    if (!(supplyGrams > 0)) return res.status(400).json({ error: 'Enter the supply amount in grams from the certification (60-day supply)' });
+    medical = { registryLast4: registryId.slice(-4), role: med.role, supplyGrams };
+  }
+
   // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
   const needed = new Map(); // inventory item -> grams
   const lines = [];
@@ -388,6 +402,12 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     }
     needed.set(inv, (needed.get(inv) || 0) + grams);
     lines.push({ inv, grams });
+  }
+  // Per-transaction limit. Adult use: the store's flower limit (3 oz). Medical: the greater of that or the certified 60-day supply.
+  const totalGrams = lines.reduce((sum, l) => sum + l.grams, 0);
+  const cap = medical ? Math.max(storeRules(store).onlinePurchaseLimitGrams, medical.supplyGrams) : storeRules(store).onlinePurchaseLimitGrams;
+  if (totalGrams > cap) {
+    return res.status(409).json({ error: `This sale is ${totalGrams} g. The limit per transaction is ${cap} g. Split it or lower the amount.` });
   }
   for (const [inv, grams] of needed) {
     if (inv.quantity < grams) {
@@ -410,7 +430,8 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const netSubtotal = round2(subtotal - discountTotal);
 
   const rules = storeRules(store);
-  const tax = round2(netSubtotal * rules.taxRate);
+  const rate = medical ? store.rulesConfirmed.medicalTaxRate : rules.taxRate;
+  const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
 
   const order = {
@@ -420,13 +441,15 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     customerId,
     items: lineItems,
     subtotal, discount: discountTotal, tax, total,
-    taxRate: rules.taxRate,
+    taxRate: rate,
     taxRateVerified: rules.verified,
     jurisdiction: rules.state,
     paymentMethod: method,
     status: 'completed',
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
+    saleType: medical ? 'medical' : 'adult-use',
   };
+  if (medical) order.medical = medical; // registry ID is kept as its last four characters only
   if (idCheck) order.idCheck = idCheck;
   orders.push(order);
   queueSale(order);
@@ -882,8 +905,13 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   if (!(limit > 0) || limit > 1000) return res.status(400).json({ error: 'Purchase limit must be grams above 0' });
   if (!(taxRate >= 0) || taxRate > 0.5) return res.status(400).json({ error: 'Tax rate must be between 0% and 50%' });
   if (typeof body.source !== 'string' || !/^https:\/\//.test(body.source.trim())) return res.status(400).json({ error: 'Give the official source web address (https://)' });
+  let medicalTaxRate;
+  if (body.medicalTaxRate !== undefined && body.medicalTaxRate !== null && body.medicalTaxRate !== '') {
+    medicalTaxRate = Number(body.medicalTaxRate);
+    if (!(medicalTaxRate >= 0) || medicalTaxRate > 0.5) return res.status(400).json({ error: 'Medical tax rate must be between 0% and 50%' });
+  }
   const confirmed = {
-    ageMin, onlinePurchaseLimitGrams: limit, taxRate, source: body.source.trim().slice(0, 300),
+    ageMin, onlinePurchaseLimitGrams: limit, taxRate, medicalTaxRate, source: body.source.trim().slice(0, 300),
     note: String(body.note || '').trim().slice(0, 300), at: new Date().toISOString(), by: 'Green Spot',
   };
   st.rulesConfirmed = confirmed;

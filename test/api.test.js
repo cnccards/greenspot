@@ -864,7 +864,7 @@ test('delivery and state tracking stay off until Green Spot turns them on for a 
   const ownerTry = await json('PUT', '/api/v1/stores/1/features', { delivery: true }, bearer(owner.body.token));
   assert.strictEqual(ownerTry.status, 401, 'an owner cannot switch features on');
   const st = (await json('GET', '/api/v1/stores', undefined, admin)).body.find(x => x.id === 1);
-  assert.deepStrictEqual(st.features, { delivery: false, stateTracking: false });
+  assert.deepStrictEqual(st.features, { delivery: false, stateTracking: false, medical: false });
   const bad = await json('PUT', '/api/v1/stores/1/features', { delivery: 'yes' }, admin);
   assert.strictEqual(bad.status, 400);
   const on = await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
@@ -1078,4 +1078,48 @@ test('a customer can ask the store a question, and sees the reply', async () => 
   const after = await json('GET', '/api/account/issues', undefined, headers);
   assert.strictEqual(after.body[0].status, 'resolved');
   assert.strictEqual(after.body[0].messages[1].text, 'Yes, it is ready at Spot 3.');
+});
+
+test('medical sales need the switch, a medical tax rate, and a registry ID; the purchase limit applies to every sale', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const made = (await json('POST', '/api/v1/stores', { name: 'Medical Test', state: 'NY' }, admin)).body;
+    const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' };
+    await json('PUT', `/api/v1/stores/${made.id}/rules`, rules, admin);
+    await json('POST', '/api/v1/inventory', { sku: 'MED-1', strain: 'Med Lot', quantity: 500, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+    const sale = body => json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 10 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...body }, admin);
+    const medBody = { medical: { registryId: 'MMP-123456-7890', role: 'patient', supplyGrams: 120 } };
+
+    // Adult-use sale over the 84 g limit is refused
+    const big = await json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 90 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id }, admin);
+    assert.strictEqual(big.status, 409);
+    assert.match(big.body.error, /limit per transaction is 84 g/);
+
+    // Medical is off until CS switches it on
+    assert.strictEqual((await sale(medBody)).status, 409);
+    await json('PUT', `/api/v1/stores/${made.id}/features`, { medical: true }, admin);
+
+    // Medical tax rate must be confirmed first
+    assert.strictEqual((await sale(medBody)).status, 409);
+    const withMedTax = await json('PUT', `/api/v1/stores/${made.id}/rules`, { ...rules, medicalTaxRate: 0.0315 }, admin);
+    assert.strictEqual(withMedTax.status, 200);
+
+    // Registry ID and role are required
+    assert.strictEqual((await sale({ medical: { registryId: 'x', role: 'patient', supplyGrams: 120 } })).status, 400);
+    assert.strictEqual((await sale({ medical: { registryId: 'MMP-123456-7890', role: 'friend', supplyGrams: 120 } })).status, 400);
+
+    // A good medical sale: medical tax rate, last four of the ID only, allowed up to the certified supply
+    const ok = await json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 100 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...medBody }, admin);
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    assert.strictEqual(ok.body.saleType, 'medical');
+    assert.strictEqual(ok.body.taxRate, 0.0315);
+    assert.strictEqual(ok.body.medical.registryLast4, '7890');
+    assert.ok(!JSON.stringify(ok.body).includes('MMP-123456'), 'the full registry ID is not stored');
+
+    // Over the certified supply is refused
+    const over = await json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 130 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...medBody }, admin);
+    assert.strictEqual(over.status, 409);
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
 });
