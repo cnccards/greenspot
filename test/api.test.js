@@ -1059,3 +1059,23 @@ test('confirmed rules copy to stores in the same state only, and store issues re
     process.env.SALES_RULES_CHECK = 'off';
   }
 });
+
+test('a customer can ask the store a question, and sees the reply', async () => {
+  const reg = await json('POST', '/api/account/register', account('question'));
+  assert.strictEqual(reg.status, 201, JSON.stringify(reg.body));
+  const headers = bearer(reg.body.token);
+  const asked = await json('POST', '/api/account/issues', { subject: 'Is my order ready?', text: 'I placed an order this morning.' }, headers);
+  assert.strictEqual(asked.status, 201, JSON.stringify(asked.body));
+  assert.strictEqual(asked.body.status, 'open');
+  const empty = await json('POST', '/api/account/issues', { subject: '', text: '' }, headers);
+  assert.strictEqual(empty.status, 400);
+  const other = await json('POST', '/api/account/register', account('question-other'));
+  const theirs = await json('GET', '/api/account/issues', undefined, bearer(other.body.token));
+  assert.strictEqual(theirs.body.length, 0, 'a customer sees only their own questions');
+  const mine = await json('GET', '/api/account/issues', undefined, headers);
+  assert.strictEqual(mine.body.length, 1);
+  await json('POST', `/api/v1/cs/issues/${asked.body.id}/reply`, { text: 'Yes, it is ready at Spot 3.', status: 'resolved' }, admin);
+  const after = await json('GET', '/api/account/issues', undefined, headers);
+  assert.strictEqual(after.body[0].status, 'resolved');
+  assert.strictEqual(after.body[0].messages[1].text, 'Yes, it is ready at Spot 3.');
+});

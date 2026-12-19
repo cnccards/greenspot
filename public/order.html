@@ -99,6 +99,15 @@
     <h2>My orders</h2>
     <div id="orders"></div>
   </section>
+  <section class="card hidden" id="askCard">
+    <h2>Ask the store</h2>
+    <p class="muted">Questions about an order, a product, or your account. The store answers here.</p>
+    <input type="text" id="askSubject" maxlength="120" placeholder="What is it about?" style="width:100%;">
+    <textarea id="askText" maxlength="2000" placeholder="Write your question" style="width:100%; min-height:4rem; margin-top:.4rem;"></textarea>
+    <button class="btn primary" style="margin-top:.5rem;" onclick="askStore()">Send question</button>
+    <div class="muted" id="askErr" role="alert"></div>
+    <div id="questions" style="margin-top:.8rem;"></div>
+  </section>
 </main>
 
 <script>
@@ -170,6 +179,8 @@
     $('authCard').classList.add('hidden');
     $('menuCard').classList.remove('hidden');
     $('ordersCard').classList.remove('hidden');
+    $('askCard').classList.remove('hidden');
+    loadQuestions();
     $('signOutBtn').classList.remove('hidden');
     loadMenu();
     loadOrders();
@@ -250,6 +261,26 @@
     alert(delivery
       ? `Your order is in. Order number ${r.data.spotNumber}. Have your photo ID ready when it arrives.`
       : `Your spot number is ${r.data.spotNumber}. Show it at the counter when you arrive.`);
+  }
+
+  async function askStore() {
+    $('askErr').textContent = '';
+    const subject = $('askSubject').value.trim(), text = $('askText').value.trim();
+    if (!subject || !text) { $('askErr').textContent = 'Add a short subject and your question.'; return; }
+    const r = await call('/api/account/issues', { method: 'POST', body: JSON.stringify({ subject, text }) });
+    if (!r.ok) { $('askErr').textContent = (r.data && r.data.error) || 'Could not send. Try again.'; return; }
+    $('askSubject').value = ''; $('askText').value = '';
+    loadQuestions();
+  }
+
+  async function loadQuestions() {
+    const r = await call('/api/account/issues');
+    const list = r.ok ? r.data : [];
+    $('questions').innerHTML = list.map(q => `
+      <div class="row" style="border-top:1px solid #eee; padding:.5rem 0; display:block;">
+        <div><b>${esc(q.subject)}</b> <span class="pill ${q.status === 'resolved' ? '' : ''}">${q.status === 'resolved' ? 'Answered' : q.status === 'waiting' ? 'Waiting for you' : 'Open'}</span></div>
+        ${q.messages.map(m => `<div class="muted"><b>${esc(m.by)}</b>: ${esc(m.text)}</div>`).join('')}
+      </div>`).join('');
   }
 
   async function loadOrders() {

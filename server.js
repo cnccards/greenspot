@@ -1284,6 +1284,22 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
 });
 
 // Cancelling gives the stock back. Allowed only before the customer has arrived.
+// Customers ask the store a question from their account. The store and Green Spot CS see it in the issue inbox.
+app.post('/api/account/issues', requireAccount, (req, res) => {
+  const body = req.body || {};
+  const st = stores.find(x => x.id === Number(body.storeId)) || stores.find(x => salesOpen(x)) || stores[0];
+  const subject = String(body.subject || '').trim().slice(0, 120), text = String(body.text || '').trim().slice(0, 2000);
+  if (!subject || !text) return res.status(400).json({ error: 'Add a short subject and your question' });
+  const customer = customers.find(c => c.id === req.account.customerId) || {};
+  const now = new Date().toISOString();
+  const issue = { id: nextIssueId++, storeId: st.id, accountId: req.account.id, subject, status: 'open', createdAt: now, updatedAt: now, messages: [{ at: now, by: customer.name || 'Customer', text }] };
+  supportIssues.push(issue);
+  res.status(201).json({ id: issue.id, storeName: st.name, subject, status: issue.status, messages: issue.messages });
+});
+app.get('/api/account/issues', requireAccount, (req, res) => {
+  res.json(supportIssues.filter(i => i.accountId === req.account.id).map(i => ({ id: i.id, subject: i.subject, status: i.status, updatedAt: i.updatedAt, messages: i.messages })).reverse());
+});
+
 app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
   const o = orders.find(x => x.id == req.params.id && x.accountId === req.account.id);
   if (!o) return res.status(404).json({ error: 'Order not found' });
