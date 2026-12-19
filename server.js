@@ -10,6 +10,17 @@ const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
 const { rulesFor, isStateCode } = require('./lib/jurisdictions');
 const { ROLES, hasRole } = require('./lib/roles');
+const { createThrottle } = require('./lib/throttle');
+
+// Failed sign-ins, by email and address. Used by staff and customer sign-in.
+const signInThrottle = createThrottle();
+const throttleKey = (req, email) => `${String(email || '').trim().toLowerCase()}|${req.ip}`;
+function signInLocked(req, res, email) {
+  const left = signInThrottle.lockedFor(throttleKey(req, email));
+  if (!left) return false;
+  res.status(429).json({ error: `Too many wrong passwords. Try again in ${Math.ceil(left / 60000)} minute(s).` });
+  return true;
+}
 const { createStore } = require('./lib/store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 
@@ -107,14 +118,17 @@ function staffFromToken(raw) {
   const session = staffSessions.find(x => x.tokenHash === hash && new Date(x.expiresAt) > new Date());
   if (!session) return null;
   const member = staff.find(m => m.id === session.staffId && !m.disabled);
-  return member ? { id: member.id, name: member.name, email: member.email, role: member.role } : null;
+  return member ? { id: member.id, name: member.name, email: member.email, role: member.role, storeIds: member.storeIds || null } : null;
 }
 
 function requireAdmin(req, res, next) {
   const raw = bearerOf(req);
   const member = staffFromToken(raw);
   if (member) { req.staff = member; return next(); }
-  if (sameSecret(raw, process.env.ADMIN_TOKEN)) { req.staff = { id: 0, name: 'Green Spot support', role: 'owner' }; return next(); }
+  if (process.env.SUPPORT_ACCESS !== 'off' && sameSecret(raw, process.env.ADMIN_TOKEN)) {
+    req.staff = { id: 0, name: 'Green Spot support', role: 'owner', storeIds: null };
+    return next();
+  }
   return res.status(401).json({ error: 'Sign in to continue' });
 }
 
@@ -163,12 +177,26 @@ const storeById = id => stores.find(s => s.id == id) || null;
 // Which store a request is about: body, then query, then header. With one store, that store is used.
 function resolveStore(req) {
   const raw = (req.body && req.body.storeId) || (req.query && req.query.storeId) || req.get('X-Store-Id');
-  if (raw) return storeById(raw) ? storeById(raw).id : null;
+  if (raw) {
+    const st = storeById(raw);
+    return st && canSeeStore(req, st.id) ? st.id : null;
+  }
+  const allowed = req.staff && req.staff.storeIds;
+  if (allowed && allowed.length === 1) return allowed[0];
   return stores.length === 1 ? stores[0].id : null;
 }
+// Staff can be limited to some stores (storeIds). null means every store in the company.
+const canSeeStore = (req, sid) => !(req.staff && req.staff.storeIds) || req.staff.storeIds.includes(Number(sid));
+const inScope = (req, storeId) => canSeeStore(req, storeId) && (!scopeStore(req) || storeId === scopeStore(req));
 const findLot = (key, sid) => inventory.find(i => i.storeId === sid && (i.sku === key || i.strain === key));
 const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: rulesFor(st.state) });
-const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.role, disabled: !!m.disabled });
+const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.role, disabled: !!m.disabled, storeIds: m.storeIds || null });
+// null means every store. Otherwise a list of store ids that exist.
+const checkStoreIds = ids => {
+  if (ids === undefined || ids === null) return null;
+  if (!Array.isArray(ids) || !ids.length || ids.some(id => !storeById(id))) return 'Choose at least one store that exists, or All stores';
+  return null;
+};
 
 // A spot counts as an open pickup until it is completed or cancelled.
 const isOpenPickup = o => !!o.spotNumber && !['completed', 'fulfilled', 'cancelled'].includes(o.status);
@@ -311,7 +339,7 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
   res.json(order);
 });
 
-app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders));
+app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId))));
 
 // Plain-text receipt for a completed sale. Staff only, since it lists purchases.
 app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
@@ -445,7 +473,7 @@ app.post('/api/orders', (req, res) => {
 });
 
 app.post('/api/orders/arrive', requireAdmin, (req, res) => {
-  const order = orders.find(o => o.spotNumber == req.body.spotNumber);
+  const order = orders.find(o => o.spotNumber == req.body.spotNumber && canSeeStore(req, o.storeId || defaultStoreId()));
   if (order) { order.arrived = true; order.status = 'arrived'; }
   res.json({ success: !!order });
 });
@@ -575,10 +603,13 @@ app.post('/api/v1/setup', (req, res) => {
 
 app.post('/api/v1/session/login', (req, res) => {
   const { email, password } = req.body || {};
+  if (signInLocked(req, res, email)) return;
   const member = validEmail(email) ? staff.find(m => m.email === email.trim().toLowerCase() && !m.disabled) : null;
   if (!member || typeof password !== 'string' || !verifyPassword(password, member.passwordHash)) {
+    signInThrottle.recordFailure(throttleKey(req, email));
     return res.status(401).json({ error: 'Email or password is wrong' });
   }
+  signInThrottle.clear(throttleKey(req, email));
   res.json({ token: startStaffSession(member.id), staff: publicStaff(member), company });
 });
 
@@ -588,14 +619,16 @@ app.post('/api/v1/session/logout', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, stores: stores.map(publicStore) }));
+app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
 
 // Staff logins (owner only)
 app.get('/api/v1/staff', requireAdmin, requireRole('owner'), (req, res) => res.json(staff.map(publicStaff)));
 
 app.post('/api/v1/staff', requireAdmin, requireRole('owner'), (req, res) => {
-  const { name, email, password, role } = req.body || {};
+  const { name, email, password, role, storeIds } = req.body || {};
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter a name' });
+  const storeError = checkStoreIds(storeIds);
+  if (storeError) return res.status(400).json({ error: storeError });
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
   if (!ROLES.includes(role)) return res.status(400).json({ error: `Role must be one of: ${ROLES.join(', ')}` });
@@ -603,7 +636,7 @@ app.post('/api/v1/staff', requireAdmin, requireRole('owner'), (req, res) => {
   if (staff.some(m => m.email === normalised)) return res.status(409).json({ error: 'Someone already has a login with that email' });
   const member = {
     id: nextStaffId++, name: name.trim(), email: normalised, role, passwordHash: hashPassword(password),
-    disabled: false, createdAt: new Date().toISOString(),
+    storeIds: storeIds === undefined ? null : storeIds, disabled: false, createdAt: new Date().toISOString(),
   };
   staff.push(member);
   res.status(201).json(publicStaff(member));
@@ -612,8 +645,11 @@ app.post('/api/v1/staff', requireAdmin, requireRole('owner'), (req, res) => {
 app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requireRole('owner'), (req, res) => {
   const member = staff.find(x => x.id == req.params.id);
   if (!member) return res.status(404).json({ error: 'Staff login not found' });
-  const { name, role, disabled, password } = req.body || {};
+  const { name, role, disabled, password, storeIds } = req.body || {};
   if (role !== undefined && !ROLES.includes(role)) return res.status(400).json({ error: `Role must be one of: ${ROLES.join(', ')}` });
+  const storeError = checkStoreIds(storeIds);
+  if (storeError) return res.status(400).json({ error: storeError });
+  if (storeIds !== undefined) member.storeIds = storeIds;
   const nextRole = role !== undefined ? role : member.role;
   const nextDisabled = disabled !== undefined ? !!disabled : !!member.disabled;
   if (req.staff.id === member.id && nextDisabled) return res.status(409).json({ error: 'You cannot disable your own login' });
@@ -624,6 +660,7 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requireRole('owner'), (req, res
   if (password !== undefined) {
     if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
     member.passwordHash = hashPassword(password);
+    staffSessions = staffSessions.filter(x => x.staffId !== member.id); // a new password ends old sessions
   }
   if (typeof name === 'string' && name.trim().length >= 2) member.name = name.trim();
   member.role = nextRole;
@@ -633,7 +670,7 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requireRole('owner'), (req, res
 });
 
 // Stores (owner only to change). Every store keeps its own stock, sales and state rules.
-app.get('/api/v1/stores', requireAdmin, (req, res) => res.json(stores.map(publicStore)));
+app.get('/api/v1/stores', requireAdmin, (req, res) => res.json(stores.filter(st => canSeeStore(req, st.id)).map(publicStore)));
 
 app.post('/api/v1/stores', requireAdmin, requireRole('owner'), (req, res) => {
   const st = { id: nextStoreId++, name: 'New store', state: null, updatedAt: null };
@@ -713,9 +750,14 @@ app.post('/api/account/register', (req, res) => {
 // Same message for an unknown email and a wrong password, so accounts cannot be guessed from the reply.
 app.post('/api/account/login', (req, res) => {
   const { email, password } = req.body || {};
+  if (signInLocked(req, res, email)) return;
   const account = validEmail(email) ? accounts.find(a => a.email === email.trim().toLowerCase()) : null;
   const ok = account && typeof password === 'string' && verifyPassword(password, account.passwordHash);
-  if (!ok) return res.status(401).json({ error: 'Email or password is wrong' });
+  if (!ok) {
+    signInThrottle.recordFailure(throttleKey(req, email));
+    return res.status(401).json({ error: 'Email or password is wrong' });
+  }
+  signInThrottle.clear(throttleKey(req, email));
   const customer = customers.find(c => c.id === account.customerId);
   res.json({ token: startSession(account.id), name: customer ? customer.name : '' });
 });
@@ -802,7 +844,7 @@ app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
 
 // Staff: completes an online pickup. Applies discounts and tax, then counts it as a sale.
 app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, (req, res) => {
-  const o = orders.find(x => x.id == req.params.id);
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (!isOpenPickup(o)) return res.status(409).json({ error: 'This pickup is already closed' });
   if (!o.items || !o.items.length) return res.status(400).json({ error: 'This spot has no items. Ring it up in the register instead.' });
@@ -829,9 +871,8 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, (req, res) => {
 const scopeStore = (req) => (req.query.storeId ? Number(req.query.storeId) : null);
 
 app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
-  const sid = scopeStore(req);
-  const lots = sid ? inventory.filter(i => i.storeId === sid) : inventory;
-  const all = sid ? orders.filter(o => o.storeId === sid) : orders;
+  const lots = inventory.filter(i => inScope(req, i.storeId));
+  const all = orders.filter(o => inScope(req, o.storeId));
   const today = new Date().toISOString().slice(0, 10);
   const sales = all.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
   const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
@@ -856,14 +897,13 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
     storage: storageStatus().storage,
     company: company ? company.name : null,
     stores: stores.map(publicStore),
-    scope: sid ? sid : 'all',
+    scope: scopeStore(req) || 'all',
     dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
   });
 });
 
 app.get('/api/v1/reports/sales', requireAdmin, requireRole('manager'), (req, res) => {
-  const sid = scopeStore(req);
-  const scoped = sid ? orders.filter(o => o.storeId === sid) : orders;
+  const scoped = orders.filter(o => inScope(req, o.storeId));
   let report;
   if (req.query.groupBy) {
     try { report = groupedSales(scoped, { from: req.query.from, to: req.query.to, by: req.query.groupBy }); }
@@ -883,10 +923,9 @@ app.get('/api/v1/reports/sales', requireAdmin, requireRole('manager'), (req, res
 });
 
 app.get('/api/v1/reorder', requireAdmin, requireRole('manager'), (req, res) => {
-  const sid = scopeStore(req);
   res.json(reorderSuggestions(
-    sid ? inventory.filter(i => i.storeId === sid) : inventory,
-    sid ? orders.filter(o => o.storeId === sid) : orders,
+    inventory.filter(i => inScope(req, i.storeId)),
+    orders.filter(o => inScope(req, o.storeId)),
   ));
 });
 

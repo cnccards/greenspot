@@ -542,11 +542,12 @@
           <h3>Staff logins</h3>
           <div class="hint" style="margin:.15rem 0 .8rem;">Cashiers sell. Managers also change stock, discounts and reports. Owners also manage stores, staff and settings.</div>
           <ul class="list" id="staffList"></ul>
-          <div class="grid cols-3" style="grid-template-columns: 1fr 1fr 1fr auto; align-items:end; margin-top:.9rem;">
+          <div class="grid cols-3" style="grid-template-columns: 1fr 1fr 1fr 1fr auto; align-items:end; margin-top:.9rem;">
             <div class="field" style="margin:0;"><label for="newStaffName">Name</label><input class="input" id="newStaffName"></div>
             <div class="field" style="margin:0;"><label for="newStaffEmail">Email</label><input class="input" id="newStaffEmail" type="email"></div>
             <div class="field" style="margin:0;"><label for="newStaffPw">Starting password</label><input class="input" id="newStaffPw" type="password" minlength="8"></div>
             <div class="field" style="margin:0;"><label for="newStaffRole">Role</label><select class="input" id="newStaffRole"><option value="cashier">Cashier</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div>
+            <div class="field" style="margin:0;"><label for="newStaffStore">Stores</label><select class="input" id="newStaffStore">${storeOptions(null)}</select></div>
           </div>
           <div class="row" style="margin-top:.7rem;"><button class="btn" onclick="addStaff()">Add login</button><span class="hint" id="staffErr" style="color:#9b1c1c;"></span></div>
         </div>
@@ -1246,21 +1247,35 @@
     $('staffList').innerHTML = r.data.map(m => `
       <li class="item">
         <div><div class="t">${esc(m.name)} ${m.disabled ? '<span class="tag warn">Disabled</span>' : ''}</div><div class="s">${esc(m.email)}</div></div>
-        <div class="row" style="gap:.4rem;">
-          <select class="input" style="width:auto;" onchange="changeStaff(${m.id}, {role: this.value})">
+        <div class="row" style="gap:.4rem; flex-wrap:wrap; justify-content:flex-end;">
+          <select class="input" style="width:auto;" title="Role" onchange="changeStaff(${m.id}, {role: this.value})">
             ${['cashier', 'manager', 'owner'].map(role => `<option value="${role}" ${m.role === role ? 'selected' : ''}>${role[0].toUpperCase() + role.slice(1)}</option>`).join('')}
           </select>
+          <select class="input" style="width:auto;" title="Stores this login can use" onchange="changeStaff(${m.id}, {storeIds: this.value ? [Number(this.value)] : null})">${storeOptions(m.storeIds)}</select>
+          <button class="btn ghost sm" onclick="resetPassword(${m.id}, '${esc(m.name).replace(/'/g, '')}')">Reset password</button>
           <button class="btn ghost sm" onclick="changeStaff(${m.id}, {disabled: ${!m.disabled}})">${m.disabled ? 'Turn on' : 'Turn off'}</button>
         </div>
       </li>`).join('') || '<li class="empty">No logins yet.</li>';
   }
   async function addStaff() {
     $('staffErr').textContent = '';
-    const r = await api('/api/v1/staff', { method: 'POST', body: JSON.stringify({ name: val('newStaffName'), email: val('newStaffEmail'), password: $('newStaffPw').value, role: val('newStaffRole') }) });
+    const pick = val('newStaffStore');
+    const r = await api('/api/v1/staff', { method: 'POST', body: JSON.stringify({ name: val('newStaffName'), email: val('newStaffEmail'), password: $('newStaffPw').value, role: val('newStaffRole'), storeIds: pick ? [Number(pick)] : null }) });
     if (!r.ok) { $('staffErr').textContent = errText(r); return; }
     ['newStaffName', 'newStaffEmail', 'newStaffPw'].forEach(id => $(id).value = '');
     toast('Login added. Share the starting password in person.');
     loadStaff();
+  }
+  // Owner-assisted reset: the owner sets a new starting password and tells the person in person.
+  async function resetPassword(id, name) {
+    const pw = window.prompt(`New password for ${name} (8 characters or more). Tell them in person.`);
+    if (pw === null) return;
+    const r = await api('/api/v1/staff/' + id, { method: 'PUT', body: JSON.stringify({ password: pw }) });
+    toast(r.ok ? 'Password changed. They will need to sign in again with the new one.' : errText(r), !r.ok);
+  }
+  function storeOptions(selectedIds) {
+    const current = Array.isArray(selectedIds) && selectedIds.length === 1 ? String(selectedIds[0]) : '';
+    return `<option value="">All stores</option>` + STORES.map(s => `<option value="${s.id}" ${current === String(s.id) ? 'selected' : ''}>${esc(s.name)}</option>`).join('');
   }
   async function changeStaff(id, change) {
     const r = await api('/api/v1/staff/' + id, { method: 'PUT', body: JSON.stringify(change) });

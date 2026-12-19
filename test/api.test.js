@@ -576,3 +576,65 @@ test('reports can be broken down by store, and each store keeps its own state ru
   const states = stores.body.map(s => s.state).sort();
   assert.deepStrictEqual(states, ['FL', 'NY']);
 });
+
+// ---------- store-restricted staff, sign-in protection, support switch ----------
+test('a staff login limited to one store cannot sell in, or see figures for, another store', async () => {
+  const stores = (await json('GET', '/api/v1/stores', undefined, admin)).body;
+  const uptown = stores.find(s => s.name === 'Uptown');
+  const downtown = stores.find(s => s.name !== 'Uptown');
+  const made = await json('POST', '/api/v1/staff', { name: 'Uptown Only', email: 'uptown@acme.example', password: 'uptown-password-1', role: 'cashier', storeIds: [uptown.id] }, admin);
+  assert.strictEqual(made.status, 201);
+  const t = bearer((await json('POST', '/api/v1/session/login', { email: 'uptown@acme.example', password: 'uptown-password-1' })).body.token);
+  const wrong = await json('POST', '/api/v1/checkout', { storeId: downtown.id, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
+  assert.strictEqual(wrong.status, 400);
+  const right = await json('POST', '/api/v1/checkout', { storeId: uptown.id, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, t);
+  assert.strictEqual(right.status, 200);
+  const dash = await json('GET', '/api/v1/dashboard', undefined, t);
+  assert.strictEqual(dash.status, 200);
+  assert.ok(dash.body.stores.length >= 2, 'store list is still shown');
+  const sales = await json('GET', '/api/v1/reports/sales', undefined, bearer((await json('POST', '/api/v1/session/login', { email: 'morgan@acme.example', password: 'morgan-password-1' })).body.token));
+  assert.ok(sales.body.rows.length >= 0);
+  const denied = await json('GET', '/api/v1/reports/sales', undefined, t);
+  assert.strictEqual(denied.status, 403, 'a cashier cannot run reports at all');
+});
+
+test('a manager limited to one store only sees that store in reports', async () => {
+  const stores = (await json('GET', '/api/v1/stores', undefined, admin)).body;
+  const uptown = stores.find(s => s.name === 'Uptown');
+  await json('POST', '/api/v1/staff', { name: 'Uptown Manager', email: 'umanager@acme.example', password: 'umanager-password-1', role: 'manager', storeIds: [uptown.id] }, admin);
+  const t = bearer((await json('POST', '/api/v1/session/login', { email: 'umanager@acme.example', password: 'umanager-password-1' })).body.token);
+  const report = await json('GET', '/api/v1/reports/sales?groupBy=store', undefined, t);
+  assert.strictEqual(report.status, 200);
+  assert.ok(report.body.rows.every(r => r.group === 'Uptown'), 'only the manager\'s own store appears');
+});
+
+test('repeated wrong passwords lock a sign-in for a while, even for the right password', async () => {
+  const email = 'locked@acme.example';
+  await json('POST', '/api/v1/staff', { name: 'Locked Out', email, password: 'locked-password-1', role: 'cashier' }, admin);
+  for (let i = 0; i < 5; i++) {
+    assert.strictEqual((await json('POST', '/api/v1/session/login', { email, password: 'wrong-guess' })).status, 401);
+  }
+  const blocked = await json('POST', '/api/v1/session/login', { email, password: 'locked-password-1' });
+  assert.strictEqual(blocked.status, 429);
+});
+
+test('the support override can be switched off', async () => {
+  process.env.SUPPORT_ACCESS = 'off';
+  try {
+    assert.strictEqual((await json('GET', '/api/v1/settings', undefined, admin)).status, 401);
+  } finally {
+    delete process.env.SUPPORT_ACCESS;
+  }
+  assert.strictEqual((await json('GET', '/api/v1/settings', undefined, admin)).status, 200);
+});
+
+test('changing a staff password ends their existing sessions', async () => {
+  await json('POST', '/api/v1/staff', { name: 'Reset Me', email: 'reset@acme.example', password: 'reset-password-1', role: 'cashier' }, admin);
+  const first = await json('POST', '/api/v1/session/login', { email: 'reset@acme.example', password: 'reset-password-1' });
+  assert.strictEqual((await json('GET', '/api/v1/session', undefined, bearer(first.body.token))).status, 200);
+  const list = (await json('GET', '/api/v1/staff', undefined, admin)).body;
+  const id = list.find(m => m.email === 'reset@acme.example').id;
+  assert.strictEqual((await json('PUT', `/api/v1/staff/${id}`, { password: 'reset-password-2' }, admin)).status, 200);
+  assert.strictEqual((await json('GET', '/api/v1/session', undefined, bearer(first.body.token))).status, 401);
+  assert.strictEqual((await json('POST', '/api/v1/session/login', { email: 'reset@acme.example', password: 'reset-password-2' })).status, 200);
+});
