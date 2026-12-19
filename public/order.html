@@ -82,11 +82,12 @@
       <div class="row"><span class="total">Estimated subtotal</span><span class="total" id="cartTotal">$0.00</span></div>
       <div class="field" style="margin:.6rem 0;">
         <label><input type="radio" name="fulfil" value="pickup" checked onchange="fulfilChanged()"> Pick up at the counter</label>
-        <label style="display:block; margin-top:.3rem;"><input type="radio" name="fulfil" value="delivery" onchange="fulfilChanged()"> Deliver to me</label>
+        <label id="deliveryOption" hidden style="display:block; margin-top:.3rem;"><input type="radio" name="fulfil" value="delivery" onchange="fulfilChanged()"> Deliver to me</label>
       </div>
       <div id="addressBox" hidden style="display:grid; gap:.4rem; margin-bottom:.6rem;">
         <input class="input" id="addrLine1" placeholder="Street address" autocomplete="street-address">
-        <div class="row" style="gap:.4rem;"><input class="input" id="addrCity" placeholder="City" autocomplete="address-level2"><input class="input" id="addrZip" placeholder="ZIP" maxlength="10" autocomplete="postal-code" style="max-width:120px;"></div>
+        <div class="row" style="gap:.4rem;"><input class="input" id="addrCity" placeholder="City" autocomplete="address-level2"><input class="input" id="addrZip" placeholder="ZIP" maxlength="10" autocomplete="postal-code" style="max-width:120px;"><input class="input" id="addrState" placeholder="State" maxlength="2" readonly style="max-width:80px;"></div>
+        <div class="hint">We deliver only within the store's state.</div>
       </div>
       <p class="err" id="orderErr"></p>
       <button class="btn primary" id="placeBtn" onclick="placeOrder()" disabled style="width:100%; margin-top:.5rem;">Place pickup order</button>
@@ -172,6 +173,7 @@
     $('signOutBtn').classList.remove('hidden');
     loadMenu();
     loadOrders();
+    loadOptions();
   }
 
   async function loadMenu() {
@@ -214,6 +216,13 @@
     $('placeBtn').disabled = count === 0;
   }
 
+  // Delivery is offered only when Green Spot has turned it on for this store.
+  async function loadOptions() {
+    const r = await call('/api/account/options');
+    if (!r.ok) return;
+    $('deliveryOption').hidden = !r.data.delivery;
+    $('addrState').value = r.data.storeState || '';
+  }
   function fulfilChanged() {
     const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
     $('addressBox').hidden = !delivery;
@@ -225,7 +234,7 @@
     if (!items.length) return;
     const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
     const body = { items, fulfilment: delivery ? 'delivery' : 'pickup' };
-    if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value };
+    if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
     $('placeBtn').disabled = true;
     const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) {
@@ -267,6 +276,7 @@
     if (!r.ok) alert(errOf(r));
     loadOrders();
     loadMenu();
+    loadOptions();
   }
 
   // Resume an existing session on reload.

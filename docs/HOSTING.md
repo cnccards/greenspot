@@ -104,14 +104,18 @@ These switches use the Green Spot admin key, not owner or support codes, so they
 - Pickups and deliveries cannot be handed over until the customer's licence is scanned. The scanner types into the prompt, then Enter.
 - The check reads the age and expiry, and refuses anyone under the store's age limit or with an expired ID.
 - Kept: age, state, expiry date, and the last four characters of the licence number. Not kept: name, full date of birth, or the scan itself.
-- Register sales accept an ID scan through the API (`idScan`). The register screen does not prompt for one yet. **Decide before go-live whether every walk-in sale must be scanned.**
+- Every register sale and every handover needs a scan. The scanner types the ID into a prompt, then Enter.
 
 ## Reports
 - The Reports screen starts with an owner summary: revenue before tax, sales, average sale, grams, discounts, and the same figures for the period before.
 - It also shows each day's revenue, how people paid, top products, busiest times, and new and returning customers. Times use the store's time zone (`STORE_TIMEZONE`, default `America/New_York`).
-- Print it, or email it as plain text to any address with "Email this summary". Scheduled weekly emails are not set up yet.
+- Print it, or email it as plain text to any address with "Email this summary".
+- **Weekly email.** The owner lists up to five addresses under "Weekly email to". Set `REPORT_CRON_TOKEN` to a long random
+  value, then have a free scheduler (for example cron-job.org) send a POST to `https://<your-app>/api/v1/reports/send-weekly`
+  every Monday with the header `X-Report-Token: <that value>`. The app has no timer of its own, so the scheduler is required.
 
 ## Environment
+- `REPORT_CRON_TOKEN`: secret for the weekly summary scheduler. Leave unset to turn that link off.
 - `SUPPORT_EMAIL`: shown to owners as the place to get help.
 - `STORE_TIMEZONE`: the time zone for report times, for example `America/Los_Angeles`.
 
@@ -122,7 +126,6 @@ Point any free uptime monitor at `https://<your-app>/api/v1/health` and set it t
 - Customers and staff who forget a password get a reset email, but only after `RESEND_API_KEY` and `EMAIL_FROM` are set.
 - Reset emails are limited to 3 per address per hour. Reset limits and sign-in lockouts are in memory, so a restart clears them.
 - The console does not yet show a banner while support is signed in. The activity list is the record.
-- The customer page shows the delivery option even when delivery is off. The order is refused with a clear message, but the option should be hidden.
-- Delivery zip codes are not checked against the store's state.
+- Delivery addresses must be in the store's state, but which states and ZIP codes allow delivery is not checked. Get a legal review before turning delivery on.
 - Sign-in lockout is in memory, so a restart clears it.
 - The database saves the whole state after every change. Fine for one dispensary, but review it before a very large store.

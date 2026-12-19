@@ -51,14 +51,14 @@ test('staff can read customers with the admin token', async () => {
 });
 
 test('checkout requires the admin token', async () => {
-  const r = await json('POST', '/api/v1/checkout', { items: ['Gelato'] });
+  const r = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['Gelato'] });
   assert.strictEqual(r.status, 401);
 });
 
 // ---------- checkout ----------
 test('checkout decrements stock by grams and totals the sale', async () => {
   const before = await stock('OG-002');
-  const r = await json('POST', '/api/v1/checkout', { items: [{ sku: 'OG-002', grams: 7 }], paymentMethod: 'cash' }, admin);
+  const r = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 7 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.items[0].grams, 7);
   assert.strictEqual(await stock('OG-002'), before - 7);
@@ -67,15 +67,15 @@ test('checkout decrements stock by grams and totals the sale', async () => {
 
 test('checkout is all-or-nothing when one line has insufficient stock', async () => {
   const beforeBD = await stock('BD-001');
-  const r = await json('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 1 }, { sku: 'GE-003', grams: 99999 }], paymentMethod: 'cash' }, admin);
+  const r = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'BD-001', grams: 1 }, { sku: 'GE-003', grams: 99999 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 409);
   assert.strictEqual(await stock('BD-001'), beforeBD, 'stock must not change when the sale fails');
 });
 
 test('checkout rejects unknown products and bad payment methods', async () => {
-  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: ['Nope'] }, admin)).status, 400);
-  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: ['Gelato'], paymentMethod: 'bitcoin' }, admin)).status, 400);
-  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: [] }, admin)).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['Nope'] }, admin)).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['Gelato'], paymentMethod: 'bitcoin' }, admin)).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [] }, admin)).status, 400);
 });
 
 // ---------- admin auth on writes ----------
@@ -156,13 +156,13 @@ test('compliance and marketing responses are labelled as placeholders', async ()
 
 // ---------- lab status blocks sales and hides lots from the public list ----------
 test('lots that failed lab testing cannot be sold', async () => {
-  const r = await json('POST', '/api/v1/checkout', { items: ['Lemon Cherry Gelato'], paymentMethod: 'cash' }, admin);
+  const r = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['Lemon Cherry Gelato'], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 409);
   assert.ok(r.body.error.includes('not cleared for sale'));
 });
 
 test('lots still pending lab results cannot be sold', async () => {
-  const r = await json('POST', '/api/v1/checkout', { items: ['Pineapple Express'], paymentMethod: 'cash' }, admin);
+  const r = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['Pineapple Express'], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 409);
 });
 
@@ -259,7 +259,7 @@ test('discount preview explains the decision and changes nothing', async () => {
 });
 
 test('checkout applies the winning discount and totals the net amount', async () => {
-  const r = await json('POST', '/api/v1/checkout', { items: ['Gelato'], paymentMethod: 'cash' }, admin);
+  const r = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['Gelato'], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.items[0].discountRule, 'Gelato weekend deal');
   assert.strictEqual(r.body.discount, 2.4); // 15% of $16
@@ -345,7 +345,7 @@ test('public spot pickup still issues a spot number without staff access', async
 
 // ---------- receipts ----------
 test('receipt for a sale is plain text, staff only, and totals match the sale', async () => {
-  const sale = await json('POST', '/api/v1/checkout', { items: [{ sku: 'WC-004', grams: 3.5 }], paymentMethod: 'cash' }, admin);
+  const sale = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'WC-004', grams: 3.5 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(sale.status, 200);
   const denied = await fetch(`${base}/api/v1/orders/${sale.body.id}/receipt`);
   assert.strictEqual(denied.status, 401);
@@ -526,7 +526,7 @@ test('a cashier can sell but cannot change stock, reports or settings', async ()
   const signIn = await json('POST', '/api/v1/session/login', { email: 'casey@acme.example', password: 'casey-password-1' });
   cashierToken = signIn.body.token;
   const t = bearer(cashierToken);
-  const sale = await json('POST', '/api/v1/checkout', { storeId: 1, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
+  const sale = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: 1, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
   assert.strictEqual(sale.status, 200);
   assert.strictEqual((await json('POST', '/api/v1/inventory', { sku: 'X-1', strain: 'Nope', quantity: 10, price: 1, storeId: 1 }, t)).status, 403);
   assert.strictEqual((await json('GET', '/api/v1/reports/sales', undefined, t)).status, 403);
@@ -566,13 +566,13 @@ test('stock and sales in one store never show up in another store', async () => 
   const lot = await json('POST', '/api/v1/inventory', { sku: 'UP-1', strain: 'Uptown Lot', quantity: 100, price: 11, labResult: 'Pass', storeId: sid }, admin);
   assert.strictEqual(lot.status, 200);
   const before1 = await qtyOf('OG-002');
-  const noStore = await json('POST', '/api/v1/checkout', { items: ['UP-1'], paymentMethod: 'cash' }, admin);
+  const noStore = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, items: ['UP-1'], paymentMethod: 'cash' }, admin);
   assert.strictEqual(noStore.status, 400, 'with two stores, a sale must say which store');
-  const sale = await json('POST', '/api/v1/checkout', { storeId: sid, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, admin);
+  const sale = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: sid, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(sale.status, 200);
   assert.strictEqual(sale.body.storeId, sid);
   assert.strictEqual(await qtyOf('OG-002'), before1, 'store 1 stock is unchanged by a store 2 sale');
-  const wrongStore = await json('POST', '/api/v1/checkout', { storeId: 1, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, admin);
+  const wrongStore = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: 1, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(wrongStore.status, 400, 'a lot from another store cannot be sold here');
 });
 
@@ -595,9 +595,9 @@ test('a staff login limited to one store cannot sell in, or see figures for, ano
   const made = await json('POST', '/api/v1/staff', { name: 'Uptown Only', email: 'uptown@acme.example', password: 'uptown-password-1', role: 'cashier', storeIds: [uptown.id] }, admin);
   assert.strictEqual(made.status, 201);
   const t = bearer((await json('POST', '/api/v1/session/login', { email: 'uptown@acme.example', password: 'uptown-password-1' })).body.token);
-  const wrong = await json('POST', '/api/v1/checkout', { storeId: downtown.id, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
+  const wrong = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: downtown.id, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
   assert.strictEqual(wrong.status, 400);
-  const right = await json('POST', '/api/v1/checkout', { storeId: uptown.id, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, t);
+  const right = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: uptown.id, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, t);
   assert.strictEqual(right.status, 200);
   const dash = await json('GET', '/api/v1/dashboard', undefined, t);
   assert.strictEqual(dash.status, 200);
@@ -876,12 +876,12 @@ test('a delivery needs a full address, and is only handed over at the door after
   await json('PUT', '/api/v1/stores/1/features', { delivery: false }, admin);
   const made = await json('POST', '/api/account/register', account('delivery'));
   const t = bearer(made.body.token);
-  const off = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207' }, storeId: 1 }, t);
+  const off = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' }, storeId: 1 }, t);
   assert.strictEqual(off.status, 409, 'delivery is refused while it is turned off');
   await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
-  const noAddress = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '12' }, storeId: 1 }, t);
+  const noAddress = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '12', state: 'NY' }, storeId: 1 }, t);
   assert.strictEqual(noAddress.status, 400);
-  const placed = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207' }, storeId: 1 }, t);
+  const placed = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' }, storeId: 1 }, t);
   assert.strictEqual(placed.status, 201, JSON.stringify(placed.body));
   assert.strictEqual(placed.body.fulfilment, 'delivery');
   const early = await json('POST', `/api/v1/orders/${placed.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD }, admin);
@@ -915,5 +915,47 @@ test('the console can show the support contact', async () => {
     assert.strictEqual((await json('GET', '/api/v1/session', undefined, bearer(owner.body.token))).body.supportEmail, 'help@greenspot.example');
   } finally {
     delete process.env.SUPPORT_EMAIL;
+  }
+});
+
+// ---------- ID scan at the register is required ----------
+test('a register sale without an ID scan is refused', async () => {
+  const before = await qtyOf('OG-002');
+  const r = await json('POST', '/api/v1/checkout', { items: ['OG-002'], paymentMethod: 'cash', storeId: 1 }, admin);
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual(await qtyOf('OG-002'), before);
+});
+
+// ---------- delivery only within the store's state ----------
+test('customers see whether delivery is on, and delivery addresses must be in the store state', async () => {
+  await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
+  const opts = await json('GET', '/api/account/options?storeId=1');
+  assert.deepStrictEqual(opts.body, { delivery: true, storeState: 'NY' });
+  const made = await json('POST', '/api/account/register', account('statecheck'));
+  const wrong = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Miami', zip: '33101', state: 'FL' }, storeId: 1 }, bearer(made.body.token));
+  assert.strictEqual(wrong.status, 400);
+  await json('PUT', '/api/v1/stores/1/features', { delivery: false }, admin);
+  assert.strictEqual((await json('GET', '/api/account/options?storeId=1')).body.delivery, false);
+});
+
+// ---------- weekly summary ----------
+test('the weekly summary goes to the owner\'s recipients only when the scheduler knows the secret', async () => {
+  const owner = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+  const me = bearer(owner.body.token);
+  assert.strictEqual((await json('PUT', '/api/v1/summary-recipients', { emails: ['a@b.example', 'not-an-email'] }, me)).status, 400);
+  const saved = await json('PUT', '/api/v1/summary-recipients', { emails: ['Owner@Acme.example'] }, me);
+  assert.deepStrictEqual(saved.body.emails, ['owner@acme.example']);
+  const sent = [];
+  setTransport(async m => { sent.push(m); return { sent: true }; });
+  process.env.REPORT_CRON_TOKEN = 'cron-secret-1';
+  try {
+    assert.strictEqual((await json('POST', '/api/v1/reports/send-weekly', {}, { 'X-Report-Token': 'wrong' })).status, 401);
+    const ok = await json('POST', '/api/v1/reports/send-weekly', {}, { 'X-Report-Token': 'cron-secret-1' });
+    assert.deepStrictEqual(ok.body, { sent: 1, failed: 0 });
+    assert.strictEqual(sent[0].to, 'owner@acme.example');
+    assert.match(sent[0].text, /Revenue before tax/);
+  } finally {
+    setTransport(null);
+    delete process.env.REPORT_CRON_TOKEN;
   }
 });

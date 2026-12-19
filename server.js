@@ -355,13 +355,11 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (!PAYMENT_METHODS.includes(method)) {
     return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
   }
-  // A scanned ID is checked before anything is taken from stock.
-  let idCheck = null;
-  if (req.body && req.body.idScan) {
-    const checked = verifyIdScan(req.body.idScan, store.state);
-    if (checked.error) return res.status(400).json({ error: checked.error });
-    idCheck = checked.idCheck;
-  }
+  // Every sale checks the customer's ID before anything is taken from stock.
+  if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
+  const checked = verifyIdScan(req.body.idScan, store.state);
+  if (checked.error) return res.status(400).json({ error: checked.error });
+  const idCheck = checked.idCheck;
 
   // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
   const needed = new Map(); // inventory item -> grams
@@ -1088,6 +1086,13 @@ app.get('/api/account/orders', requireAccount, (req, res) => {
 
 // Items are one unit (3.5 g) each. The stock is held as soon as the order is placed.
 // Prices are list prices before tax. Discounts and tax are worked out at pickup.
+// Public: tells the customer page whether delivery is on, and which state the store is in.
+app.get('/api/account/options', (req, res) => {
+  const sid = resolveStore(req) || (stores.length === 1 ? stores[0].id : null);
+  const st = sid ? storeById(sid) : null;
+  res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null });
+});
+
 app.post('/api/account/orders', requireAccount, (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose the store you will pick up from' });
@@ -1115,10 +1120,14 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     if (!featureOn(sid, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
     const a = req.body.address || {};
     const line1 = String(a.line1 || '').trim(), city = String(a.city || '').trim(), zip = String(a.zip || '').trim();
+    const state = String(a.state || '').trim().toUpperCase();
     if (line1.length < 5 || city.length < 2 || !/^\d{5}(-\d{4})?$/.test(zip)) {
       return res.status(400).json({ error: 'Enter the delivery street address, city, and ZIP code' });
     }
-    deliveryAddress = { line1, city, zip };
+    if (state !== String((storeById(sid) || {}).state || '').toUpperCase()) {
+      return res.status(400).json({ error: `We deliver only within ${(storeById(sid) || {}).state || 'this store\'s'} state` });
+    }
+    deliveryAddress = { line1, city, zip, state };
   }
   const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
   if (totalGrams > rules.onlinePurchaseLimitGrams) {
@@ -1319,6 +1328,36 @@ app.post('/api/v1/compliance/send', requireAdmin, requirePerm('settings_manage')
   const sid = resolveStore(req);
   if (sid && !featureOn(sid, 'stateTracking')) return res.status(409).json({ error: 'State tracking is not turned on for this store. Green Spot support can turn it on.' });
   res.status(409).json({ error: 'Sending to the state tracking system is not connected yet. Export the queue and enter it by hand for now.' });
+});
+
+// Weekly summary recipients. The app has no timer of its own, so an outside scheduler calls the send link.
+app.put('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const list = (req.body && req.body.emails) || [];
+  if (!Array.isArray(list) || list.length > 5) return res.status(400).json({ error: 'Give up to 5 email addresses' });
+  const bad = list.find(e => !validEmail(e));
+  if (bad) return res.status(400).json({ error: `Not a valid email address: ${bad}` });
+  company.summaryRecipients = [...new Set(list.map(e => e.trim().toLowerCase()))];
+  res.json({ emails: company.summaryRecipients });
+});
+app.get('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  res.json({ emails: (company && company.summaryRecipients) || [] });
+});
+
+// Sends the last seven days to each recipient. Needs REPORT_CRON_TOKEN, which only the scheduler knows.
+app.post('/api/v1/reports/send-weekly', async (req, res) => {
+  const expected = process.env.REPORT_CRON_TOKEN;
+  if (!expected) return res.status(404).json({ error: 'Not found' });
+  if (!sameSecret(req.get('X-Report-Token'), expected)) return res.status(401).json({ error: 'Not allowed' });
+  const to = new Date().toISOString().slice(0, 10);
+  const from = addDaysISO(to, -6);
+  const result = buildSummary({ orders, customers, from, to, tz: DEFAULT_TIMEZONE });
+  const title = `${company ? company.name : 'Green Spot'} weekly sales summary`;
+  let sent = 0, failed = 0;
+  for (const address of (company && company.summaryRecipients) || []) {
+    const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: summaryText(result, title) });
+    if (r.sent) sent += 1; else failed += 1;
+  }
+  res.json({ sent, failed });
 });
 
 app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res) => {

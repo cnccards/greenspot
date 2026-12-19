@@ -455,6 +455,12 @@
             <button class="btn ghost" onclick="emailSummary()">Email this summary</button>
             <span class="hint" id="sumMsg"></span>
           </div>
+          <div class="row" style="gap:.5rem; flex-wrap:wrap; margin-top:.6rem;">
+            <input class="input" id="weeklyEmails" placeholder="Weekly email to: owner@yourstore.com, manager@yourstore.com" style="flex:1; min-width:260px;">
+            <button class="btn ghost" onclick="saveWeekly()">Save weekly list</button>
+            <span class="hint" id="weeklyMsg"></span>
+          </div>
+          <div class="hint">Sent each week to these addresses (up to five), once Green Spot has set up the weekly schedule.</div>
         </div>
         <div class="grid cols-2">
           <div class="card">
@@ -1006,8 +1012,11 @@
   async function completeSale() {
     if (!CART.length) return;
     const items = CART.flatMap(l => Array.from({ length: l.qty }, () => ({ sku: l.sku, grams: UNIT_G })));
+    // Every sale checks the customer's ID. The scanner types it in, then Enter.
+    const idScan = window.prompt("Scan the customer's ID for this sale. The scanner types it in, then Enter.");
+    if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
-    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, storeId: STORE_SCOPE || undefined }) });
+    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, idScan, storeId: STORE_SCOPE || undefined }) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
       renderCart();
@@ -1222,6 +1231,7 @@
   async function loadSummary() {
     const r = await api('/api/v1/reports/summary?' + summaryQuery());
     if (!r.ok) { $('sumPeriod').textContent = errText(r); $('sumTiles').innerHTML = ''; return; }
+    if (!$('weeklyEmails').value) loadWeekly();
     const d = r.data, s = d.summary, c = d.changes;
     $('sumPeriod').textContent = `${d.period.from} to ${d.period.to}, compared with ${d.previousPeriod.from} to ${d.previousPeriod.to}. Times are in ${d.period.timezone}.`;
     $('sumTiles').innerHTML = [
@@ -1252,6 +1262,16 @@
       </div>`).join('') : '<div class="empty">No sales in this range</div>';
     const busy = d.busyTimes.cells.filter(x => x.sales).sort((a, b) => b.sales - a.sales || b.revenue - a.revenue).slice(0, 5);
     $('sumTimes').innerHTML = busy.length ? busy.map(x => `<div class="between" style="margin:.3rem 0;"><span>${WEEKDAYS[x.weekday]} ${hourLabel(x.hour)}</span><span>${x.sales} sale(s) · ${money(x.revenue)}</span></div>`).join('') : '<div class="empty">No sales in this range</div>';
+  }
+  async function loadWeekly() {
+    const r = await api('/api/v1/summary-recipients');
+    if (r.ok) $('weeklyEmails').value = r.data.emails.join(', ');
+  }
+  async function saveWeekly() {
+    $('weeklyMsg').textContent = '';
+    const emails = val('weeklyEmails').split(',').map(e => e.trim()).filter(Boolean);
+    const r = await api('/api/v1/summary-recipients', { method: 'PUT', body: JSON.stringify({ emails }) });
+    $('weeklyMsg').textContent = r.ok ? 'Saved' : errText(r);
   }
   async function emailSummary() {
     $('sumMsg').textContent = 'Sending…';
