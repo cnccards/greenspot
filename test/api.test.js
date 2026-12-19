@@ -373,6 +373,19 @@ const account = (suffix) => ({
 const bearer = token => ({ Authorization: 'Bearer ' + token });
 const qtyOf = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
 
+test('online accounts stay closed until the store sets its state', async () => {
+  const closed = await json('POST', '/api/account/register', account('closed'));
+  assert.strictEqual(closed.status, 409);
+  const bad = await json('PUT', '/api/v1/store', { state: 'ZZ' }, admin);
+  assert.strictEqual(bad.status, 400);
+  const set = await json('PUT', '/api/v1/store', { name: 'Test Store', state: 'ny' }, admin);
+  assert.strictEqual(set.status, 200);
+  assert.strictEqual(set.body.rules.state, 'NY');
+  assert.strictEqual(set.body.rules.verified, false, 'rules stay unverified until a professional confirms them');
+  assert.strictEqual((await json('GET', '/api/v1/store')).status, 401);
+  assert.strictEqual((await json('GET', '/api/v1/store', undefined, admin)).body.profile.state, 'NY');
+});
+
 test('creating an account needs an age confirmation and a valid password', async () => {
   const noAge = await json('POST', '/api/account/register', { ...account('a'), ageConfirmed: false });
   assert.strictEqual(noAge.status, 400);
@@ -428,6 +441,18 @@ test('a customer sees only their own orders and cannot cancel someone else\'s', 
   assert.ok(!mine.body.some(o => o.id === placed.body.id), 'second customer must not see the first order');
   const steal = await json('POST', `/api/account/orders/${placed.body.id}/cancel`, undefined, bearer(two.body.token));
   assert.strictEqual(steal.status, 404);
+});
+
+test('report breakdowns by strain, day and payment add up to the same revenue', async () => {
+  const byStrain = await json('GET', '/api/v1/reports/sales?groupBy=strain', undefined, admin);
+  const byDay = await json('GET', '/api/v1/reports/sales?groupBy=day', undefined, admin);
+  const byPay = await json('GET', '/api/v1/reports/sales?groupBy=payment', undefined, admin);
+  assert.strictEqual(byStrain.status, 200);
+  assert.ok(byStrain.body.rows.length > 0);
+  assert.strictEqual(byStrain.body.total, byDay.body.total);
+  assert.strictEqual(byDay.body.total, byPay.body.total);
+  const bad = await json('GET', '/api/v1/reports/sales?groupBy=nonsense', undefined, admin);
+  assert.strictEqual(bad.status, 400);
 });
 
 test('online orders are refused for lab-blocked lots, unknown items and over the limit', async () => {

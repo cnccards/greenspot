@@ -408,6 +408,14 @@
               <div class="field" style="margin:0;"><label for="rpFrom">From</label><input class="input" id="rpFrom" type="date" onchange="loadReport()"></div>
               <div class="field" style="margin:0;"><label for="rpTo">To</label><input class="input" id="rpTo" type="date" onchange="loadReport()"></div>
             </div>
+            <div class="field"><label for="rpBy">Group by</label>
+              <select class="input" id="rpBy" onchange="loadReport()">
+                <option value="">Each sale (choose columns below)</option>
+                <option value="strain">Strain</option>
+                <option value="day">Day</option>
+                <option value="payment">Payment method</option>
+              </select>
+            </div>
             <div class="lbl" style="margin-bottom:.4rem;">Columns</div>
             <div class="checks" id="fieldChecks"></div>
             <div class="divider"></div>
@@ -498,6 +506,16 @@
       <section class="view" id="v-settings" aria-labelledby="stTitle">
         <div class="top">
           <div><h2 id="stTitle">Settings</h2><div class="sub">Keys are encrypted on the server and shown masked. Nothing is connected until a live test passes.</div></div>
+        </div>
+        <div class="card" style="margin-bottom:1rem;">
+          <h3>Store location</h3>
+          <div class="hint" style="margin:.15rem 0 .8rem;">The state sets this store's tax, age and online purchase rules. Each store sets its own.</div>
+          <div class="grid cols-3" style="grid-template-columns: 2fr 1fr auto; align-items:end;">
+            <div class="field" style="margin:0;"><label for="stName">Store name</label><input class="input" id="stName" maxlength="80"></div>
+            <div class="field" style="margin:0;"><label for="stState">State (two letters)</label><input class="input" id="stState" maxlength="2" style="text-transform:uppercase;" placeholder="NY"></div>
+            <button class="btn" onclick="saveStore()">Save store</button>
+          </div>
+          <div class="hint" id="stRules" style="margin-top:.7rem;"></div>
         </div>
         <div class="card" style="margin-bottom:1rem;">
           <div class="between">
@@ -1034,6 +1052,7 @@
   function reportQuery(format) {
     const cols = [...document.querySelectorAll('#fieldChecks input:checked')].map(i => i.value);
     const q = new URLSearchParams({ from: val('rpFrom'), to: val('rpTo'), fields: cols.join(',') });
+    if (val('rpBy')) q.set('groupBy', val('rpBy'));
     if (format) q.set('format', format);
     return q.toString();
   }
@@ -1046,7 +1065,7 @@
     const shown = rows.slice(0, 50);
     $('rpTable').innerHTML = `
       <thead><tr>${columns.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr></thead>
-      <tbody>${shown.map(row => `<tr>${columns.map(c => `<td>${esc(c.key === 'total' || c.key === 'subtotal' || c.key === 'tax' || c.key === 'discount' ? money(row[c.key]) : (c.key === 'payment' ? (PAY_LABEL[row[c.key]] || row[c.key]) : row[c.key]))}</td>`).join('')}</tr>`).join('')}</tbody>`;
+      <tbody>${shown.map(row => `<tr>${columns.map(c => `<td>${esc(['total', 'subtotal', 'tax', 'discount', 'revenue'].includes(c.key) ? money(row[c.key]) : (c.key === 'payment' || (c.key === 'group' && val('rpBy') === 'payment') ? (PAY_LABEL[row[c.key]] || row[c.key]) : row[c.key]))}</td>`).join('')}</tr>`).join('')}</tbody>`;
   }
   async function downloadCsv() {
     const res = await fetch('/api/v1/reports/sales?' + reportQuery('csv'), { headers: { 'X-Admin-Token': token() } });
@@ -1148,8 +1167,28 @@
   }
 
   // ---------- settings ----------
+  async function loadStore() {
+    const r = await api('/api/v1/store');
+    if (!r.ok) return;
+    $('stName').value = r.data.profile.name || '';
+    $('stState').value = r.data.profile.state || '';
+    showRules(r.data.rules);
+  }
+  function showRules(rules) {
+    $('stRules').innerHTML = rules.configured
+      ? `${esc(rules.stateName)} · tax ${(rules.taxRate * 100).toFixed(0)}% <b>placeholder, not verified</b> · age ${rules.ageMin}+ · online limit ${rules.onlinePurchaseLimitGrams} g <b>placeholder</b> · traceability: ${esc(rules.traceability.system || 'not researched yet')}`
+      : '<span style="color:#9b1c1c;">No state set. Online ordering stays closed until you set one.</span>';
+  }
+  async function saveStore() {
+    const r = await api('/api/v1/store', { method: 'PUT', body: JSON.stringify({ name: val('stName'), state: val('stState').trim().toUpperCase() || null }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    showRules(r.data.rules);
+    toast('Store saved');
+  }
+
   async function loadSettings() {
     loadSampleStatus();
+    loadStore();
     const r = await api('/api/v1/settings');
     if (!r.ok) return;
     for (const s of r.data) {

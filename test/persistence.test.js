@@ -84,6 +84,7 @@ test('customer accounts survive a restart and can still sign in', { skip: !DB &&
   const email = `restart-${Date.now()}@example.com`;
   const password = 'restart-password-1';
   runServer(`
+    await call('PUT', '/api/v1/store', { name: 'Restart Store', state: 'NY' });
     await call('POST', '/api/account/register', { name: 'Restart Tester', email: ${JSON.stringify(email)}, password: ${JSON.stringify(password)}, ageConfirmed: true }, { 'Content-Type': 'application/json' });
     result = {};
   `);
@@ -97,4 +98,18 @@ test('customer accounts survive a restart and can still sign in', { skip: !DB &&
   assert.strictEqual(after.loginStatus, 200, 'the account should sign in after a restart');
   assert.strictEqual(after.meStatus, 200);
   assert.strictEqual(after.name, 'Restart Tester');
+});
+
+test('the store profile and its state survive a restart', { skip: !DB && 'set TEST_DATABASE_URL' }, () => {
+  runServer(`
+    await call('PUT', '/api/v1/store', { name: 'Persisted Store', state: 'FL' });
+    result = {};
+  `);
+  const after = runServer(`
+    const r = await call('GET', '/api/v1/store');
+    result = { name: r.body.profile.name, state: r.body.profile.state, verified: r.body.rules.verified };
+  `);
+  assert.strictEqual(after.state, 'FL');
+  assert.strictEqual(after.name, 'Persisted Store');
+  assert.strictEqual(after.verified, false);
 });

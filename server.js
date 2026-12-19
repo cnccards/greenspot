@@ -7,7 +7,8 @@ const { listSettings, saveSection, testSection } = require('./lib/settings');
 const { buildDemoDataset } = require('./lib/demo');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
-const { salesReport, toCsv, reorderSuggestions } = require('./lib/reports');
+const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
+const { rulesFor, isStateCode } = require('./lib/jurisdictions');
 const { createStore } = require('./lib/store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 
@@ -29,7 +30,7 @@ let lastSaveError = null;
 
 function snapshot() {
   return {
-    inventory, customers, orders, campaigns, discounts, accounts, sessions,
+    inventory, customers, orders, campaigns, discounts, accounts, sessions, storeProfile,
     counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId },
   };
 }
@@ -42,6 +43,7 @@ function restore(s) {
   discounts = s.discounts || [];
   accounts = s.accounts || [];
   sessions = s.sessions || [];
+  storeProfile = s.storeProfile || storeProfile;
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
   nextOrderId = c.nextOrderId || 1;
@@ -93,11 +95,7 @@ function requireAdmin(req, res, next) {
 const storeId = req => req.get('X-Store-Id') || 'default';
 
 // ========== TAX ==========
-// Placeholder rates only. Real cannabis tax rules vary by state and jurisdiction
-// (excise and sales tax), so every rate here must be verified before a real sale.
-const TAX_TABLE = {
-  PLACEHOLDER: { rate: 0.15, verified: false },
-};
+// Tax, age and purchase rules come from the store's state. See lib/jurisdictions.js.
 const PAYMENT_METHODS = ['cash', 'pin_debit', 'ach'];
 const DEFAULT_UNIT_GRAMS = 3.5; // assumed sale unit when a line gives no weight
 const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or listed
@@ -117,6 +115,8 @@ let nextDiscountId = 1;
 let accounts = [];   // customer sign-ins: { id, email, passwordHash, customerId, ageConfirmedAt, createdAt }
 let sessions = [];   // { accountId, tokenHash, expiresAt }
 let nextAccountId = 1;
+// The store this server runs for. Its state sets tax, age and purchase rules (see lib/jurisdictions.js).
+let storeProfile = { name: 'Green Spot store', state: null, updatedAt: null };
 
 // A spot counts as an open pickup until it is completed or cancelled.
 const isOpenPickup = o => !!o.spotNumber && !['completed', 'fulfilled', 'cancelled'].includes(o.status);
@@ -189,7 +189,7 @@ app.put('/api/v1/data/demo', requireAdmin, (req, res) => {
 // All-or-nothing: every line is validated before any stock is removed.
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
 app.post('/api/v1/checkout', requireAdmin, (req, res) => {
-  const { items, customerId, paymentMethod, jurisdiction } = req.body || {};
+  const { items, customerId, paymentMethod } = req.body || {};
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items must be a non-empty array' });
   }
@@ -232,8 +232,8 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
   discountTotal = round2(discountTotal);
   const netSubtotal = round2(subtotal - discountTotal);
 
-  const taxRule = TAX_TABLE[jurisdiction] || TAX_TABLE.PLACEHOLDER;
-  const tax = round2(netSubtotal * taxRule.rate);
+  const rules = rulesFor(storeProfile.state);
+  const tax = round2(netSubtotal * rules.taxRate);
   const total = round2(netSubtotal + tax);
 
   const order = {
@@ -242,8 +242,9 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
     customerId,
     items: lineItems,
     subtotal, discount: discountTotal, tax, total,
-    taxRate: taxRule.rate,
-    taxRateVerified: taxRule.verified,
+    taxRate: rules.taxRate,
+    taxRateVerified: rules.verified,
+    jurisdiction: rules.state,
     paymentMethod: method,
     status: 'completed',
     createdAt: new Date().toISOString()
@@ -407,6 +408,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
   if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
   untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
+  if (!rulesFor(storeProfile.state).configured) attention.push({ kind: 'store', severity: 'high', text: 'Set this store\'s state in Settings. Tax, age and online rules depend on it.' });
   if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });
   const demo = dataStatus().demoLoaded;
   res.json({
@@ -415,6 +417,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
     attention,
     lowStock,
     storage: storageStatus().storage,
+    store: { name: storeProfile.name, state: storeProfile.state, rules: rulesFor(storeProfile.state) },
     dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
   });
 });
@@ -486,7 +489,13 @@ app.get('/api/v1/reports/fields', requireAdmin, (req, res) => {
 });
 
 app.get('/api/v1/reports/sales', requireAdmin, (req, res) => {
-  const report = salesReport(orders, { from: req.query.from, to: req.query.to, fields: req.query.fields });
+  let report;
+  if (req.query.groupBy) {
+    try { report = groupedSales(orders, { from: req.query.from, to: req.query.to, by: req.query.groupBy }); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+  } else {
+    report = salesReport(orders, { from: req.query.from, to: req.query.to, fields: req.query.fields });
+  }
   if (req.query.format === 'csv') {
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.set('Content-Disposition', `attachment; filename="sales-${req.query.from || 'all'}-to-${req.query.to || 'today'}.csv"`);
@@ -498,9 +507,30 @@ app.get('/api/v1/reports/sales', requireAdmin, (req, res) => {
 // ========== REORDER ==========
 app.get('/api/v1/reorder', requireAdmin, (req, res) => res.json(reorderSuggestions(inventory, orders)));
 
+
+// ========== STORE PROFILE (staff) ==========
+// The state here decides the tax, age and purchase rules this store follows.
+app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: storeProfile, rules: rulesFor(storeProfile.state) }));
+
+app.put('/api/v1/store', requireAdmin, (req, res) => {
+  const { name, state } = req.body || {};
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) {
+    return res.status(400).json({ error: 'Store name must be 1 to 80 characters' });
+  }
+  if (state !== undefined && state !== null && !isStateCode(state)) {
+    return res.status(400).json({ error: 'Enter a two-letter US state code, such as NY' });
+  }
+  storeProfile = {
+    ...storeProfile,
+    ...(name !== undefined ? { name: name.trim() } : {}),
+    ...(state !== undefined ? { state: state ? state.toUpperCase() : null } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  res.json({ profile: storeProfile, rules: rulesFor(storeProfile.state) });
+});
+
 // ========== CUSTOMER ACCOUNTS AND ONLINE PICKUP ==========
 // Customers sign in to order ahead. Each account only ever sees its own orders.
-const ONLINE_LIMIT_GRAMS = 28; // placeholder purchase limit, same as the compliance check; verify before launch
 
 function accountFromRequest(req) {
   const raw = (req.get('Authorization') || '').replace(/^Bearer\s+/i, '');
@@ -525,11 +555,13 @@ function startSession(accountId) {
 
 app.post('/api/account/register', (req, res) => {
   const { name, email, phone, password, ageConfirmed } = req.body || {};
+  const rules = rulesFor(storeProfile.state);
+  if (!rules.configured) return res.status(409).json({ error: 'Online accounts are not open yet. The store needs to set its state first.' });
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
   // Placeholder age check: a checkbox only. Real ID verification is not built yet.
-  if (ageConfirmed !== true) return res.status(400).json({ error: 'You must confirm you are 21 or older to order' });
+  if (ageConfirmed !== true) return res.status(400).json({ error: `You must confirm you are ${rules.ageMin} or older to order` });
   const normalised = email.trim().toLowerCase();
   if (accounts.some(a => a.email === normalised)) return res.status(409).json({ error: 'An account with that email already exists' });
 
@@ -581,6 +613,8 @@ app.get('/api/account/orders', requireAccount, (req, res) => {
 // Items are one unit (3.5 g) each. The stock is held as soon as the order is placed.
 // Prices are list prices before tax. Discounts and tax are worked out at pickup.
 app.post('/api/account/orders', requireAccount, (req, res) => {
+  const rules = rulesFor(storeProfile.state);
+  if (!rules.configured) return res.status(409).json({ error: 'Online ordering is not open yet' });
   const items = req.body && req.body.items;
   if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'Add at least one item' });
   const need = new Map();
@@ -598,8 +632,8 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     for (let k = 0; k < qty; k++) units.push(inv);
   }
   const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
-  if (totalGrams > ONLINE_LIMIT_GRAMS) {
-    return res.status(400).json({ error: `Online orders are limited to ${ONLINE_LIMIT_GRAMS} g` });
+  if (totalGrams > rules.onlinePurchaseLimitGrams) {
+    return res.status(400).json({ error: `Online orders are limited to ${rules.onlinePurchaseLimitGrams} g` });
   }
   for (const [inv, grams] of need) {
     if (inv.quantity < grams) return res.status(409).json({ error: `Not enough ${inv.strain} left (${inv.quantity} g)` });
@@ -646,11 +680,11 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, (req, res) => {
   const subtotal = round2(o.items.reduce((s, i) => s + i.price, 0));
   const discount = round2(o.items.reduce((s, i) => s + i.discount, 0));
   const netSubtotal = round2(subtotal - discount);
-  const taxRule = TAX_TABLE.PLACEHOLDER;
-  const tax = round2(netSubtotal * taxRule.rate);
+  const rules = rulesFor(storeProfile.state);
+  const tax = round2(netSubtotal * rules.taxRate);
   Object.assign(o, {
     status: 'completed', paymentMethod: method, subtotal, discount, tax,
-    total: round2(netSubtotal + tax), taxRate: taxRule.rate, taxRateVerified: taxRule.verified,
+    total: round2(netSubtotal + tax), taxRate: rules.taxRate, taxRateVerified: rules.verified, jurisdiction: rules.state,
     completedAt: new Date().toISOString(),
   });
   res.json(o);
