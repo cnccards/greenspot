@@ -854,7 +854,7 @@ function setupChecklist() {
 app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
   res.json({
     company: company ? { name: company.name } : null,
-    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), confirmed: st.rulesConfirmed || null })),
+    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), confirmed: st.rulesConfirmed || null, suggested: rulesFor(st.state).suggested })),
     checklist: setupChecklist(),
     supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
     storage: storageStatus().storage,

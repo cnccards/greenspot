@@ -1010,3 +1010,18 @@ test('no sales until Green Spot confirms a store\'s rules, with the figures and 
     process.env.SALES_RULES_CHECK = 'off';
   }
 });
+
+test('research suggestions show on the CS page but do not open sales', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const made = (await json('POST', '/api/v1/stores', { name: 'Suggest Test', state: 'NY' }, admin)).body;
+    const cs = await json('GET', '/api/v1/cs/overview', undefined, admin);
+    const row = cs.body.stores.find(st => st.id === made.id);
+    assert.strictEqual(row.suggested.ageMin, 21);
+    assert.strictEqual(row.suggested.taxRate, 0.13);
+    assert.strictEqual(row.salesOpen, false, 'a suggestion alone does not open sales');
+    assert.strictEqual(row.rules.verified, false);
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
+});

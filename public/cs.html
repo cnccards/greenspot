@@ -101,13 +101,14 @@
       <div class="store" data-store="${st.id}">
         <div><b>${esc(st.name)}</b> <span class="tag">${esc(st.state || 'no state')}</span> <span class="${st.salesOpen ? 'ok' : 'no'}">${st.salesOpen ? 'Sales open' : 'Sales closed until rules are confirmed'}</span></div>
         ${st.confirmed ? `<p class="muted" style="margin:.4rem 0;">Confirmed: age ${esc(st.confirmed.ageMin)}+, limit ${esc(st.confirmed.onlinePurchaseLimitGrams)} g, tax ${esc((st.confirmed.taxRate * 100).toFixed(2))}%, on ${esc(new Date(st.confirmed.at).toLocaleDateString())}. Source: <a href="${esc(st.confirmed.source)}" target="_blank" rel="noopener">${esc(st.confirmed.source)}</a></p>` : '<p class="muted" style="margin:.4rem 0;">Not confirmed yet. Enter the figures from the state\'s official source, with its web address.</p>'}
+        ${!st.confirmed && st.suggested ? `<p class="muted" style="margin:.4rem 0;">Research suggestion (not confirmed): age ${esc(st.suggested.ageMin)}+, limit ${esc(st.suggested.onlinePurchaseLimitGrams)} g, tax ${esc((st.suggested.taxRate * 100).toFixed(2))}%. ${esc(st.suggested.note)} Checked ${esc(st.suggested.checkedOn)}.</p>` : ''}
         <details style="margin:.4rem 0 .6rem;"><summary>${st.confirmed ? 'Change the confirmed rules' : 'Confirm the rules'}</summary>
           <div class="row" style="margin-top:.5rem;">
             <label class="muted">Minimum age <input type="number" min="18" max="25" step="1" data-age="${st.id}" value="${st.confirmed ? esc(st.confirmed.ageMin) : 21}" style="width:80px;"></label>
-            <label class="muted">Online limit (grams) <input type="number" min="1" step="0.5" data-limit="${st.id}" value="${st.confirmed ? esc(st.confirmed.onlinePurchaseLimitGrams) : ''}" style="width:100px;"></label>
-            <label class="muted">Tax rate (%) <input type="number" min="0" max="50" step="0.01" data-tax="${st.id}" value="${st.confirmed ? esc((st.confirmed.taxRate * 100).toFixed(2)) : ''}" style="width:90px;"></label>
+            <label class="muted">Online limit (grams) <input type="number" min="1" step="0.5" data-limit="${st.id}" value="${st.confirmed ? esc(st.confirmed.onlinePurchaseLimitGrams) : (st.suggested ? esc(st.suggested.onlinePurchaseLimitGrams) : '')}" style="width:100px;"></label>
+            <label class="muted">Tax rate (%) <input type="number" min="0" max="50" step="0.01" data-tax="${st.id}" value="${st.confirmed ? esc((st.confirmed.taxRate * 100).toFixed(2)) : (st.suggested ? esc((st.suggested.taxRate * 100).toFixed(2)) : '')}" style="width:90px;"></label>
           </div>
-          <input type="text" data-source="${st.id}" placeholder="Official source, https://..." style="margin-top:.5rem;" value="${st.confirmed ? esc(st.confirmed.source) : ''}">
+          <input type="text" data-source="${st.id}" placeholder="Official source, https://..." style="margin-top:.5rem;" value="${st.confirmed ? esc(st.confirmed.source) : (st.suggested ? esc(st.suggested.source) : '')}">
           <p class="row" style="margin-top:.5rem;"><button onclick="saveRules(${st.id})">Save confirmed rules</button>${st.confirmed ? `<button class="ghost" onclick="clearRules(${st.id})">Clear</button>` : ''}</p>
         </details>
         ${FEATURES.map(f => `
