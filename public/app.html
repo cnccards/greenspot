@@ -64,43 +64,54 @@
       <div id="settings" class="hidden">
         <h2>Connections &amp; Settings</h2>
         <div class="card">
+          <label>Admin token (required to view or change settings)</label>
+          <input id="adminToken" type="password" placeholder="ADMIN_TOKEN from the server">
+          <button class="primary" style="margin-top:0.5rem;" onclick="unlockSettings()">Unlock settings</button>
+          <div class="status" id="settingsAuth"></div>
+        </div>
+
+        <div class="card">
           <h3>Traceability</h3>
           <label>System</label>
           <select id="traceSystem">
-            <option value="metrc">Metrc (recommended — most states)</option>
+            <option value="metrc">Metrc (recommended, most states)</option>
             <option value="biotrack">BioTrack</option>
             <option value="both">Both</option>
+            <option value="none">None</option>
           </select>
-          <label>API Key / License</label>
-          <input id="traceKey" placeholder="Metrc API key or sandbox key">
-          <div class="status" id="traceStatus">Not connected</div>
-          <button class="primary" style="margin-top:0.5rem;" onclick="saveTrace()">Save Traceability</button>
+          <label>API key (stored encrypted, shown masked)</label>
+          <input id="traceKey" type="password" placeholder="Leave blank to keep the saved key">
+          <div class="status" id="traceStatus">Not loaded</div>
+          <button class="primary" style="margin-top:0.5rem;" onclick="saveSection('traceability', {system: val('traceSystem'), apiKey: val('traceKey')}, 'traceStatus')">Save traceability</button>
+          <button style="margin-top:0.5rem;" onclick="testSection('traceability', 'traceStatus')">Test connection</button>
         </div>
 
         <div class="card">
           <h3>Payments</h3>
-          <label>Primary Processor</label>
+          <label>Primary processor</label>
           <select id="payProvider">
             <option value="aeropay">Aeropay (ACH)</option>
             <option value="plaid">Plaid Pay-by-Bank</option>
             <option value="hypur">Hypur</option>
             <option value="none">None yet</option>
           </select>
-          <label>API Key</label>
-          <input id="payKey" placeholder="Payment provider key">
-          <div class="status" id="payStatus">Not connected</div>
-          <button class="primary" style="margin-top:0.5rem;" onclick="savePay()">Save Payments</button>
+          <label>API key (stored encrypted, shown masked)</label>
+          <input id="payKey" type="password" placeholder="Leave blank to keep the saved key">
+          <div class="status" id="payStatus">Not loaded</div>
+          <button class="primary" style="margin-top:0.5rem;" onclick="saveSection('payments', {provider: val('payProvider'), apiKey: val('payKey')}, 'payStatus')">Save payments</button>
+          <button style="margin-top:0.5rem;" onclick="testSection('payments', 'payStatus')">Test connection</button>
         </div>
 
         <div class="card">
           <h3>Hardware</h3>
           <label>Scanner</label>
-          <select id="scanner"><option>USB / Bluetooth barcode scanner</option><option>None</option></select>
+          <select id="scanner"><option value="usb_bluetooth">USB / Bluetooth barcode scanner</option><option value="none">None</option></select>
           <label>Printer</label>
-          <select id="printer"><option>Star / Epson network printer</option><option>None</option></select>
-          <label>Customer Display</label>
-          <select id="display"><option>iPad / Android tablet</option><option>None</option></select>
-          <button class="primary" style="margin-top:0.5rem;" onclick="alert('Hardware preferences saved')">Save Hardware</button>
+          <select id="printer"><option value="star_epson_network">Star / Epson network printer</option><option value="none">None</option></select>
+          <label>Customer display</label>
+          <select id="display"><option value="tablet">iPad / Android tablet</option><option value="none">None</option></select>
+          <button class="primary" style="margin-top:0.5rem;" onclick="saveSection('hardware', {scanner: val('scanner'), printer: val('printer'), display: val('display')}, 'hardwareStatus')">Save hardware preferences</button>
+          <div class="status" id="hardwareStatus">Not loaded</div>
         </div>
 
         <div class="card">
@@ -111,9 +122,11 @@
             <option value="native">Native manifests</option>
             <option value="none">None</option>
           </select>
-          <label>API Key</label>
-          <input id="deliveryKey" placeholder="Onfleet API key">
-          <button class="primary" style="margin-top:0.5rem;" onclick="saveDelivery()">Save Delivery</button>
+          <label>API key (stored encrypted, shown masked)</label>
+          <input id="deliveryKey" type="password" placeholder="Leave blank to keep the saved key">
+          <div class="status" id="deliveryStatus">Not loaded</div>
+          <button class="primary" style="margin-top:0.5rem;" onclick="saveSection('delivery', {provider: val('deliveryProvider'), apiKey: val('deliveryKey')}, 'deliveryStatus')">Save delivery</button>
+          <button style="margin-top:0.5rem;" onclick="testSection('delivery', 'deliveryStatus')">Test connection</button>
         </div>
       </div>
 
@@ -129,6 +142,7 @@
       if (v === 'inventory') loadInventory();
       if (v === 'ai') loadAI();
       if (v === 'loyalty') loadLoyalty();
+      if (v === 'settings' && sessionStorage.getItem('gsAdminToken')) loadSettings();
     }
     async function loadInventory() {
       const data = await (await fetch('/api/v1/inventory')).json();
@@ -162,15 +176,52 @@
       const data = await (await fetch('/api/orders', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' })).json();
       document.getElementById('pickupResult').innerHTML = 'Spot number: <strong>' + data.spotNumber + '</strong>';
     }
-    function saveTrace() {
-      const sys = document.getElementById('traceSystem').value;
-      document.getElementById('traceStatus').innerText = sys === 'none' ? 'Not connected' : 'Saved — connect real key to activate';
+    // ----- Settings (server-backed; admin token kept for this browser tab only) -----
+    const STATUS_TEXT = {
+      not_configured: 'Not configured',
+      saved_unverified: 'Saved. Not verified. No live connection yet.',
+      missing_key: 'No API key saved',
+      adapter_not_implemented: 'Key saved. Live connection not built yet.',
+      preferences_saved: 'Preferences saved'
+    };
+    const SECTION_IDS = { traceability: 'traceStatus', payments: 'payStatus', delivery: 'deliveryStatus', hardware: 'hardwareStatus' };
+    function val(id) { return document.getElementById(id).value; }
+    function adminHeaders() {
+      return { 'Content-Type': 'application/json', 'X-Admin-Token': sessionStorage.getItem('gsAdminToken') || '' };
     }
-    function savePay() {
-      document.getElementById('payStatus').innerText = 'Saved — connect real key to activate';
+    function setStatus(id, text) { document.getElementById(id).innerText = text; }
+    async function unlockSettings() {
+      const token = val('adminToken');
+      sessionStorage.setItem('gsAdminToken', token);
+      await loadSettings();
     }
-    function saveDelivery() {
-      alert('Delivery settings saved');
+    async function loadSettings() {
+      const res = await fetch('/api/v1/settings', { headers: adminHeaders() });
+      if (res.status === 401 || res.status === 503) {
+        const body = await res.json();
+        setStatus('settingsAuth', body.error || 'Not authorized');
+        return;
+      }
+      setStatus('settingsAuth', 'Unlocked for this session');
+      const sections = await res.json();
+      for (const s of sections) {
+        const id = SECTION_IDS[s.section];
+        const masked = s.keyMasked ? ` (key ${s.keyMasked})` : '';
+        setStatus(id, (STATUS_TEXT[s.status] || s.status) + masked);
+      }
+    }
+    async function saveSection(section, body, statusId) {
+      const res = await fetch('/api/v1/settings/' + section, { method: 'PUT', headers: adminHeaders(), body: JSON.stringify(body) });
+      const data = await res.json();
+      if (!res.ok) { setStatus(statusId, 'Not saved: ' + (data.error || res.status)); return; }
+      document.querySelectorAll('#settings input[type=password]').forEach(i => i.value = '');
+      setStatus(statusId, (STATUS_TEXT[data.status] || data.status) + (data.keyMasked ? ` (key ${data.keyMasked})` : ''));
+    }
+    async function testSection(section, statusId) {
+      const res = await fetch('/api/v1/settings/' + section + '/test', { method: 'POST', headers: adminHeaders() });
+      const data = await res.json();
+      if (!res.ok) { setStatus(statusId, 'Test failed: ' + (data.error || res.status)); return; }
+      setStatus(statusId, data.message);
     }
     show('inventory');
   </script>

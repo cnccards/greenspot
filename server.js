@@ -2,6 +2,8 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
+const { listSettings, saveSection, testSection } = require('./lib/settings');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -9,6 +11,31 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ========== AUTH (admin token) ==========
+// Write endpoints and settings require X-Admin-Token to match ADMIN_TOKEN.
+// If ADMIN_TOKEN is not set, these endpoints refuse requests rather than run open.
+function requireAdmin(req, res, next) {
+  const expected = process.env.ADMIN_TOKEN;
+  if (!expected) return res.status(503).json({ error: 'ADMIN_TOKEN is not configured on the server' });
+  const given = req.get('X-Admin-Token') || '';
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Invalid or missing admin token' });
+  }
+  next();
+}
+
+const storeId = req => req.get('X-Store-Id') || 'default';
+
+// ========== TAX ==========
+// Placeholder rates only. Real cannabis tax rules vary by state and jurisdiction
+// (excise and sales tax), so every rate here must be verified before a real sale.
+const TAX_TABLE = {
+  PLACEHOLDER: { rate: 0.15, verified: false },
+};
+const PAYMENT_METHODS = ['cash', 'pin_debit', 'ach'];
+const DEFAULT_UNIT_GRAMS = 3.5; // assumed sale unit when a line gives no weight
 
 // ========== PRODUCT DATA MODELS (Postgres-ready) ==========
 let inventory = [
@@ -38,7 +65,7 @@ app.get('/api/v1/inventory/:id', (req, res) => {
   res.json(item || { error: 'Not found' });
 });
 
-app.post('/api/v1/inventory', (req, res) => {
+app.post('/api/v1/inventory', requireAdmin, (req, res) => {
   const item = { id: nextInventoryId++, ...req.body };
   inventory.push(item);
   res.json(item);
@@ -51,27 +78,57 @@ app.get('/api/v1/customers/:id', (req, res) => {
 });
 
 // ========== REGISTER / CHECKOUT ==========
+// All-or-nothing: every line is validated before any stock is removed.
+// Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
 app.post('/api/v1/checkout', (req, res) => {
-  const { items, customerId, paymentMethod } = req.body;
-  let subtotal = 0;
-  const lineItems = [];
-  (items || []).forEach(sku => {
-    const inv = inventory.find(i => i.sku === sku || i.strain === sku);
-    if (inv && inv.quantity > 0) {
-      subtotal += inv.price;
-      inv.quantity -= 1;
-      lineItems.push({ sku: inv.sku, strain: inv.strain, price: inv.price });
+  const { items, customerId, paymentMethod, jurisdiction } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'items must be a non-empty array' });
+  }
+  const method = paymentMethod || 'cash';
+  if (!PAYMENT_METHODS.includes(method)) {
+    return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  }
+
+  // 1) Validate and total up grams needed per inventory item.
+  const needed = new Map(); // inventory item -> grams
+  const lines = [];
+  for (const raw of items) {
+    const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
+    const grams = typeof raw === 'object' && raw && Number(raw.grams) > 0 ? Number(raw.grams) : DEFAULT_UNIT_GRAMS;
+    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
+    needed.set(inv, (needed.get(inv) || 0) + grams);
+    lines.push({ inv, grams });
+  }
+  for (const [inv, grams] of needed) {
+    if (inv.quantity < grams) {
+      return res.status(409).json({ error: `Insufficient stock for ${inv.strain}: ${inv.quantity}g available, ${grams}g requested` });
     }
+  }
+
+  // 2) Commit: decrement stock and price each line.
+  let subtotal = 0;
+  const lineItems = lines.map(({ inv, grams }) => {
+    inv.quantity -= grams;
+    subtotal += inv.price;
+    return { sku: inv.sku, strain: inv.strain, grams, price: inv.price };
   });
-  const tax = Math.round(subtotal * 0.15 * 100) / 100;
-  const total = subtotal + tax;
+  subtotal = Math.round(subtotal * 100) / 100;
+
+  const taxRule = TAX_TABLE[jurisdiction] || TAX_TABLE.PLACEHOLDER;
+  const tax = Math.round(subtotal * taxRule.rate * 100) / 100;
+  const total = Math.round((subtotal + tax) * 100) / 100;
+
   const order = {
     id: nextOrderId++,
     spotNumber: nextSpot++,
     customerId,
     items: lineItems,
     subtotal, tax, total,
-    paymentMethod: paymentMethod || 'cash',
+    taxRate: taxRule.rate,
+    taxRateVerified: taxRule.verified,
+    paymentMethod: method,
     status: 'completed',
     createdAt: new Date().toISOString()
   };
@@ -82,16 +139,19 @@ app.post('/api/v1/checkout', (req, res) => {
 app.get('/api/v1/orders', (req, res) => res.json(orders));
 
 // ========== COMPLIANCE ==========
+// Placeholder: assumes 3.5 g per item against a 28 g limit, and treats any known customer as ID-verified.
+// Replace with rolling purchase history and a real ID verification provider.
 app.post('/api/v1/compliance/check', (req, res) => {
-  const { customerId, items } = req.body;
+  const { customerId, items } = req.body || {};
   const customer = customers.find(c => c.id == customerId);
-  const totalGrams = (items || []).length * 3.5;
+  const totalGrams = (items || []).length * DEFAULT_UNIT_GRAMS;
   const limit = 28;
   res.json({
     approved: totalGrams <= limit,
     purchaseLimitRemaining: Math.max(0, limit - totalGrams),
     idVerified: !!customer,
-    message: totalGrams <= limit ? 'Within limits' : 'Exceeds daily limit'
+    placeholder: true,
+    message: totalGrams <= limit ? 'Within limits (placeholder rules)' : 'Exceeds daily limit (placeholder rules)'
   });
 });
 
@@ -106,8 +166,22 @@ app.get('/api/v1/ai/suggestions', (req, res) => {
   });
 });
 
+// ========== SETTINGS (connections) ==========
+app.get('/api/v1/settings', requireAdmin, (req, res) => res.json(listSettings(storeId(req))));
+
+app.put('/api/v1/settings/:section', requireAdmin, (req, res) => {
+  const result = saveSection(storeId(req), req.params.section, req.body || {});
+  res.status(result.status).json(result.ok ? result.body : { error: result.error });
+});
+
+app.post('/api/v1/settings/:section/test', requireAdmin, (req, res) => {
+  const result = testSection(storeId(req), req.params.section);
+  res.status(result.status).json(result.ok ? result.body : { error: result.error });
+});
+
 // ========== DELIVERY ==========
-app.post('/api/v1/delivery', (req, res) => {
+// Stub: returns a demo manifest. Not connected to a routing provider yet.
+app.post('/api/v1/delivery', requireAdmin, (req, res) => {
   const delivery = { id: Date.now(), ...req.body, status: 'scheduled', manifest: 'DEMO-MANIFEST' };
   res.json(delivery);
 });
@@ -115,8 +189,9 @@ app.post('/api/v1/delivery', (req, res) => {
 app.get('/api/v1/delivery', (req, res) => res.json([{ id: 1, status: 'in_transit', driver: 'Driver A', eta: '25 min' }]));
 
 // ========== OFFLINE SYNC ==========
+// Stub: counts offline orders but does not persist them yet.
 app.post('/api/v1/sync', (req, res) => {
-  res.json({ synced: true, received: (req.body.offlineOrders || []).length });
+  res.json({ synced: true, received: (req.body.offlineOrders || []).length, persisted: false });
 });
 
 // ========== GROWER / LOYALTY (existing) ==========
@@ -125,7 +200,7 @@ app.get('/api/grower/lots', (req, res) => res.json(inventory.map(i => ({
   image: 'https://images.unsplash.com/photo-1603909223429-69bb7101f420?w=400'
 }))));
 
-app.post('/api/grower/lots', (req, res) => {
+app.post('/api/grower/lots', requireAdmin, (req, res) => {
   const item = { id: nextInventoryId++, sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
   res.json(item);
@@ -142,8 +217,8 @@ app.get('/api/segments', (req, res) => {
   res.json(customers.map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
-app.post('/api/campaigns', (req, res) => {
-  const camp = { id: campaigns.length + 1, ...req.body, sentAt: new Date().toISOString(), estimatedLift: '12-18%' };
+app.post('/api/campaigns', requireAdmin, (req, res) => {
+  const camp = { id: campaigns.length + 1, ...req.body, sentAt: new Date().toISOString(), estimatedLift: 'not calculated (placeholder)' };
   campaigns.push(camp);
   res.json(camp);
 });
@@ -154,7 +229,7 @@ app.get('/api/marketing/insights', (req, res) => {
   res.json({
     message: 'Customers who bought Blue Dream return more often when it is on special.',
     topOpportunity: 'Target past Blue Dream buyers with current specials.',
-    estimatedMonthlyLift: '+$4,200'
+    estimatedMonthlyLift: 'not calculated (placeholder)'
   });
 });
 
@@ -173,4 +248,9 @@ app.post('/api/orders/arrive', (req, res) => {
 
 app.get('/api/orders', (req, res) => res.json(orders));
 
-app.listen(port, () => console.log('Green Spot product server on port ' + port));
+// Export for tests. Only listen when run directly.
+module.exports = { app, requireAdmin };
+
+if (require.main === module) {
+  app.listen(port, () => console.log('Green Spot product server on port ' + port));
+}
