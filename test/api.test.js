@@ -718,3 +718,90 @@ test('customers can reset a password by email too', async () => {
     setTransport(null);
   }
 });
+
+// ---------- reset emails are rate limited ----------
+test('reset emails are limited per address, and the reply stays the same', async () => {
+  await json('POST', '/api/v1/staff', { name: 'Limit Me', email: 'limit@acme.example', password: 'limit-password-1', roleId: 'cashier' }, admin);
+  const sent = [];
+  setTransport(async m => { sent.push(m); return { sent: true }; });
+  try {
+    const replies = [];
+    for (let i = 0; i < 5; i++) replies.push(await json('POST', '/api/v1/session/forgot', { email: 'limit@acme.example' }));
+    assert.strictEqual(sent.length, 3, 'three reset emails an hour, then no more');
+    assert.ok(replies.every(r => r.status === 200 && r.body.ok));
+    assert.deepStrictEqual(replies[4].body, replies[0].body, 'the reply does not reveal the limit');
+  } finally {
+    setTransport(null);
+  }
+});
+
+// ---------- roles can limit stores ----------
+test('a role can limit its logins to certain stores', async () => {
+  const second = (await json('POST', '/api/v1/stores', { name: 'Riverside', state: 'NY' }, admin)).body;
+  const role = await json('POST', '/api/v1/roles', { name: 'Riverside lead', permissions: ['sell', 'reports_view'], storeIds: [second.id] }, admin);
+  assert.strictEqual(role.status, 201);
+  const made = await json('POST', '/api/v1/staff', { name: 'River Lead', email: 'river@acme.example', password: 'river-password-1', roleId: role.body.id }, admin);
+  assert.strictEqual(made.status, 201);
+  const login = await json('POST', '/api/v1/session/login', { email: 'river@acme.example', password: 'river-password-1' });
+  const seen = await json('GET', '/api/v1/session', undefined, bearer(login.body.token));
+  assert.deepStrictEqual(seen.body.stores.map(s => s.id), [second.id], 'only the role\'s store is visible');
+  assert.strictEqual((await json('POST', '/api/v1/roles', { name: 'Ghost stores', permissions: ['sell'], storeIds: [999] }, admin)).status, 400);
+});
+
+// ---------- support access ----------
+test('support gets in only with a one-time code from the owner, and everything they do is recorded', async () => {
+  const owner = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+  const me = bearer(owner.body.token);
+  assert.strictEqual((await json('POST', '/api/v1/support-grants', { hours: 0 }, me)).status, 400, 'at least one hour');
+  const made = await json('POST', '/api/v1/support-grants', { hours: 1 }, me);
+  assert.strictEqual(made.status, 201);
+  assert.match(made.body.code, /^[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}$/);
+  const code = made.body.code;
+
+  assert.strictEqual((await json('POST', '/api/v1/support/redeem', { code: '0000-0000-0000' })).status, 401, 'wrong code');
+  const started = await json('POST', '/api/v1/support/redeem', { code: code.replace(/-/g, '').toUpperCase() });
+  assert.strictEqual(started.status, 200, 'the code works with or without dashes');
+  const supportToken = bearer(started.body.token);
+
+  const seen = await json('GET', '/api/v1/session', undefined, supportToken);
+  assert.strictEqual(seen.body.staff.support, true);
+  assert.strictEqual((await json('GET', '/api/v1/customers', undefined, supportToken)).status, 200);
+  assert.strictEqual((await json('POST', '/api/v1/support-grants', { hours: 1 }, supportToken)).status, 403, 'support cannot grant itself more access');
+  assert.strictEqual((await json('POST', '/api/v1/support/redeem', { code })).status, 401, 'a code works once');
+
+  const log = await json('GET', '/api/v1/support-grants', undefined, me);
+  assert.ok(log.body.activity.some(a => a.path === '/api/v1/customers' && a.status === 200), 'support activity is recorded');
+  const grant = log.body.grants.find(g => g.id === made.body.id);
+  assert.strictEqual(grant.redeemedAt !== null, true);
+
+  assert.strictEqual((await json('DELETE', `/api/v1/support-grants/${made.body.id}`, undefined, me)).status, 200);
+  assert.strictEqual((await json('GET', '/api/v1/session', undefined, supportToken)).status, 401, 'turning it off ends support at once');
+});
+
+test('the owner can switch support off completely', async () => {
+  const owner = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+  const made = await json('POST', '/api/v1/support-grants', { hours: 1 }, bearer(owner.body.token));
+  process.env.SUPPORT_ACCESS = 'off';
+  try {
+    assert.strictEqual((await json('POST', '/api/v1/support/redeem', { code: made.body.code })).status, 403);
+    assert.strictEqual((await json('GET', '/api/v1/support-grants', undefined, bearer(owner.body.token))).body.switchedOff, true);
+  } finally {
+    delete process.env.SUPPORT_ACCESS;
+  }
+});
+
+// ---------- backups ----------
+test('an owner can take a backup, and only owners can', async () => {
+  const { checkBackup } = require('../lib/backup');
+  await json('POST', '/api/v1/staff', { name: 'Backup Cashier', email: 'cashier-backup@acme.example', password: 'cashier-pass-1', roleId: 'cashier' }, admin);
+  const cashier = await json('POST', '/api/v1/session/login', { email: 'cashier-backup@acme.example', password: 'cashier-pass-1' });
+  assert.strictEqual((await json('GET', '/api/v1/backup', undefined, bearer(cashier.body.token))).status, 403);
+  const owner = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+  const backup = await json('GET', '/api/v1/backup', undefined, bearer(owner.body.token));
+  assert.strictEqual(backup.status, 200);
+  const check = checkBackup(backup.body);
+  assert.strictEqual(check.ok, true);
+  assert.ok(check.counts.staff >= 3 && check.counts.stores >= 2);
+  assert.strictEqual(checkBackup({ inventory: [] }).ok, false, 'an incomplete file is refused');
+  assert.strictEqual(checkBackup(null).ok, false);
+});

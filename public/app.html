@@ -198,6 +198,14 @@
       <p style="margin:0 0 .6rem; font-size:.85rem;"><a href="/setup.html" style="color:var(--brand-2);">First time here? Set up your store</a> · <a href="#" onclick="forgotPassword(event)" style="color:var(--brand-2);">Forgot password?</a></p>
       <button class="btn block" type="submit">Open console</button>
       <div class="err" id="lockErr" role="alert"></div>
+      <details style="margin-top:.9rem; font-size:.85rem;">
+        <summary style="cursor:pointer; color:var(--ink-soft, #5b6b63);">Green Spot support: I have a code from the owner</summary>
+        <p class="hint" style="margin:.5rem 0;">The owner creates a one-time code in Settings. It works once and ends at the time the owner chose.</p>
+        <div class="row" style="gap:.4rem;">
+          <input class="input" id="supportCode" placeholder="xxxx-xxxx-xxxx" autocomplete="off" maxlength="20" style="flex:1;">
+          <button class="btn ghost" type="button" onclick="redeemSupportCode()">Start</button>
+        </div>
+      </details>
       <p style="margin:1.1rem 0 0; font-size:.8rem;"><a href="/" style="color:var(--brand-2);">← Public site</a></p>
     </form>
   </div>
@@ -538,6 +546,27 @@
           </div>
           <div class="hint" id="storeErr" style="color:#9b1c1c;"></div>
         </div>
+        <div class="card" style="margin-bottom:1rem;" id="supportCard" hidden>
+          <h3>Support access</h3>
+          <div class="hint" style="margin:.15rem 0 .8rem;">Green Spot support can only sign in when you give them a code. Each code works once and ends at the time you choose. Everything they do is listed below.</div>
+          <div id="supportOff" class="hint" style="color:#9b1c1c;" hidden>Support access is switched off for this deployment by Green Spot. Codes will not work until it is switched on.</div>
+          <div class="row" style="gap:.5rem; align-items:flex-end; flex-wrap:wrap;">
+            <div class="field" style="margin:0;"><label for="supportHours">Open for</label>
+              <select class="input" id="supportHours" style="width:auto;">
+                <option value="1">1 hour</option><option value="4">4 hours</option><option value="24" selected>1 day</option><option value="72">3 days</option>
+              </select></div>
+            <button class="btn" onclick="createSupportCode()">Create one-time code</button>
+          </div>
+          <div id="supportCodeBox" class="item" style="display:block; margin-top:.8rem;" hidden>
+            <div class="t">Give this code to Green Spot support now</div>
+            <div style="font-size:1.4rem; font-weight:700; letter-spacing:.08em; margin:.3rem 0;" id="supportCodeText"></div>
+            <div class="hint" id="supportCodeExpiry"></div>
+          </div>
+          <div class="t" style="margin:1rem 0 .4rem;">Open and past access</div>
+          <ul class="list" id="supportList"></ul>
+          <div class="t" style="margin:1rem 0 .4rem;">Recent support activity</div>
+          <ul class="list" id="supportActivity"></ul>
+        </div>
         <div class="card" style="margin-bottom:1rem;" id="rolesCard">
           <h3>Roles and permissions</h3>
           <div class="hint" style="margin:.15rem 0 .8rem;">Tick what each role can do. Changes apply straight away. The Owner role always has everything. District managers are a role with access to several stores.</div>
@@ -546,6 +575,7 @@
             <div class="t" style="margin-bottom:.4rem;">New custom role</div>
             <div class="field" style="margin:0 0 .6rem;"><label for="newRoleName">Role name</label><input class="input" id="newRoleName" maxlength="40" placeholder="Floor lead"></div>
             <div id="newRolePerms" class="perm-grid"></div>
+            <div class="field" style="margin:.6rem 0 0;"><label for="newRoleStores">Stores this role can use (Ctrl or Cmd to pick several; none means all)</label><select class="input" id="newRoleStores" multiple size="2"></select></div>
             <div class="row" style="margin-top:.7rem;"><button class="btn" onclick="createRole()">Create role</button><span class="hint" id="roleErr" style="color:#9b1c1c;"></span></div>
           </div>
         </div>
@@ -1323,7 +1353,9 @@
           ${role.id === 'owner' ? '<span class="hint">Always has every permission</span>' : `<div class="row" style="gap:.4rem;"><button class="btn ghost sm" onclick="saveRole('${role.id}')">Save</button>${role.builtIn ? '' : `<button class="btn ghost sm" onclick="deleteRole('${role.id}')">Delete</button>`}</div>`}
         </div>
         <div class="perm-grid" id="perm-${role.id}" style="display:grid; grid-template-columns:1fr 1fr; gap:.3rem .8rem; margin-top:.5rem;" data-role="${role.id}">${permBoxes(role, role.id)}</div>
+        ${role.id === 'owner' ? '' : `<div class="field" style="margin:.6rem 0 0;"><label for="rstores-${role.id}">Stores this role can use (none means all)</label><select class="input" id="rstores-${role.id}" multiple size="2">${storeOptions(role.storeIds)}</select></div>`}
       </li>`).join('');
+    $('newRoleStores').innerHTML = storeOptions([]);
     $('newRolePerms').style.cssText = 'display:grid; grid-template-columns:1fr 1fr; gap:.3rem .8rem;';
     $('newRolePerms').innerHTML = permBoxes({ permissions: [] }, 'new');
     $('newStaffRole').innerHTML = roleOptions('cashier');
@@ -1332,15 +1364,16 @@
     return [...document.querySelectorAll(`input[data-scope="${scope}"]:checked`)].map(i => i.dataset.perm);
   }
   async function saveRole(id) {
-    const r = await api('/api/v1/roles/' + id, { method: 'PUT', body: JSON.stringify({ permissions: checkedPerms(id) }) });
+    const r = await api('/api/v1/roles/' + id, { method: 'PUT', body: JSON.stringify({ permissions: checkedPerms(id), storeIds: selectedStores($('rstores-' + id)) }) });
     toast(r.ok ? 'Role saved' : errText(r), !r.ok);
     loadRoles();
   }
   async function createRole() {
     $('roleErr').textContent = '';
-    const r = await api('/api/v1/roles', { method: 'POST', body: JSON.stringify({ name: val('newRoleName'), permissions: checkedPerms('new') }) });
+    const r = await api('/api/v1/roles', { method: 'POST', body: JSON.stringify({ name: val('newRoleName'), permissions: checkedPerms('new'), storeIds: selectedStores($('newRoleStores')) }) });
     if (!r.ok) { $('roleErr').textContent = errText(r); return; }
     $('newRoleName').value = '';
+    $('newRoleStores').selectedIndex = -1;
     toast('Role created');
     loadRoles();
   }
@@ -1375,11 +1408,55 @@
     toast('Store saved');
   }
 
+  // ---------- support access ----------
+  async function redeemSupportCode() {
+    $('lockErr').textContent = '';
+    const r = await fetch('/api/v1/support/redeem', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: $('supportCode').value }),
+    }).then(async x => ({ ok: x.ok, data: await x.json().catch(() => ({})) })).catch(() => ({ ok: false, data: { error: 'Cannot reach the server.' } }));
+    if (!r.ok) { $('lockErr').textContent = r.data.error || 'That code did not work.'; return; }
+    sessionStorage.setItem('gsAdminToken', r.data.token);
+    $('supportCode').value = '';
+    showApp();
+  }
+  async function loadSupport() {
+    const r = await api('/api/v1/support-grants');
+    $('supportCard').hidden = !r.ok;
+    if (!r.ok) return;
+    $('supportOff').hidden = !r.data.switchedOff;
+    const fmt = iso => new Date(iso).toLocaleString();
+    $('supportList').innerHTML = r.data.grants.map(g => `
+      <li class="item">
+        <div><div class="t">${g.active ? (g.redeemedAt ? 'In use' : 'Code not used yet') : 'Ended'}</div>
+          <div class="s">Created ${esc(fmt(g.createdAt))} by ${esc(g.createdBy)} · ends ${esc(fmt(g.expiresAt))}${g.revokedAt ? ' · turned off by you' : ''}</div></div>
+        ${g.active ? `<button class="btn ghost sm" onclick="revokeSupport(${g.id})">Turn off now</button>` : ''}
+      </li>`).join('') || '<li class="empty">No support access has been given.</li>';
+    $('supportActivity').innerHTML = r.data.activity.map(a => `
+      <li class="item"><div><div class="s">${esc(fmt(a.at))} · ${esc(a.method)} ${esc(a.path)} · ${a.status}</div></div></li>`).join('') || '<li class="empty">No support activity yet.</li>';
+  }
+  async function createSupportCode() {
+    const r = await api('/api/v1/support-grants', { method: 'POST', body: JSON.stringify({ hours: Number($('supportHours').value) }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    $('supportCodeText').textContent = r.data.code;
+    $('supportCodeExpiry').textContent = `Works once. Access ends ${new Date(r.data.expiresAt).toLocaleString()}. This code is shown only once.`;
+    $('supportCodeBox').hidden = false;
+    loadSupport();
+  }
+  async function revokeSupport(id) {
+    if (!confirm('Turn off support access now? Anyone signed in as support will be signed out.')) return;
+    const r = await api('/api/v1/support-grants/' + id, { method: 'DELETE' });
+    toast(r.ok ? 'Support access turned off' : errText(r), !r.ok);
+    $('supportCodeBox').hidden = true;
+    loadSupport();
+  }
+
   async function loadSettings() {
     loadSampleStatus();
     loadStore();
     loadStores();
     loadRoles().then(loadStaff);
+    loadSupport();
     const r = await api('/api/v1/settings');
     if (!r.ok) return;
     for (const s of r.data) {

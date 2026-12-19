@@ -11,10 +11,12 @@ const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = requi
 const { rulesFor, isStateCode } = require('./lib/jurisdictions');
 const { PERMISSIONS, ALL_PERMISSIONS, hasPermission, mergeBuiltIns, OWNER_ROLE } = require('./lib/roles');
 const { sendEmail } = require('./lib/mailer');
-const { createThrottle } = require('./lib/throttle');
+const { createThrottle, createRateLimit } = require('./lib/throttle');
+const { checkBackup } = require('./lib/backup');
 
 // Failed sign-ins, by email and address. Used by staff and customer sign-in.
 const signInThrottle = createThrottle();
+const resetRequests = createRateLimit({ max: 3, windowMs: 60 * 60 * 1000 }); // reset emails per address per hour
 const throttleKey = (req, email) => `${String(email || '').trim().toLowerCase()}|${req.ip}`;
 function signInLocked(req, res, email) {
   const left = signInThrottle.lockedFor(throttleKey(req, email));
@@ -44,8 +46,8 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets,
-    counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog,
+    counters: { nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
 
@@ -64,9 +66,12 @@ function restore(s) {
   staff = (s.staff || []).map(m => ({ ...m, roleId: m.roleId || m.role || 'cashier' }));
   roles = mergeBuiltIns(s.roles);
   resets = s.resets || [];
+  supportGrants = s.supportGrants || [];
+  auditLog = s.auditLog || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
+  nextGrantId = c.nextGrantId || 1;
   nextStoreId = c.nextStoreId || (Math.max(0, ...stores.map(x => x.id)) + 1);
   nextStaffId = c.nextStaffId || (Math.max(0, ...staff.map(x => x.id)) + 1);
   nextRoleNum = c.nextRoleNum || 1;
@@ -95,6 +100,17 @@ function storageStatus() {
   return { storage: store ? 'postgres' : 'memory', lastSaveError };
 }
 
+// Every API call made by a support session (or the operator override) is recorded.
+app.use((req, res, next) => {
+  if (!req.path.startsWith('/api/')) return next();
+  res.on('finish', () => {
+    if (!req.staff || !req.staff.support) return;
+    auditLog.push({ at: new Date().toISOString(), method: req.method, path: req.path, status: res.statusCode, grantId: req.staff.supportGrantId || null });
+    if (auditLog.length > 500) auditLog = auditLog.slice(-500);
+  });
+  next();
+});
+
 // Only successful writes are saved. Failed or refused requests change nothing.
 app.use((req, res, next) => {
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
@@ -121,10 +137,24 @@ function staffFromToken(raw) {
   const hash = tokenHash(raw);
   const session = staffSessions.find(x => x.tokenHash === hash && new Date(x.expiresAt) > new Date());
   if (!session) return null;
+  if (session.supportGrantId) {
+    const grant = supportGrants.find(g => g.id === session.supportGrantId);
+    if (!grant || !isActiveGrant(grant)) return null;
+    return { id: 0, name: 'Green Spot support', email: '', role: OWNER_ROLE, roleName: 'Owner', permissions: ALL_PERMISSIONS, storeIds: null, support: true, supportGrantId: grant.id };
+  }
   const member = staff.find(m => m.id === session.staffId && !m.disabled);
   if (!member) return null;
   const role = roleOf(member.roleId);
-  return { id: member.id, name: member.name, email: member.email, role: member.roleId, roleName: roleName(member.roleId), permissions: role ? role.permissions : [], storeIds: member.storeIds || null };
+  return { id: member.id, name: member.name, email: member.email, role: member.roleId, roleName: roleName(member.roleId), permissions: role ? role.permissions : [], storeIds: effectiveStoreIds(member, role) };
+}
+
+// A role can limit the stores it works in. A login can narrow that further. null means every store.
+function effectiveStoreIds(member, role) {
+  const roleIds = role && role.storeIds ? role.storeIds : null;
+  const loginIds = member.storeIds || null;
+  if (!roleIds) return loginIds;
+  if (!loginIds) return roleIds;
+  return roleIds.filter(id => loginIds.includes(id));
 }
 
 function requireAdmin(req, res, next) {
@@ -132,7 +162,7 @@ function requireAdmin(req, res, next) {
   const member = staffFromToken(raw);
   if (member) { req.staff = member; return next(); }
   if (process.env.SUPPORT_ACCESS !== 'off' && sameSecret(raw, process.env.ADMIN_TOKEN)) {
-    req.staff = { id: 0, name: 'Green Spot support', role: OWNER_ROLE, roleName: 'Owner', permissions: ALL_PERMISSIONS, storeIds: null };
+    req.staff = { id: 0, name: 'Green Spot support', role: OWNER_ROLE, roleName: 'Owner', permissions: ALL_PERMISSIONS, storeIds: null, support: true };
     return next();
   }
   return res.status(401).json({ error: 'Sign in to continue' });
@@ -180,6 +210,9 @@ let nextStaffId = 1;
 let roles = mergeBuiltIns([]);            // built-in roles plus any custom roles the owner made
 let nextRoleNum = 1;
 let resets = [];                          // password reset links: { kind, subjectId, tokenHash, expiresAt, usedAt }
+let supportGrants = [];                  // owner-granted support access: { id, codeHash, createdAt, createdBy, expiresAt, redeemedAt, revokedAt }
+let auditLog = [];                       // what support did while signed in: { at, method, path, status, grantId }
+let nextGrantId = 1;
 
 const defaultStoreId = () => stores[0].id;
 const storeById = id => stores.find(s => s.id == id) || null;
@@ -642,7 +675,10 @@ app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) 
   if (typeof name !== 'string' || name.trim().length < 2 || name.length > 40) return res.status(400).json({ error: 'Role name must be 2 to 40 characters' });
   const error = checkPermissions(permissions);
   if (error) return res.status(400).json({ error });
-  const role = { id: `role-${nextRoleNum++}`, name: name.trim(), permissions: [...new Set(permissions)], builtIn: false };
+  const { storeIds } = req.body || {};
+  const storeError = checkStoreIds(storeIds);
+  if (storeError) return res.status(400).json({ error: storeError });
+  const role = { id: `role-${nextRoleNum++}`, name: name.trim(), permissions: [...new Set(permissions)], storeIds: storeIds || null, builtIn: false };
   roles.push(role);
   res.status(201).json(role);
 });
@@ -660,6 +696,11 @@ app.put('/api/v1/roles/:id', requireAdmin, requirePerm('roles_manage'), (req, re
     const error = checkPermissions(permissions);
     if (error) return res.status(400).json({ error });
     role.permissions = [...new Set(permissions)];
+  }
+  if (req.body && req.body.storeIds !== undefined) {
+    const storeError = checkStoreIds(req.body.storeIds);
+    if (storeError) return res.status(400).json({ error: storeError });
+    role.storeIds = req.body.storeIds || null;
   }
   res.json(role);
 });
@@ -734,6 +775,72 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
   res.json(publicStaff(member));
 });
 
+// Support access. The owner switches it on for a set time and gets a one-time code to give to Green Spot support.
+// Everything support does while signed in is recorded. SUPPORT_ACCESS=off blocks it for this deployment.
+const isActiveGrant = g => !g.revokedAt && new Date(g.expiresAt) > new Date();
+const publicGrant = g => ({ id: g.id, createdAt: g.createdAt, createdBy: g.createdBy, expiresAt: g.expiresAt, redeemedAt: g.redeemedAt, revokedAt: g.revokedAt, active: isActiveGrant(g) });
+const refuseIfSupport = (req, res) => {
+  if (req.staff && req.staff.support) { res.status(403).json({ error: 'Support cannot change support access. The owner does that.' }); return true; }
+  return false;
+};
+
+app.get('/api/v1/support-grants', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  res.json({
+    switchedOff: process.env.SUPPORT_ACCESS === 'off',
+    grants: supportGrants.map(publicGrant).reverse(),
+    activity: auditLog.slice(-50).reverse(),
+  });
+});
+
+app.post('/api/v1/support-grants', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  if (refuseIfSupport(req, res)) return;
+  const hours = Number(req.body && req.body.hours);
+  if (!Number.isInteger(hours) || hours < 1 || hours > 72) return res.status(400).json({ error: 'Choose between 1 and 72 hours' });
+  const hex = crypto.randomBytes(6).toString('hex'); // 12 characters, shown as 3 groups of 4
+  const grant = {
+    id: nextGrantId++, codeHash: tokenHash(hex), createdAt: new Date().toISOString(), createdBy: req.staff.name,
+    expiresAt: new Date(Date.now() + hours * 3600000).toISOString(), redeemedAt: null, revokedAt: null,
+  };
+  supportGrants.push(grant);
+  res.status(201).json({ ...publicGrant(grant), code: hex.match(/.{4}/g).join('-') });
+});
+
+app.delete('/api/v1/support-grants/:id(\\d+)', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  if (refuseIfSupport(req, res)) return;
+  const grant = supportGrants.find(g => g.id == req.params.id);
+  if (!grant) return res.status(404).json({ error: 'Support access not found' });
+  grant.revokedAt = new Date().toISOString();
+  staffSessions = staffSessions.filter(x => x.supportGrantId !== grant.id);
+  res.json(publicGrant(grant));
+});
+
+// Green Spot support enters the one-time code. The code works once; the session lasts until the grant ends.
+app.post('/api/v1/support/redeem', (req, res) => {
+  const ipKey = `support|${req.ip}`;
+  const left = signInThrottle.lockedFor(ipKey);
+  if (left > 0) return res.status(429).json({ error: `Too many tries. Wait ${Math.ceil(left / 60000)} minutes.` });
+  if (process.env.SUPPORT_ACCESS === 'off') return res.status(403).json({ error: 'Support access is switched off for this deployment.' });
+  const hex = String((req.body && req.body.code) || '').toLowerCase().replace(/[^0-9a-f]/g, '');
+  const grant = hex.length === 12 ? supportGrants.find(g => g.codeHash === tokenHash(hex) && !g.redeemedAt && isActiveGrant(g)) : null;
+  if (!grant) {
+    signInThrottle.recordFailure(ipKey);
+    return res.status(401).json({ error: 'That code is wrong, already used, or expired' });
+  }
+  signInThrottle.clear(ipKey);
+  grant.redeemedAt = new Date().toISOString();
+  const token = newToken();
+  staffSessions.push({ staffId: 0, supportGrantId: grant.id, tokenHash: tokenHash(token), expiresAt: grant.expiresAt });
+  res.json({ token, expiresAt: grant.expiresAt });
+});
+
+// Owner-only copy of all data, for a backup. It includes password hashes, so keep the file private.
+app.get('/api/v1/backup', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  if (refuseIfSupport(req, res)) return;
+  const snap = snapshot();
+  res.setHeader('Content-Disposition', `attachment; filename="greenspot-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json(snap);
+});
+
 // Password reset by email. The link works once and expires after an hour.
 // The reply is the same whether or not the email has an account, so the form cannot be used to find accounts.
 const RESET_MINUTES = 60;
@@ -762,7 +869,7 @@ const RESET_REPLY = { ok: true, message: 'If that email has a Green Spot login, 
 app.post('/api/v1/session/forgot', async (req, res) => {
   const email = req.body && req.body.email;
   const member = validEmail(email) ? staff.find(m => m.email === email.trim().toLowerCase() && !m.disabled) : null;
-  if (member) await sendResetEmail(req, member.email, member.name, issueReset('staff', member.id));
+  if (member && resetRequests.allow(member.email)) await sendResetEmail(req, member.email, member.name, issueReset('staff', member.id));
   res.json(RESET_REPLY);
 });
 
@@ -781,7 +888,7 @@ app.post('/api/v1/session/reset', (req, res) => {
 app.post('/api/account/forgot', async (req, res) => {
   const email = req.body && req.body.email;
   const account = validEmail(email) ? accounts.find(a => a.email === email.trim().toLowerCase()) : null;
-  if (account) {
+  if (account && resetRequests.allow(account.email)) {
     const customer = customers.find(c => c.id === account.customerId);
     await sendResetEmail(req, account.email, customer ? customer.name : 'there', issueReset('customer', account.id), 'customer');
   }
