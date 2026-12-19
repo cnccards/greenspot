@@ -18,8 +18,9 @@
     .hidden { display: none; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid #eee; }
-    input, select { padding: 0.4rem; margin: 0.2rem 0; width: 100%; border: 1px solid #ddd; border-radius: 4px; }
-    .ai { background: #e8f5e9; padding: 0.8rem; border-radius: 8px; }
+    input, select { padding: 0.5rem; margin: 0.3rem 0; width: 100%; border: 1px solid #ddd; border-radius: 4px; }
+    label { font-size: 0.85rem; color: #555; display: block; margin-top: 0.5rem; }
+    .status { font-size: 0.8rem; color: #2d6a4f; margin-top: 0.3rem; }
   </style>
 </head>
 <body>
@@ -31,10 +32,12 @@
       <a href="#" onclick="show('compliance');return false;">Compliance</a>
       <a href="#" onclick="show('ai');return false;">Native AI</a>
       <a href="#" onclick="show('loyalty');return false;">Loyalty</a>
+      <a href="#" onclick="show('settings');return false;">Settings</a>
       <a href="#" onclick="show('pickup');return false;">Spot Pickup</a>
     </div>
     <div class="main">
       <div id="inventory"><h2>Inventory + Lab Data</h2><div class="card" id="invTable"></div></div>
+
       <div id="register" class="hidden">
         <h2>Register / Checkout</h2>
         <div class="card">
@@ -44,6 +47,7 @@
           <div id="receipt" style="margin-top:1rem;"></div>
         </div>
       </div>
+
       <div id="compliance" class="hidden">
         <h2>Compliance Check</h2>
         <div class="card">
@@ -52,14 +56,74 @@
           <div id="compResult" style="margin-top:0.8rem;"></div>
         </div>
       </div>
-      <div id="ai" class="hidden"><h2>Native AI Suggestions</h2><div class="card ai" id="aiResult">Loading...</div></div>
+
+      <div id="ai" class="hidden"><h2>Native AI Suggestions</h2><div class="card" id="aiResult">Loading...</div></div>
+
       <div id="loyalty" class="hidden"><h2>Loyalty</h2><div class="card" id="loyResult"></div></div>
+
+      <div id="settings" class="hidden">
+        <h2>Connections &amp; Settings</h2>
+        <div class="card">
+          <h3>Traceability</h3>
+          <label>System</label>
+          <select id="traceSystem">
+            <option value="metrc">Metrc (recommended — most states)</option>
+            <option value="biotrack">BioTrack</option>
+            <option value="both">Both</option>
+          </select>
+          <label>API Key / License</label>
+          <input id="traceKey" placeholder="Metrc API key or sandbox key">
+          <div class="status" id="traceStatus">Not connected</div>
+          <button class="primary" style="margin-top:0.5rem;" onclick="saveTrace()">Save Traceability</button>
+        </div>
+
+        <div class="card">
+          <h3>Payments</h3>
+          <label>Primary Processor</label>
+          <select id="payProvider">
+            <option value="aeropay">Aeropay (ACH)</option>
+            <option value="plaid">Plaid Pay-by-Bank</option>
+            <option value="hypur">Hypur</option>
+            <option value="none">None yet</option>
+          </select>
+          <label>API Key</label>
+          <input id="payKey" placeholder="Payment provider key">
+          <div class="status" id="payStatus">Not connected</div>
+          <button class="primary" style="margin-top:0.5rem;" onclick="savePay()">Save Payments</button>
+        </div>
+
+        <div class="card">
+          <h3>Hardware</h3>
+          <label>Scanner</label>
+          <select id="scanner"><option>USB / Bluetooth barcode scanner</option><option>None</option></select>
+          <label>Printer</label>
+          <select id="printer"><option>Star / Epson network printer</option><option>None</option></select>
+          <label>Customer Display</label>
+          <select id="display"><option>iPad / Android tablet</option><option>None</option></select>
+          <button class="primary" style="margin-top:0.5rem;" onclick="alert('Hardware preferences saved')">Save Hardware</button>
+        </div>
+
+        <div class="card">
+          <h3>Delivery</h3>
+          <label>Provider</label>
+          <select id="deliveryProvider">
+            <option value="onfleet">Onfleet</option>
+            <option value="native">Native manifests</option>
+            <option value="none">None</option>
+          </select>
+          <label>API Key</label>
+          <input id="deliveryKey" placeholder="Onfleet API key">
+          <button class="primary" style="margin-top:0.5rem;" onclick="saveDelivery()">Save Delivery</button>
+        </div>
+      </div>
+
       <div id="pickup" class="hidden"><h2>Spot Pickup</h2><div class="card"><button class="primary" onclick="placePickup()">New Pickup</button><div id="pickupResult"></div></div></div>
     </div>
   </div>
+
   <script>
     function show(v) {
-      ['inventory','register','compliance','ai','loyalty','pickup'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== v));
+      ['inventory','register','compliance','ai','loyalty','settings','pickup'].forEach(id => document.getElementById(id).classList.toggle('hidden', id !== v));
       document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
       event.target.classList.add('active');
       if (v === 'inventory') loadInventory();
@@ -86,8 +150,8 @@
     }
     async function loadAI() {
       const data = await (await fetch('/api/v1/ai/suggestions')).json();
-      document.getElementById('aiResult').innerHTML = '<strong>Deal suggestions:</strong><br>' + data.dealSuggestions.join('<br>') +
-        '<br><br><strong>Alerts:</strong><br>' + data.inventoryAlerts.join('<br>') +
+      document.getElementById('aiResult').innerHTML = '<strong>Deal suggestions:</strong><br>' + (data.dealSuggestions||[]).join('<br>') +
+        '<br><br><strong>Alerts:</strong><br>' + (data.inventoryAlerts||[]).join('<br>') +
         '<br><br><strong>Loyalty:</strong><br>' + data.loyaltyOpportunity;
     }
     async function loadLoyalty() {
@@ -97,6 +161,16 @@
     async function placePickup() {
       const data = await (await fetch('/api/orders', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' })).json();
       document.getElementById('pickupResult').innerHTML = 'Spot number: <strong>' + data.spotNumber + '</strong>';
+    }
+    function saveTrace() {
+      const sys = document.getElementById('traceSystem').value;
+      document.getElementById('traceStatus').innerText = sys === 'none' ? 'Not connected' : 'Saved — connect real key to activate';
+    }
+    function savePay() {
+      document.getElementById('payStatus').innerText = 'Saved — connect real key to activate';
+    }
+    function saveDelivery() {
+      alert('Delivery settings saved');
     }
     show('inventory');
   </script>
