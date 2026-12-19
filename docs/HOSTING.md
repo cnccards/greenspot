@@ -22,6 +22,9 @@ current hosting dashboard before you start.
 | `SETTINGS_ENCRYPTION_KEY` | 32 random bytes, base64 | Generate with: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 | `DEMO_DATA` | `off` | Keeps sample lots and sales out of a live store. |
 | `SUPPORT_ACCESS` | `off` after setup, or leave unset | See the decision below. |
+| `RESEND_API_KEY` | from the Resend dashboard | Sends password reset emails. Keep it private. Without it, no emails are sent. |
+| `EMAIL_FROM` | e.g. `Green Spot <help@yourdomain.com>` | Must be on a domain verified in Resend. |
+| `NODE_ENV` | `production` | Stops reset links from being written to the server log. |
 
 ## 4. Check it is running
 - Open `/api/v1/health`. It should say `"storage": "postgres"`.
@@ -46,7 +49,19 @@ current hosting dashboard before you start.
 - Set `SUPPORT_ACCESS=off` after setup: nobody outside the dispensary can get in. If the owner loses
   every login, recovery needs a database-level reset. Decide this with the dispensary before you hand over.
 
+## Free to start (checked December 2026)
+- **Email:** Resend's free plan allows 3,000 emails a month and 100 a day, with no card needed. Free plans
+  allow one verified domain. Paid plans start at $20 a month for 50,000 emails.
+- **Hosting:** Render's free web service spins down after 15 minutes without traffic, and the first request
+  after that takes about a minute. Free web services also cannot send mail on the standard mail ports, which
+  is why email goes through Resend's HTTPS service.
+- **Database:** Render's free Postgres expires 30 days after it is created. After that it is unavailable until
+  you upgrade, and Render deletes it 14 days later. Only one free database per account.
+  **Plan for this:** before day 30, either upgrade the database or move the data. Do not treat the free
+  database as permanent storage.
+
 ## Known gaps
-- Password reset is owner-assisted only. Self-service reset by email needs an email provider.
+- Customers and staff who forget a password get a reset email, but only after `RESEND_API_KEY` and `EMAIL_FROM` are set.
+- Reset requests are not rate-limited yet, so someone could flood an inbox with reset emails.
 - Sign-in lockout is in memory, so a restart clears it.
 - The database saves the whole state after every change. Fine for one dispensary, but review it before a very large store.

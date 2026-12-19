@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot · Choose a new password</title>
+<style>
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:#0f1f17; background:#f5f8f6; }
+  header { background:#0f1f17; color:#fff; padding:1rem 1.25rem; font-weight:700; }
+  main { max-width:460px; margin:2rem auto; padding:0 1.25rem; }
+  .card { background:#fff; border:1px solid #d6e3db; border-radius:14px; padding:1.3rem 1.4rem; }
+  label { display:block; font-size:.85rem; color:#5b6b62; margin:.6rem 0 .2rem; }
+  input { width:100%; font:inherit; padding:.6rem .7rem; border:1px solid #d6e3db; border-radius:9px; }
+  .btn { font:inherit; font-weight:600; cursor:pointer; border-radius:10px; border:0; background:#1f7a4d; color:#fff; padding:.75rem 1rem; width:100%; margin-top:1rem; }
+  .btn:disabled { opacity:.5; }
+  .msg { min-height:1.3em; font-size:.92rem; margin-top:.7rem; color:#9b1c1c; }
+  .ok { color:#1f7a4d; }
+  a { color:#1f7a4d; }
+</style>
+</head>
+<body>
+<header>Green Spot</header>
+<main>
+  <section class="card">
+    <h1 style="font-size:1.25rem; margin:0 0 .4rem;">Choose a new password</h1>
+    <p style="color:#5b6b62; margin:0 0 .6rem;">Use 8 characters or more. Links work once and expire after an hour.</p>
+    <form id="resetForm" onsubmit="submitReset(event)">
+      <label for="pw">New password</label>
+      <input id="pw" type="password" minlength="8" required autocomplete="new-password">
+      <label for="pw2">Type it again</label>
+      <input id="pw2" type="password" minlength="8" required autocomplete="new-password">
+      <button class="btn" id="go" type="submit">Save new password</button>
+      <div class="msg" id="msg" role="alert"></div>
+    </form>
+    <p style="margin:1rem 0 0; font-size:.9rem;"><a id="signIn" href="/app.html">Go to the staff console</a> · <a href="/">Customer ordering</a></p>
+  </section>
+</main>
+<script>
+  const token = new URLSearchParams(location.search).get('token') || '';
+  // Staff and customers both use this page. The API tells the server which kind of login it is for.
+  const kind = new URLSearchParams(location.search).get('for') === 'customer' ? 'customer' : 'staff';
+  async function submitReset(e) {
+    e.preventDefault();
+    const msg = document.getElementById('msg');
+    msg.textContent = ''; msg.className = 'msg';
+    const pw = document.getElementById('pw').value;
+    if (pw !== document.getElementById('pw2').value) { msg.textContent = 'The two passwords do not match.'; return; }
+    if (!token) { msg.textContent = 'This link is missing its code. Ask for a new reset email.'; return; }
+    document.getElementById('go').disabled = true;
+    const url = kind === 'customer' ? '/api/account/reset' : '/api/v1/session/reset';
+    try {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, password: pw }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { msg.textContent = data.error || 'That did not work. Ask for a new reset email.'; document.getElementById('go').disabled = false; return; }
+      msg.className = 'msg ok';
+      msg.textContent = 'Your password is changed. You can sign in now.';
+      document.getElementById('resetForm').hidden = true;
+    } catch (ex) {
+      msg.textContent = 'Cannot reach the server. Try again.';
+      document.getElementById('go').disabled = false;
+    }
+  }
+</script>
+</body>
+</html>

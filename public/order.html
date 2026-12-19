@@ -67,6 +67,7 @@
         </label>
       </div>
       <p class="err" id="authErr"></p>
+      <p class="muted" style="margin:.2rem 0 0;"><a href="#" onclick="forgotPassword(event)">Forgot password?</a></p>
       <button class="btn primary" id="authBtn" type="submit" style="margin-top:.4rem;">Sign in</button>
     </form>
   </section>
@@ -139,6 +140,14 @@
     sessionStorage.setItem(TOKEN_KEY, r.data.token);
     $('password').value = '';
     enterApp();
+  }
+
+  async function forgotPassword(e) {
+    e.preventDefault();
+    const email = $('email').value.trim();
+    if (!email) { $('authErr').textContent = 'Type your email first, then tap Forgot password.'; return; }
+    await fetch('/api/account/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).catch(() => {});
+    $('authErr').textContent = 'If that email has an account, a reset link is on its way.';
   }
 
   function signOut() {

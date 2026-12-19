@@ -638,3 +638,83 @@ test('changing a staff password ends their existing sessions', async () => {
   assert.strictEqual((await json('GET', '/api/v1/session', undefined, bearer(first.body.token))).status, 401);
   assert.strictEqual((await json('POST', '/api/v1/session/login', { email: 'reset@acme.example', password: 'reset-password-2' })).status, 200);
 });
+
+// ---------- roles, district managers, email reset ----------
+const { setTransport } = require('../lib/mailer');
+
+test('owners can build a custom role from permissions and give it to staff', async () => {
+  const made = await json('POST', '/api/v1/roles', { name: 'Floor Lead', permissions: ['sell', 'pickup', 'reports_view'] }, admin);
+  assert.strictEqual(made.status, 201);
+  const roleId = made.body.id;
+  const badPerm = await json('POST', '/api/v1/roles', { name: 'Bad', permissions: ['launch_rockets'] }, admin);
+  assert.strictEqual(badPerm.status, 400);
+  const login = await json('POST', '/api/v1/staff', { name: 'Flo Lead', email: 'flo@acme.example', password: 'flo-password-1', roleId }, admin);
+  assert.strictEqual(login.status, 201);
+  assert.strictEqual(login.body.role, roleId);
+  const t = bearer((await json('POST', '/api/v1/session/login', { email: 'flo@acme.example', password: 'flo-password-1' })).body.token);
+  assert.strictEqual((await json('GET', '/api/v1/reports/sales', undefined, t)).status, 200);
+  assert.strictEqual((await json('PUT', '/api/v1/settings/delivery', { provider: 'x' }, t)).status, 403);
+  const changed = await json('PUT', `/api/v1/roles/${roleId}`, { permissions: ['sell'] }, admin);
+  assert.strictEqual(changed.status, 200);
+  assert.strictEqual((await json('GET', '/api/v1/reports/sales', undefined, t)).status, 403, 'a role change takes effect straight away');
+});
+
+test('the Owner role cannot be changed, and only owners can give it out', async () => {
+  assert.strictEqual((await json('PUT', '/api/v1/roles/owner', { permissions: ['sell'] }, admin)).status, 409);
+  assert.strictEqual((await json('DELETE', '/api/v1/roles/owner', undefined, admin)).status, 409);
+  const made = await json('POST', '/api/v1/roles', { name: 'HR Lead', permissions: ['staff_manage'] }, admin);
+  await json('POST', '/api/v1/staff', { name: 'Hr Person', email: 'hr@acme.example', password: 'hr-password-1', roleId: made.body.id }, admin);
+  const t = bearer((await json('POST', '/api/v1/session/login', { email: 'hr@acme.example', password: 'hr-password-1' })).body.token);
+  const promote = await json('POST', '/api/v1/staff', { name: 'Sneaky Owner', email: 'sneaky@acme.example', password: 'sneaky-password-1', roleId: 'owner' }, t);
+  assert.strictEqual(promote.status, 403);
+});
+
+test('a district manager can work across the stores they are given, and nothing else', async () => {
+  const stores = (await json('GET', '/api/v1/stores', undefined, admin)).body;
+  const ids = stores.map(s => s.id);
+  const made = await json('POST', '/api/v1/staff', { name: 'Dee District', email: 'dee@acme.example', password: 'dee-password-1', roleId: 'district_manager', storeIds: ids }, admin);
+  assert.strictEqual(made.status, 201);
+  const t = bearer((await json('POST', '/api/v1/session/login', { email: 'dee@acme.example', password: 'dee-password-1' })).body.token);
+  const report = await json('GET', '/api/v1/reports/sales?groupBy=store', undefined, t);
+  assert.strictEqual(report.status, 200);
+  assert.ok(new Set(report.body.rows.map(r => r.group)).size >= 2, 'a district manager sees more than one store');
+  assert.strictEqual((await json('GET', '/api/v1/staff', undefined, t)).status, 403);
+});
+
+test('a password reset link is emailed, works once, and ends old sessions', async () => {
+  await json('POST', '/api/v1/staff', { name: 'Forget Me', email: 'forget@acme.example', password: 'forget-password-1', roleId: 'cashier' }, admin);
+  const old = await json('POST', '/api/v1/session/login', { email: 'forget@acme.example', password: 'forget-password-1' });
+  const sent = [];
+  setTransport(async m => { sent.push(m); return { sent: true }; });
+  try {
+    const reply = await json('POST', '/api/v1/session/forgot', { email: 'forget@acme.example' });
+    assert.strictEqual(reply.status, 200);
+    assert.strictEqual(sent.length, 1);
+    const token = sent[0].text.match(/reset\.html\?token=([\w-]+)/)[1];
+    const unknown = await json('POST', '/api/v1/session/forgot', { email: 'nobody-here@example.com' });
+    assert.deepStrictEqual(unknown.body, reply.body, 'same reply for unknown emails');
+    assert.strictEqual(sent.length, 1, 'no email for unknown addresses');
+    const done = await json('POST', '/api/v1/session/reset', { token, password: 'forget-password-2' });
+    assert.strictEqual(done.status, 200);
+    assert.strictEqual((await json('GET', '/api/v1/session', undefined, bearer(old.body.token))).status, 401);
+    assert.strictEqual((await json('POST', '/api/v1/session/reset', { token, password: 'forget-password-3' })).status, 400, 'a link works once');
+    assert.strictEqual((await json('POST', '/api/v1/session/login', { email: 'forget@acme.example', password: 'forget-password-2' })).status, 200);
+  } finally {
+    setTransport(null);
+  }
+});
+
+test('customers can reset a password by email too', async () => {
+  const email = `reset-cust-${Date.now()}@example.com`;
+  await json('POST', '/api/account/register', { name: 'Reset Customer', email, password: 'old-customer-pass', ageConfirmed: true });
+  const sent = [];
+  setTransport(async m => { sent.push(m); return { sent: true }; });
+  try {
+    await json('POST', '/api/account/forgot', { email });
+    const token = sent[0].text.match(/reset\.html\?token=([\w-]+)/)[1];
+    assert.strictEqual((await json('POST', '/api/account/reset', { token, password: 'new-customer-pass' })).status, 200);
+    assert.strictEqual((await json('POST', '/api/account/login', { email, password: 'new-customer-pass' })).status, 200);
+  } finally {
+    setTransport(null);
+  }
+});
