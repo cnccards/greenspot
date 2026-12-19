@@ -11,7 +11,7 @@
     h1 { color: #2d6a4f; margin: 0; font-size: 1.5rem; }
     .tagline { color: #666; font-size: 0.85rem; margin-top: 0.2rem; }
     .nav { display: flex; background: white; border-bottom: 1px solid #eee; overflow-x: auto; }
-    .nav button { flex: 1; min-width: 70px; background: none; border: none; padding: 0.8rem 0.4rem; cursor: pointer; font-size: 0.85rem; color: #666; white-space: nowrap; }
+    .nav button { flex: 1; min-width: 60px; background: none; border: none; padding: 0.7rem 0.3rem; cursor: pointer; font-size: 0.8rem; color: #666; white-space: nowrap; }
     .nav button.active { color: #2d6a4f; border-bottom: 2px solid #2d6a4f; font-weight: 600; }
     .content { padding: 1rem; }
     .card { background: white; border-radius: 12px; padding: 1.2rem; margin: 0.8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
@@ -28,6 +28,8 @@
     .deal { border-left: 4px solid #2d6a4f; }
     .value { background: #f0f7f4; border-radius: 8px; padding: 0.8rem; margin: 0.5rem 0; font-size: 0.9rem; }
     .pitch { font-size: 0.95rem; line-height: 1.4; }
+    .product { display: flex; justify-content: space-between; align-items: center; padding: 0.6rem 0; border-bottom: 1px solid #eee; }
+    .badge { background: #2d6a4f; color: white; font-size: 0.7rem; padding: 0.2rem 0.4rem; border-radius: 4px; }
   </style>
 </head>
 <body>
@@ -37,41 +39,45 @@
   </div>
   <div class="nav">
     <button class="active" onclick="show('pitch')">Pitch</button>
-    <button onclick="show('customer')">Customer</button>
+    <button onclick="show('menu')">Menu</button>
+    <button onclick="show('customer')">Pickup</button>
     <button onclick="show('staff')">Staff</button>
     <button onclick="show('grower')">Grower</button>
     <button onclick="show('deals')">Deals</button>
   </div>
 
   <div class="content">
-    <!-- Pitch / Sales view -->
+    <!-- Pitch -->
     <div id="pitch">
       <div class="card pitch">
-        <h2 style="margin-top:0; color:#2d6a4f;">Why dispensaries switch</h2>
-        <p><strong>Spot pickup that just works.</strong> Customer arrives, taps once, staff gets notified, order comes out. No radio, no confusion.</p>
-        <p><strong>Grower deals in one click.</strong> Growers share available lots. You turn them into specials instantly. No spreadsheets or phone tag.</p>
-        <p><strong>Simple enough to try today.</strong> No long onboarding. See the full flow in under a minute.</p>
-        <button class="primary" onclick="show('customer')">Try the Customer Flow</button>
+        <h2 style="margin-top:0; color:#2d6a4f;">Why switch from Dutchie / Meadow / Flowhub</h2>
+        <p><strong>Spot pickup that just works.</strong> Customer arrives, taps once, staff is notified, order comes out. No radios or confusion.</p>
+        <p><strong>Grower deals in one click.</strong> Growers share lots. You turn them into specials instantly — no spreadsheets.</p>
+        <p><strong>Simple & transparent.</strong> Fast to try, no opaque pricing or months of onboarding.</p>
+        <p style="font-size:0.85rem; color:#666;">Big players win on full compliance + payments. Green Spot wins on the exact experience customers feel and the grower collaboration no one else does cleanly.</p>
+        <button class="primary" onclick="show('menu')">See the Menu</button>
       </div>
     </div>
 
-    <!-- Customer -->
+    <!-- Menu -->
+    <div id="menu" class="hidden">
+      <div class="value">Live menu with specials from grower lots.</div>
+      <div class="card" id="menuList"></div>
+    </div>
+
+    <!-- Customer Pickup -->
     <div id="customer" class="hidden">
-      <div class="value">Customers love it: arrive, tap once, order comes out. No app download required.</div>
+      <div class="value">Arrive → tap once → order comes out.</div>
       <div class="card" id="placeOrder">
         <h2 style="margin-top:0;">Ready for pickup?</h2>
         <p>Place an order and get your spot number.</p>
         <button class="primary" onclick="placeOrder()">Place Pickup Order</button>
       </div>
-
       <div class="card hidden" id="confirmation">
         <div class="success-title">Success! We'll be out with your order shortly.</div>
         <p class="subtitle">Our staff has been notified of your arrival and will be out to your vehicle soon.</p>
         <div class="arrival-box">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <strong>Arrival Information</strong>
-            <span style="color:#666; font-size:0.9rem;">Edit</span>
-          </div>
+          <strong>Arrival Information</strong>
           <div class="spot" id="spotDisplay">Spot --</div>
         </div>
         <button class="primary" onclick="arrive()">I'm Here — Notify Staff</button>
@@ -82,7 +88,7 @@
 
     <!-- Staff -->
     <div id="staff" class="hidden">
-      <div class="value">Staff see arrivals instantly. No radio calls, no confusion.</div>
+      <div class="value">Instant arrivals. No radio calls.</div>
       <div class="card">
         <h2 style="margin-top:0;">Order Queue</h2>
         <button class="primary" onclick="loadOrders()">Refresh</button>
@@ -92,7 +98,7 @@
 
     <!-- Grower -->
     <div id="grower" class="hidden">
-      <div class="value">Growers: share a lot in under a minute. Retailers turn it into a deal with one click.</div>
+      <div class="value">Share a lot in under a minute. Shareable link for growers (demo).</div>
       <div class="card">
         <h2 style="margin-top:0;">Submit Available Lot</h2>
         <input id="strain" placeholder="Strain name">
@@ -101,16 +107,17 @@
         <input id="notes" placeholder="Notes for specials / deals">
         <button class="primary" onclick="submitLot()">Submit Lot</button>
         <div id="lotResult" style="margin-top:0.5rem; color:#2d6a4f;"></div>
+        <p style="font-size:0.85rem; margin-top:1rem;">Shareable grower link (demo): <br><code>yoursite.com/grower?token=demo123</code></p>
       </div>
       <div class="card">
-        <h3>Your Submitted Lots</h3>
+        <h3>Submitted Lots</h3>
         <div id="lotsList"></div>
       </div>
     </div>
 
     <!-- Deals -->
     <div id="deals" class="hidden">
-      <div class="value">Retailers create specials from live grower inventory — no spreadsheets.</div>
+      <div class="value">Turn grower lots into specials with one click.</div>
       <div class="card">
         <h2 style="margin-top:0;">Specials from Growers</h2>
         <div id="dealsList"></div>
@@ -122,14 +129,31 @@
     let currentSpot = null;
 
     function show(view) {
-      ['pitch','customer','staff','grower','deals'].forEach(v => {
+      ['pitch','menu','customer','staff','grower','deals'].forEach(v => {
         document.getElementById(v).classList.toggle('hidden', v !== view);
       });
       document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
       event.target.classList.add('active');
+      if (view === 'menu') loadMenu();
       if (view === 'staff') loadOrders();
       if (view === 'grower') loadLots();
       if (view === 'deals') loadDeals();
+    }
+
+    async function loadMenu() {
+      const res = await fetch('/api/grower/lots');
+      const lots = await res.json();
+      const html = lots.map(l => {
+        const isSpecial = l.notes && l.notes.toLowerCase().includes('special');
+        return `<div class="product">
+          <div>
+            <strong>${l.strain}</strong><br>
+            <small>$${l.price}/g • ${l.quantity}g left</small>
+          </div>
+          ${isSpecial ? '<span class="badge">Special</span>' : ''}
+        </div>`;
+      }).join('');
+      document.getElementById('menuList').innerHTML = html || '<p>No products yet</p>';
     }
 
     async function placeOrder() {
@@ -183,7 +207,7 @@
         headers: {'Content-Type':'application/json'},
         body: JSON.stringify(lot)
       });
-      document.getElementById('lotResult').innerText = 'Lot submitted! Retailers can turn this into a deal instantly.';
+      document.getElementById('lotResult').innerText = 'Lot submitted!';
       document.getElementById('strain').value = '';
       document.getElementById('quantity').value = '';
       document.getElementById('price').value = '';
@@ -199,7 +223,7 @@
           <strong>${l.strain}</strong> — ${l.quantity}g @ $${l.price}<br>
           <small>${l.notes || 'No notes'}</small>
         </div>`
-      ).join('') || '<p>No lots yet — submit one above</p>';
+      ).join('') || '<p>No lots yet</p>';
     }
 
     async function loadDeals() {
@@ -210,13 +234,12 @@
         return `<div class="card deal">
           <strong>${l.strain}</strong> — ${discount}<br>
           <small>${l.quantity}g available • Suggested $${l.price}</small><br>
-          <button class="small" style="margin-top:0.5rem;" onclick="alert('Deal activated! Customers will see this special.')">Activate Deal</button>
+          <button class="small" style="margin-top:0.5rem;" onclick="alert('Deal activated! Now visible on the Menu as a Special.')">Activate Deal</button>
         </div>`;
       }).join('');
       document.getElementById('dealsList').innerHTML = html || '<p>No grower lots yet.</p>';
     }
 
-    // Load initial views
     show('pitch');
   </script>
 </body>
