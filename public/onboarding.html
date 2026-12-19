@@ -246,6 +246,7 @@
       <label>Store</label>
       <select id="invStore">${stores.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
       <label>Stock file (.csv)</label>
+      <p class="muted" style="margin:.2rem 0;"><a href="/stock-template.csv" download>Download the template</a> with the right column names, then fill it from the client's export.</p>
       <input type="file" id="invFile" accept=".csv,text/csv">
       <div class="row" style="margin-top:.6rem;"><button class="ghost" id="invCheck">Check the file</button></div>
       <div id="invPreview" style="margin-top:.6rem;"></div>`;

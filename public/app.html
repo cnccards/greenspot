@@ -363,6 +363,13 @@
             <input class="input" id="invSearch" type="search" placeholder="Search strain, SKU or batch" aria-label="Search inventory" oninput="renderInventory()">
           </div>
         </div>
+        <div class="card" style="margin-bottom:1rem;">
+          <div class="between"><h3>Import current stock</h3><a class="btn ghost sm" href="/stock-template.csv" download>Download template</a></div>
+          <div class="hint">Export the stock from the current system as CSV and add it here. Columns: SKU, Product name, Quantity (g) on hand, Price per 3.5 g unit. Optional: Category (flower or concentrate), Lab result (Pass, Fail or Pending), Notes. Matching SKUs are updated, new SKUs are added. Nothing saves until you press Import.</div>
+          <div class="row" style="margin-top:.6rem;"><input type="file" id="stockFile" accept=".csv,text/csv" aria-label="Stock file" onchange="readStock(this)"></div>
+          <div class="row" style="margin-top:.6rem;"><button class="ghost" onclick="checkStock()">Check the file</button><button class="btn" id="stockImportBtn" onclick="importStock()" disabled>Import</button></div>
+          <div id="stockPreview" style="margin-top:.6rem;"></div>
+        </div>
         <div class="card" style="padding:0; overflow:auto;">
           <table>
             <thead><tr><th>Strain</th><th>SKU · batch</th><th class="num">THC</th><th class="num">Stock</th><th class="num">Unit price</th><th>Lab</th><th>Location</th></tr></thead>
@@ -1164,6 +1171,43 @@
   }
 
   // ---------- inventory & reorder ----------
+  // Stock import from another system's export. Check first, then import the ready rows.
+  let STOCK_CSV = '';
+  function readStock(input) {
+    const f = input.files[0];
+    if (!f) { STOCK_CSV = ''; } else { f.text().then(t => { STOCK_CSV = t; }); }
+    $('stockImportBtn').disabled = true;
+    $('stockPreview').innerHTML = '';
+  }
+  async function checkStock() {
+    if (!STOCK_CSV) { toast('Choose a CSV file first', true); return; }
+    if (!STORE_SCOPE) { toast('Choose one store above before importing stock', true); return; }
+    const r = await api('/api/v1/inventory/import/check', { method: 'POST', body: JSON.stringify({ csv: STOCK_CSV, storeId: Number(STORE_SCOPE) }) });
+    if (!r.ok) { $('stockPreview').innerHTML = `<div class="note-box warn">${esc(errText(r))}</div>`; $('stockImportBtn').disabled = true; return; }
+    const { summary, rows } = r.data;
+    const bad = rows.filter(x => x.errors.length);
+    $('stockPreview').innerHTML = `
+      <div class="note-box"><b>${summary.valid} of ${summary.total} products ready.</b> ${summary.problems ? `${summary.problems} need fixing.` : 'All rows are ready.'}
+        <div style="margin-top:.4rem;">${rows.filter(x => !x.errors.length).slice(0, 8).map(x => `${esc(x.item.strain)} · ${esc(x.item.sku)} · ${x.item.quantity} g · ${esc(x.action)}`).join('<br>')}${rows.length > 8 ? '<br>…' : ''}</div>
+      </div>
+      ${bad.length ? `<div class="note-box warn" style="margin-top:.5rem;">${bad.slice(0, 10).map(x => `Line ${x.line}: ${esc(x.errors.join('; '))}`).join('<br>')}</div>
+        <label style="display:flex; gap:.5rem; align-items:center; margin-top:.5rem;"><input type="checkbox" id="stockSkip"> Import the ready rows and skip the rest</label>` : ''}`;
+    $('stockImportBtn').disabled = summary.valid === 0;
+  }
+  async function importStock() {
+    if (!STOCK_CSV || !STORE_SCOPE) return;
+    const skip = !!($('stockSkip') && $('stockSkip').checked);
+    const r = await api('/api/v1/inventory/import', { method: 'POST', body: JSON.stringify({ csv: STOCK_CSV, storeId: Number(STORE_SCOPE), skipProblems: skip }) });
+    if (!r.ok) { $('stockPreview').innerHTML = `<div class="note-box warn">${esc(errText(r))}</div>`; return; }
+    toast(`Stock imported: ${r.data.added} new, ${r.data.updated} updated${r.data.skipped ? `, ${r.data.skipped} skipped` : ''}`);
+    STOCK_CSV = '';
+    $('stockFile').value = '';
+    $('stockPreview').innerHTML = '';
+    $('stockImportBtn').disabled = true;
+    PRODUCTS = [];
+    loadInventory();
+  }
+
   async function loadInventory() {
     const [inv, re] = await Promise.all([api('/api/v1/inventory' + scopeQ()), api('/api/v1/reorder' + scopeQ())]);
     PRODUCTS = inv.ok ? inv.data : [];
