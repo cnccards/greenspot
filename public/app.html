@@ -313,6 +313,17 @@
           </div>
           <div class="card">
             <h3>Payment</h3>
+            <div class="seg" role="radiogroup" aria-label="Sale type" id="typeSeg" hidden style="margin-bottom:.9rem;">
+              <button role="radio" data-type="adult" class="on" onclick="setType('adult')">Adult use</button>
+              <button role="radio" data-type="medical" onclick="setType('medical')">Medical</button>
+            </div>
+            <div id="medPanel" class="note-box" hidden style="margin-bottom:.9rem;">
+              <div class="field"><label for="medRegistry">Registry ID</label><input class="input" id="medRegistry" autocomplete="off" placeholder="From the patient or caregiver certification"></div>
+              <div class="field"><label for="medRole">Buyer is</label><select class="input" id="medRole"><option value="patient">The patient</option><option value="caregiver">A designated caregiver</option></select></div>
+              <div class="field"><label for="medSupply">Supply on the certification (grams)</label><input class="input" id="medSupply" type="number" min="1" step="1" inputmode="numeric" placeholder="60-day supply, in grams"></div>
+              <label style="display:flex; gap:.5rem; align-items:flex-start; font-size:.9rem;"><input type="checkbox" id="medVerified" style="margin-top:.2rem;"><span>I checked this registry ID in the state dispensing system and the buyer's photo ID.</span></label>
+              <div class="unit" style="margin-top:.6rem;">Green Spot keeps only the last four characters of the registry ID.</div>
+            </div>
             <div class="hint">How will the customer pay?</div>
             <div class="seg" role="radiogroup" aria-label="Payment method" id="paySeg">
               <button role="radio" data-pay="cash" class="on" onclick="setPay('cash')">Cash</button>
@@ -759,6 +770,7 @@
   }
   function setStore(v) {
     STORE_SCOPE = v;
+    refreshSaleType();
     const current = (location.hash || '#overview').slice(1);
     if (LOADERS[current]) LOADERS[current]();
   }
@@ -906,6 +918,7 @@
 
   // ---------- register ----------
   async function loadProducts() {
+    refreshSaleType();
     if (!PRODUCTS.length) {
       const r = await api('/api/v1/inventory' + scopeQ());
       PRODUCTS = r.ok ? r.data : [];
@@ -997,16 +1010,41 @@
     const gross = CART.reduce((s, l) => s + l.qty * l.price, 0);
     const discount = lines.reduce((s, x) => s + x.discount, 0);
     const net = gross - discount;
-    const tax = net * 0.15;
+    const rate = taxRate();
+    const tax = Math.round(net * rate * 100) / 100;
     $('totals').innerHTML = `
       <div><span>Subtotal</span><span>${money(gross)}</span></div>
       ${discount ? `<div><span>Discounts</span><span>−${money(discount)}</span></div>` : ''}
-      <div><span>Tax (placeholder 15%)</span><span>${money(tax)}</span></div>
+      <div><span>Tax (estimate, ${Number((rate * 100).toFixed(2))}%)</span><span>${money(tax)}</span></div>
       <div class="grand"><span>Total</span><span>${money(net + tax)}</span></div>`;
     $('discountNote').innerHTML = discount
       ? `<div class="note-box">${lines.filter(x => x.rule).length} item(s) discounted. Final amounts are confirmed by the server at checkout.</div>`
       : '';
     $('payHint').textContent = `${CART.reduce((s, l) => s + l.qty, 0)} unit(s) · ${PAY_LABEL[PAY]}`;
+  }
+  // Sale type: adult use, or medical where Green Spot has switched medical on for this store.
+  let SALE_TYPE = 'adult';
+  function storeInfo() {
+    return STORES.find(s => String(s.id) === String(STORE_SCOPE)) || (STORES.length === 1 ? STORES[0] : null);
+  }
+  function refreshSaleType() {
+    const st = storeInfo();
+    const medicalOn = !!(st && st.features && st.features.medical);
+    if (!medicalOn) SALE_TYPE = 'adult';
+    $('typeSeg').hidden = !medicalOn;
+    setType(SALE_TYPE);
+  }
+  function setType(t) {
+    SALE_TYPE = t;
+    document.querySelectorAll('#typeSeg button').forEach(b => { const on = b.dataset.type === t; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
+    $('medPanel').hidden = t !== 'medical';
+    renderCart();
+  }
+  // Tax estimate for the cart. The server sets the final tax from the store's confirmed rates.
+  function taxRate() {
+    const rules = (storeInfo() || {}).rules || {};
+    if (SALE_TYPE === 'medical' && rules.medicalTaxRate !== undefined && rules.medicalTaxRate !== null) return rules.medicalTaxRate;
+    return rules.taxRate !== undefined ? rules.taxRate : 0.15;
   }
   function setPay(p) {
     PAY = p;
@@ -1017,11 +1055,21 @@
   async function completeSale() {
     if (!CART.length) return;
     const items = CART.flatMap(l => Array.from({ length: l.qty }, () => ({ sku: l.sku, grams: UNIT_G })));
+    // Medical: the registry ID, role and certified supply come from the certification, and staff confirm the registry check.
+    let medical = null;
+    if (SALE_TYPE === 'medical') {
+      const registryId = val('medRegistry').trim();
+      const supplyGrams = Number(val('medSupply'));
+      if (!registryId) { toast('Enter the registry ID from the certification', true); $('medRegistry').focus(); return; }
+      if (!(supplyGrams > 0)) { toast('Enter the supply in grams from the certification', true); $('medSupply').focus(); return; }
+      if (!$('medVerified').checked) { toast('Check the registry ID in the state dispensing system first', true); $('medVerified').focus(); return; }
+      medical = { registryId, role: val('medRole'), supplyGrams, verifiedInSystem: true };
+    }
     // Every sale checks the customer's ID. The scanner types it in, then Enter.
     const idScan = window.prompt("Scan the customer's ID for this sale. The scanner types it in, then Enter.");
     if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
-    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, idScan, storeId: STORE_SCOPE || undefined }) });
+    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined }) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
       renderCart();
@@ -1029,9 +1077,11 @@
     }
     const o = r.data;
     LAST_SALE = o.id;
+    // Clear the registry details from the screen once the sale is recorded.
+    if (medical) { $('medRegistry').value = ''; $('medSupply').value = ''; $('medVerified').checked = false; }
     $('receipt').innerHTML = `
       <div class="receipt">
-        <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}</div>
+        <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>
         ${o.items.map(i => `${esc(i.strain)} · ${i.grams} g  ${money(i.price)}${i.discount ? `  <span style="color:#166534">−${money(i.discount)}</span>` : ''}`).join('<br>')}
         <br>Subtotal ${money(o.subtotal)}${o.discount ? ` · Discount −${money(o.discount)}` : ''} · Tax ${money(o.tax)}${o.taxRateVerified ? '' : ' (placeholder rate)'}
         <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}
