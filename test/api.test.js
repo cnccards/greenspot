@@ -342,3 +342,25 @@ test('public spot pickup still issues a spot number without staff access', async
   assert.strictEqual(r.status, 200);
   assert.ok(r.body.spotNumber > 0);
 });
+
+// ---------- receipts ----------
+test('receipt for a sale is plain text, staff only, and totals match the sale', async () => {
+  const sale = await json('POST', '/api/v1/checkout', { items: [{ sku: 'WC-004', grams: 3.5 }], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(sale.status, 200);
+  const denied = await fetch(`${base}/api/v1/orders/${sale.body.id}/receipt`);
+  assert.strictEqual(denied.status, 401);
+  const r = await fetch(`${base}/api/v1/orders/${sale.body.id}/receipt`, { headers: admin });
+  assert.strictEqual(r.status, 200);
+  assert.match(r.headers.get('content-type'), /text\/plain/);
+  const text = await r.text();
+  assert.match(text, /GREEN SPOT/);
+  assert.match(text, new RegExp(`TOTAL.*\\$${sale.body.total.toFixed(2)}`));
+  assert.match(text, /placeholder rate/);
+  const missing = await fetch(`${base}/api/v1/orders/999999/receipt`, { headers: admin });
+  assert.strictEqual(missing.status, 404);
+});
+
+test('health reports in-memory storage when no database is configured', async () => {
+  const r = await json('GET', '/api/v1/health');
+  assert.strictEqual(r.body.storage, 'memory');
+});

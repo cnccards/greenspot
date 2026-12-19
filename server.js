@@ -8,6 +8,7 @@ const { buildDemoDataset } = require('./lib/demo');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions } = require('./lib/reports');
+const { createStore } = require('./lib/store');
 
 const round2 = n => Math.round(n * 100) / 100;
 
@@ -17,6 +18,59 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ========== SAVING (Postgres) ==========
+// Every successful write saves a full snapshot. Saves run one at a time, in order.
+// Without DATABASE_URL, nothing is saved and data resets when the server restarts.
+let store = null;
+let saveChain = Promise.resolve();
+let lastSaveError = null;
+
+function snapshot() {
+  return {
+    inventory, customers, orders, campaigns, discounts,
+    counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId },
+  };
+}
+
+function restore(s) {
+  inventory = s.inventory || [];
+  customers = s.customers || [];
+  orders = s.orders || [];
+  campaigns = s.campaigns || [];
+  discounts = s.discounts || [];
+  const c = s.counters || {};
+  nextOrderId = c.nextOrderId || 1;
+  nextSpot = c.nextSpot || 1;
+  nextInventoryId = c.nextInventoryId || 1;
+  nextCustomerId = c.nextCustomerId || 1;
+  nextDiscountId = c.nextDiscountId || 1;
+}
+
+// Captures the state now, then queues the write. Returns a promise for the write.
+function persist() {
+  if (!store) return Promise.resolve();
+  const json = JSON.stringify(snapshot());
+  saveChain = saveChain
+    .then(() => store.save(json))
+    .then(() => { lastSaveError = null; })
+    .catch(err => { lastSaveError = err.message; console.error('Save failed:', err.message); });
+  return saveChain;
+}
+
+// Resolves once every queued save has finished. Used by tests and by shutdown.
+function flushSaves() { return saveChain; }
+
+function storageStatus() {
+  return { storage: store ? 'postgres' : 'memory', lastSaveError };
+}
+
+// Only successful writes are saved. Failed or refused requests change nothing.
+app.use((req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  res.on('finish', () => { if (res.statusCode < 400) persist(); });
+  next();
+});
 
 // ========== AUTH (admin token) ==========
 // Write endpoints and settings require X-Admin-Token to match ADMIN_TOKEN.
@@ -87,7 +141,10 @@ function dataStatus() {
 }
 
 // ========== OPEN API ==========
-app.get('/api/v1/health', (req, res) => res.json({ status: 'ok', product: 'Green Spot', version: '1.0' }));
+app.get('/api/v1/health', (req, res) => res.json({
+  status: 'ok', product: 'Green Spot', version: '1.0',
+  storage: store ? 'postgres' : 'memory',
+}));
 
 app.get('/api/v1/inventory', (req, res) => res.json(inventory));
 app.get('/api/v1/inventory/:id', (req, res) => {
@@ -186,6 +243,31 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
 });
 
 app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders));
+
+// Plain-text receipt for a completed sale. Staff only, since it lists purchases.
+app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id);
+  if (!o || !o.items) return res.status(404).json({ error: 'Sale not found' });
+  const money = n => '$' + Number(n).toFixed(2);
+  const pay = { cash: 'Cash', pin_debit: 'Debit (PIN)', ach: 'ACH' }[o.paymentMethod] || o.paymentMethod;
+  const lines = [
+    'GREEN SPOT',
+    `Spot ${o.spotNumber}  ·  Sale #${o.id}`,
+    o.createdAt ? new Date(o.createdAt).toLocaleString('en-US') : '',
+    '------------------------------------',
+    ...o.items.map(i => `${i.strain.padEnd(20).slice(0, 20)} ${String(i.grams + ' g').padStart(6)} ${money(i.price).padStart(9)}`
+      + (i.discount ? `\n   ${(i.discountRule || 'Discount').slice(0, 26)}  -${money(i.discount)}` : '')),
+    '------------------------------------',
+    `Subtotal${' '.repeat(22)}${money(o.subtotal).padStart(9)}`,
+    o.discount ? `Discount${' '.repeat(22)}${('-' + money(o.discount)).padStart(9)}` : null,
+    `Tax${' '.repeat(25)}${money(o.tax).padStart(9)}${o.taxRateVerified ? '' : '  (placeholder rate)'}`,
+    `TOTAL${' '.repeat(23)}${money(o.total).padStart(9)}`,
+    `Paid: ${pay}`,
+    '',
+    'Thank you. Please keep this receipt.',
+  ].filter(l => l !== null && l !== '');
+  res.type('text/plain').send(lines.join('\n') + '\n');
+});
 
 // ========== COMPLIANCE ==========
 // Placeholder: assumes 3.5 g per item against a 28 g limit, and treats any known customer as ID-verified.
@@ -315,12 +397,14 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
   if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
   untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
+  if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });
   const demo = dataStatus().demoLoaded;
   res.json({
     date: today,
     kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: inventory.length },
     attention,
     lowStock,
+    storage: storageStatus().storage,
     dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
   });
 });
@@ -405,12 +489,42 @@ app.get('/api/v1/reports/sales', requireAdmin, (req, res) => {
 app.get('/api/v1/reorder', requireAdmin, (req, res) => res.json(reorderSuggestions(inventory, orders)));
 
 // ========== STARTUP ==========
+// Connects to Postgres if DATABASE_URL is set. Saved data is loaded if it exists.
+// If nothing is saved yet, the current state (sample data or empty) is saved as the first snapshot.
+async function initStorage(url = process.env.DATABASE_URL) {
+  if (!url) return { storage: 'memory' };
+  store = createStore(url);
+  await store.init();
+  const saved = await store.load();
+  if (saved) restore(saved);
+  else await persist();
+  return { storage: 'postgres' };
+}
+
+// Closes the database connection, after any queued saves finish.
+async function closeStorage() {
+  await flushSaves();
+  if (store) { await store.close(); store = null; }
+}
+
 // Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
+// Loaded in memory first; initStorage() replaces it with saved data if any exists.
 if (process.env.DEMO_DATA !== 'off') loadDemoRecords();
 
 // Export for tests. Only listen when run directly.
-module.exports = { app, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus };
+module.exports = {
+  app, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
+  initStorage, closeStorage, flushSaves,
+  storageStatus,
+};
 
 if (require.main === module) {
-  app.listen(port, () => console.log('Green Spot product server on port ' + port));
+  initStorage()
+    .then(({ storage }) => {
+      app.listen(port, () => console.log(`Green Spot product server on port ${port} (storage: ${storage})`));
+    })
+    .catch(err => {
+      console.error('Could not connect to the database:', err.message);
+      process.exit(1);
+    });
 }

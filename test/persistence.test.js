@@ -1,0 +1,81 @@
+// Restart test against a real Postgres database.
+// Runs only when TEST_DATABASE_URL is set, e.g.
+//   TEST_DATABASE_URL=postgres://user:pass@127.0.0.1:5432/greenspot_test npm run test:db
+const { test } = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const DB = process.env.TEST_DATABASE_URL;
+// The test overwrites the saved state in the database it is given, so refuse any database
+// whose name does not say it is for testing. This keeps it away from real data.
+if (DB && !/\/[^/?]*test[^/?]*(\?|$)/i.test(DB)) {
+  throw new Error('TEST_DATABASE_URL must point at a database whose name contains "test"');
+}
+const serverPath = JSON.stringify(path.join(__dirname, '..', 'server.js'));
+const TOKEN = 'persist-test-token';
+
+// Runs a body of code in a fresh Node process, as a server that starts up, works, and shuts down.
+// The body must leave a JSON-serialisable value in `result`. It is printed as the last line.
+function runServer(body) {
+  const script = `
+    const s = require(${serverPath});
+    (async () => {
+      let result = null;
+      await s.initStorage();
+      const srv = s.app.listen(0);
+      const base = 'http://127.0.0.1:' + srv.address().port;
+      const admin = { 'Content-Type': 'application/json', 'X-Admin-Token': process.env.ADMIN_TOKEN };
+      const call = async (method, p, b, h = admin) => {
+        const r = await fetch(base + p, { method, headers: h, body: b === undefined ? undefined : JSON.stringify(b) });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      };
+      ${body}
+      await s.flushSaves();
+      await new Promise(r => srv.close(r));
+      await s.closeStorage();
+      console.log(JSON.stringify(result));
+    })().catch(e => { console.error(e); process.exit(1); });
+  `;
+  const out = execFileSync(process.execPath, ['-e', script], {
+    env: { ...process.env, DATABASE_URL: DB, DEMO_DATA: 'off', ADMIN_TOKEN: TOKEN },
+    encoding: 'utf8',
+  });
+  return JSON.parse(out.trim().split('\n').pop());
+}
+
+test('data written by one server run is there after a restart', { skip: !DB && 'set TEST_DATABASE_URL' }, () => {
+  const strain = 'Persist Test ' + Date.now();
+
+  const before = runServer(`
+    await call('POST', '/api/grower/lots', { strain: ${JSON.stringify(strain)}, quantity: 500, price: 14 });
+    const spot = await call('POST', '/api/orders', {}, { 'Content-Type': 'application/json' });
+    result = { spot: spot.body.spotNumber };
+  `);
+
+  const after = runServer(`
+    const inv = await call('GET', '/api/v1/inventory');
+    const found = inv.body.find(i => i.strain === ${JSON.stringify(strain)});
+    const spot = await call('POST', '/api/orders', {}, { 'Content-Type': 'application/json' });
+    const health = await call('GET', '/api/v1/health', undefined, {});
+    result = { strainFound: !!found, quantity: found && found.quantity, nextSpot: spot.body.spotNumber, storage: health.body.storage };
+  `);
+
+  assert.strictEqual(after.strainFound, true, 'the lot should still exist after restart');
+  assert.strictEqual(after.quantity, 500);
+  assert.strictEqual(after.storage, 'postgres');
+  assert.ok(after.nextSpot > before.spot, 'spot numbers should keep counting, not restart at 1');
+});
+
+test('a refused request is not saved', { skip: !DB && 'set TEST_DATABASE_URL' }, () => {
+  const strain = 'Refused Test ' + Date.now();
+  runServer(`
+    const r = await call('POST', '/api/grower/lots', { strain: ${JSON.stringify(strain)} }, { 'Content-Type': 'application/json' });
+    result = { status: r.status };
+  `);
+  const check = runServer(`
+    const inv = await call('GET', '/api/v1/inventory');
+    result = { found: inv.body.some(i => i.strain === ${JSON.stringify(strain)}) };
+  `);
+  assert.strictEqual(check.found, false, 'a request without the admin token must not change saved data');
+});

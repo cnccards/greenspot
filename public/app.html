@@ -586,6 +586,7 @@
   let CUSTOMERS = [];
   let DISCOUNTS = [];
   let CART = [];
+  let LAST_SALE = null;
   let PAY = 'cash';
   let PREVIEW_LINES = [];
 
@@ -842,17 +843,33 @@
       return;
     }
     const o = r.data;
+    LAST_SALE = o.id;
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}</div>
         ${o.items.map(i => `${esc(i.strain)} · ${i.grams} g  ${money(i.price)}${i.discount ? `  <span style="color:#166534">−${money(i.discount)}</span>` : ''}`).join('<br>')}
         <br>Subtotal ${money(o.subtotal)}${o.discount ? ` · Discount −${money(o.discount)}` : ''} · Tax ${money(o.tax)}${o.taxRateVerified ? '' : ' (placeholder rate)'}
         <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}
-      </div>`;
+      </div>
+      <div class="row" style="margin-top:.6rem;"><button class="btn ghost sm" onclick="printReceipt()">Print receipt</button></div>`;
     CART = [];
     PRODUCTS = [];
     loadProducts();
     toast('Sale complete · ' + money(o.total));
+  }
+
+  // Fetches the plain-text receipt and opens the browser print dialog.
+  async function printReceipt() {
+    if (!LAST_SALE) return;
+    const res = await fetch(`/api/v1/orders/${LAST_SALE}/receipt`, { headers: { 'X-Admin-Token': token() } });
+    if (!res.ok) { toast('Could not load the receipt', true); return; }
+    const text = await res.text();
+    const w = window.open('', '_blank', 'width=360,height=600');
+    if (!w) { toast('Allow pop-ups to print the receipt', true); return; }
+    w.document.write(`<pre style="font:13px/1.4 monospace;margin:12px">${String(text).replace(/&/g,'&amp;').replace(/</g,'&lt;')}</pre>`);
+    w.document.close();
+    w.focus();
+    w.print();
   }
 
   // ---------- pickup ----------
@@ -1051,15 +1068,18 @@
         <div class="between">
           <div><span class="tag warn">${esc(g.reason)}</span></div>
           <div class="row" style="gap:.4rem;">
-            ${g.customers.map((c, i) => `<button class="btn ghost sm" onclick="mergeFlow(${g.customers[0].id}, ${c.id}, '${esc(c.name)}')">${i === 0 ? 'Keep ' : 'Merge '}${esc(c.name)}</button>`).join('')}
+            <span class="tag pass">Keep ${esc(g.customers[0].name)}</span>
+            ${g.customers.slice(1).map(c => `<button class="btn ghost sm" onclick="mergeFlow(${g.customers[0].id}, ${c.id})">Merge ${esc(c.name)} into ${esc(g.customers[0].name)}</button>`).join('')}
           </div>
         </div>
         <div class="s" style="margin-top:.5rem;">${g.customers.map(c => `${esc(c.name)} · ${esc(c.phone)} · ${c.loyaltyPoints} pts`).join(' &nbsp;|&nbsp; ')}</div>
       </li>`).join('') : '<li class="empty"><b>No duplicates</b>Every customer looks unique.</li>';
   }
   // Two-step merge: preview what changes, then confirm.
-  async function mergeFlow(keepId, removeId, removeName) {
+  async function mergeFlow(keepId, removeId) {
     if (keepId === removeId) { toast('Pick a different customer to merge', true); return; }
+    const removed = CUSTOMERS.find(c => c.id === removeId);
+    const removeName = removed ? removed.name : 'this customer';
     const preview = await api('/api/v1/customers/merge', { method: 'POST', body: JSON.stringify({ keepId, removeId }) });
     if (!preview.ok) { toast(errText(preview), true); return; }
     const p = preview.data;
