@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot · Set up your store</title>
+<style>
+  :root { --ink:#0f1f17; --muted:#5b6b62; --brand:#1f7a4d; --soft:#eef6f1; --line:#d6e3db; --bad:#9b1c1c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#f5f8f6; }
+  header { background:#0f1f17; color:#fff; padding:1rem 1.25rem; }
+  header b { font-size:1.1rem; }
+  main { max-width:620px; margin:0 auto; padding:1.25rem; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:1.3rem 1.4rem; }
+  h1 { font-size:1.3rem; margin:0 0 .3rem; }
+  .muted { color:var(--muted); font-size:.92rem; margin:0 0 1rem; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:.7rem .9rem; }
+  .full { grid-column: 1 / -1; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:0 0 .2rem; }
+  input, select { width:100%; font:inherit; padding:.6rem .7rem; border:1px solid var(--line); border-radius:9px; background:#fff; }
+  .btn { font:inherit; font-weight:600; cursor:pointer; border-radius:10px; border:0; background:var(--brand); color:#fff; padding:.75rem 1rem; width:100%; margin-top:1rem; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .err { color:var(--bad); font-size:.92rem; min-height:1.3em; margin-top:.6rem; }
+  .note { background:var(--soft); border-radius:10px; padding:.7rem .9rem; font-size:.9rem; color:var(--ink); margin-bottom:1rem; }
+  a { color:var(--brand); }
+</style>
+</head>
+<body>
+<header><b>Green Spot</b></header>
+<main>
+  <section class="card">
+    <h1>Set up your store</h1>
+    <p class="muted">Takes about two minutes. You will create the owner login for your team. Your Green Spot contact gives you the setup code.</p>
+    <div class="note">Your state decides your tax, age and online rules. You can add more stores later, each with its own state.</div>
+    <form id="setupForm" onsubmit="submitSetup(event)">
+      <div class="grid">
+        <div class="full"><label for="setupCode">Setup code (from Green Spot)</label><input id="setupCode" required autocomplete="off"></div>
+        <div class="full"><label for="companyName">Company name</label><input id="companyName" required></div>
+        <div><label for="storeName">First store name</label><input id="storeName" required placeholder="Downtown"></div>
+        <div><label for="state">State (two letters)</label><input id="state" required maxlength="2" placeholder="NY" style="text-transform:uppercase;"></div>
+        <div class="full"><label for="ownerName">Your name</label><input id="ownerName" required autocomplete="name"></div>
+        <div class="full"><label for="email">Your email (this is your sign-in)</label><input id="email" type="email" required autocomplete="email"></div>
+        <div class="full"><label for="password">Password (8 characters or more)</label><input id="password" type="password" required minlength="8" autocomplete="new-password"></div>
+      </div>
+      <button class="btn" id="setupBtn" type="submit">Create my store</button>
+      <div class="err" id="setupErr" role="alert"></div>
+    </form>
+    <p class="muted" style="margin:1rem 0 0;">Already set up? <a href="/app.html">Sign in to the console</a>.</p>
+  </section>
+</main>
+<script>
+  async function submitSetup(e) {
+    e.preventDefault();
+    const err = document.getElementById('setupErr');
+    err.textContent = '';
+    const btn = document.getElementById('setupBtn');
+    btn.disabled = true;
+    const body = {
+      setupCode: val('setupCode'), companyName: val('companyName'), storeName: val('storeName'),
+      state: val('state').toUpperCase(), ownerName: val('ownerName'), email: val('email'), password: document.getElementById('password').value,
+    };
+    try {
+      const res = await fetch('/api/v1/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        err.textContent = data.error || 'Setup did not work. Check the details and try again.';
+        btn.disabled = false;
+        return;
+      }
+      sessionStorage.setItem('gsAdminToken', data.token);
+      location.href = '/app.html';
+    } catch (ex) {
+      err.textContent = 'Cannot reach the server. Check your connection and try again.';
+      btn.disabled = false;
+    }
+  }
+  function val(id) { return document.getElementById(id).value.trim(); }
+  // If the system is already set up, send people to sign in instead.
+  fetch('/api/v1/setup/status').then(r => r.json()).then(s => { if (s.setUp) location.replace('/app.html'); }).catch(() => {});
+</script>
+</body>
+</html>

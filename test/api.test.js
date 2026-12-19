@@ -480,3 +480,99 @@ test('staff completes an online pickup: discounts and tax applied, counted as a 
 });
 
 function round(n) { return Math.round(n * 100) / 100; }
+
+// ---------- setup, staff logins, roles and stores ----------
+test('setup creates the company, first store and owner login, and only runs once', async () => {
+  const status = await json('GET', '/api/v1/setup/status');
+  assert.strictEqual(typeof status.body.setUp, 'boolean');
+  if (status.body.setUp) {
+    const again = await json('POST', '/api/v1/setup', { setupCode: 'test-admin-token' });
+    assert.strictEqual(again.status, 409);
+    return;
+  }
+  const wrongCode = await json('POST', '/api/v1/setup', { setupCode: 'guess', companyName: 'Acme Cannabis', storeName: 'Downtown', state: 'NY', ownerName: 'Owner Person', email: 'owner@acme.example', password: 'owner-password-1' });
+  assert.strictEqual(wrongCode.status, 403);
+  const done = await json('POST', '/api/v1/setup', { setupCode: 'test-admin-token', companyName: 'Acme Cannabis', storeName: 'Downtown', state: 'NY', ownerName: 'Owner Person', email: 'owner@acme.example', password: 'owner-password-1' });
+  assert.strictEqual(done.status, 201);
+  assert.strictEqual(done.body.staff.role, 'owner');
+  const again = await json('POST', '/api/v1/setup', { setupCode: 'test-admin-token', companyName: 'Other Co', storeName: 'X', state: 'FL', ownerName: 'Someone', email: 'x@example.com', password: 'another-password' });
+  assert.strictEqual(again.status, 409);
+});
+
+test('staff sign in with email and password, and the session shows their role', async () => {
+  const bad = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'wrong-password' });
+  assert.strictEqual(bad.status, 401);
+  const ok = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+  assert.strictEqual(ok.status, 200);
+  const me = await json('GET', '/api/v1/session', undefined, bearer(ok.body.token));
+  assert.strictEqual(me.body.staff.role, 'owner');
+  assert.strictEqual(me.body.company.name, 'Acme Cannabis');
+});
+
+let cashierToken;
+test('a cashier can sell but cannot change stock, reports or settings', async () => {
+  const made = await json('POST', '/api/v1/staff', { name: 'Casey Cashier', email: 'casey@acme.example', password: 'casey-password-1', role: 'cashier' }, admin);
+  assert.strictEqual(made.status, 201);
+  const signIn = await json('POST', '/api/v1/session/login', { email: 'casey@acme.example', password: 'casey-password-1' });
+  cashierToken = signIn.body.token;
+  const t = bearer(cashierToken);
+  const sale = await json('POST', '/api/v1/checkout', { storeId: 1, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
+  assert.strictEqual(sale.status, 200);
+  assert.strictEqual((await json('POST', '/api/v1/inventory', { sku: 'X-1', strain: 'Nope', quantity: 10, price: 1, storeId: 1 }, t)).status, 403);
+  assert.strictEqual((await json('GET', '/api/v1/reports/sales', undefined, t)).status, 403);
+  assert.strictEqual((await json('PUT', '/api/v1/settings/delivery', { provider: 'x' }, t)).status, 403);
+  assert.strictEqual((await json('GET', '/api/v1/staff', undefined, t)).status, 403);
+});
+
+test('a manager can run reports and change stock, but not staff or settings', async () => {
+  const made = await json('POST', '/api/v1/staff', { name: 'Morgan Manager', email: 'morgan@acme.example', password: 'morgan-password-1', role: 'manager' }, admin);
+  assert.strictEqual(made.status, 201);
+  const t = bearer((await json('POST', '/api/v1/session/login', { email: 'morgan@acme.example', password: 'morgan-password-1' })).body.token);
+  assert.strictEqual((await json('GET', '/api/v1/reports/sales', undefined, t)).status, 200);
+  assert.strictEqual((await json('POST', '/api/v1/inventory', { sku: 'MG-1', strain: 'Manager Lot', quantity: 50, price: 9, labResult: 'Pass', storeId: 1 }, t)).status, 200);
+  assert.strictEqual((await json('GET', '/api/v1/staff', undefined, t)).status, 403);
+});
+
+test('a disabled staff login stops working at once', async () => {
+  const list = await json('GET', '/api/v1/staff', undefined, admin);
+  const casey = list.body.find(m => m.email === 'casey@acme.example');
+  const off = await json('PUT', `/api/v1/staff/${casey.id}`, { disabled: true }, admin);
+  assert.strictEqual(off.status, 200);
+  assert.strictEqual((await json('GET', '/api/v1/customers', undefined, bearer(cashierToken))).status, 401);
+  assert.strictEqual((await json('POST', '/api/v1/session/login', { email: 'casey@acme.example', password: 'casey-password-1' })).status, 401);
+});
+
+test('the company keeps at least one active owner', async () => {
+  const list = await json('GET', '/api/v1/staff', undefined, admin);
+  const owner = list.body.find(m => m.email === 'owner@acme.example');
+  const demote = await json('PUT', `/api/v1/staff/${owner.id}`, { role: 'manager' }, admin);
+  assert.strictEqual(demote.status, 409);
+});
+
+test('stock and sales in one store never show up in another store', async () => {
+  const second = await json('POST', '/api/v1/stores', { name: 'Uptown', state: 'FL' }, admin);
+  assert.strictEqual(second.status, 201);
+  const sid = second.body.id;
+  const lot = await json('POST', '/api/v1/inventory', { sku: 'UP-1', strain: 'Uptown Lot', quantity: 100, price: 11, labResult: 'Pass', storeId: sid }, admin);
+  assert.strictEqual(lot.status, 200);
+  const before1 = await qtyOf('OG-002');
+  const noStore = await json('POST', '/api/v1/checkout', { items: ['UP-1'], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(noStore.status, 400, 'with two stores, a sale must say which store');
+  const sale = await json('POST', '/api/v1/checkout', { storeId: sid, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(sale.status, 200);
+  assert.strictEqual(sale.body.storeId, sid);
+  assert.strictEqual(await qtyOf('OG-002'), before1, 'store 1 stock is unchanged by a store 2 sale');
+  const wrongStore = await json('POST', '/api/v1/checkout', { storeId: 1, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(wrongStore.status, 400, 'a lot from another store cannot be sold here');
+});
+
+test('reports can be broken down by store, and each store keeps its own state rules', async () => {
+  const byStore = await json('GET', '/api/v1/reports/sales?groupBy=store', undefined, admin);
+  assert.strictEqual(byStore.status, 200);
+  assert.ok(byStore.body.rows.some(r => r.group === 'Uptown'));
+  const one = await json('GET', '/api/v1/reports/sales?storeId=1', undefined, admin);
+  assert.ok(one.body.rows.every(r => r.items !== undefined));
+  const stores = await json('GET', '/api/v1/stores', undefined, admin);
+  const states = stores.body.map(s => s.state).sort();
+  assert.deepStrictEqual(states, ['FL', 'NY']);
+});

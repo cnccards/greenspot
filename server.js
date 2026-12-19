@@ -9,6 +9,7 @@ const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts')
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
 const { rulesFor, isStateCode } = require('./lib/jurisdictions');
+const { ROLES, hasRole } = require('./lib/roles');
 const { createStore } = require('./lib/store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 
@@ -30,8 +31,9 @@ let lastSaveError = null;
 
 function snapshot() {
   return {
-    inventory, customers, orders, campaigns, discounts, accounts, sessions, storeProfile,
-    counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId },
+    inventory, customers, orders, campaigns, discounts, accounts, sessions,
+    company, stores, staff, staffSessions,
+    counters: { nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId },
   };
 }
 
@@ -43,9 +45,16 @@ function restore(s) {
   discounts = s.discounts || [];
   accounts = s.accounts || [];
   sessions = s.sessions || [];
-  storeProfile = s.storeProfile || storeProfile;
+  company = s.company || null;
+  if (s.stores && s.stores.length) stores = s.stores;
+  else if (s.storeProfile) stores = [{ id: 1, ...s.storeProfile }]; // saved before multi-store
+  else stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null }];
+  staff = s.staff || [];
+  staffSessions = s.staffSessions || [];
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
+  nextStoreId = c.nextStoreId || (Math.max(0, ...stores.map(x => x.id)) + 1);
+  nextStaffId = c.nextStaffId || (Math.max(0, ...staff.map(x => x.id)) + 1);
   nextOrderId = c.nextOrderId || 1;
   nextSpot = c.nextSpot || 1;
   nextInventoryId = c.nextInventoryId || 1;
@@ -81,15 +90,40 @@ app.use((req, res, next) => {
 // ========== AUTH (admin token) ==========
 // Write endpoints and settings require X-Admin-Token to match ADMIN_TOKEN.
 // If ADMIN_TOKEN is not set, these endpoints refuse requests rather than run open.
+// A staff member signs in with email and password and gets a session token. The same token goes in
+// X-Admin-Token, so the console sends one header. ADMIN_TOKEN is kept as a support override for Green Spot staff.
+function bearerOf(req) {
+  return req.get('X-Admin-Token') || (req.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+}
+
+function sameSecret(given, expected) {
+  const a = Buffer.from(String(given || '')), b = Buffer.from(String(expected || ''));
+  return !!expected && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function staffFromToken(raw) {
+  if (!raw) return null;
+  const hash = tokenHash(raw);
+  const session = staffSessions.find(x => x.tokenHash === hash && new Date(x.expiresAt) > new Date());
+  if (!session) return null;
+  const member = staff.find(m => m.id === session.staffId && !m.disabled);
+  return member ? { id: member.id, name: member.name, email: member.email, role: member.role } : null;
+}
+
 function requireAdmin(req, res, next) {
-  const expected = process.env.ADMIN_TOKEN;
-  if (!expected) return res.status(503).json({ error: 'ADMIN_TOKEN is not configured on the server' });
-  const given = req.get('X-Admin-Token') || '';
-  const a = Buffer.from(given), b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ error: 'Invalid or missing admin token' });
-  }
-  next();
+  const raw = bearerOf(req);
+  const member = staffFromToken(raw);
+  if (member) { req.staff = member; return next(); }
+  if (sameSecret(raw, process.env.ADMIN_TOKEN)) { req.staff = { id: 0, name: 'Green Spot support', role: 'owner' }; return next(); }
+  return res.status(401).json({ error: 'Sign in to continue' });
+}
+
+// Use after requireAdmin. Refuses people whose role is below the one needed.
+function requireRole(minimum) {
+  return (req, res, next) => {
+    if (hasRole(req.staff && req.staff.role, minimum)) return next();
+    return res.status(403).json({ error: `Only ${minimum}s and above can do this` });
+  };
 }
 
 const storeId = req => req.get('X-Store-Id') || 'default';
@@ -115,8 +149,26 @@ let nextDiscountId = 1;
 let accounts = [];   // customer sign-ins: { id, email, passwordHash, customerId, ageConfirmedAt, createdAt }
 let sessions = [];   // { accountId, tokenHash, expiresAt }
 let nextAccountId = 1;
-// The store this server runs for. Its state sets tax, age and purchase rules (see lib/jurisdictions.js).
-let storeProfile = { name: 'Green Spot store', state: null, updatedAt: null };
+// One deployment per dispensary. The company can hold several stores; each store has its own state,
+// stock and sales. Staff logins and the company name are set up once, on first run.
+let company = null;                       // { name, createdAt }; null until setup is done
+let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null }];
+let staff = [];                           // { id, name, email, role, passwordHash, disabled, createdAt }
+let staffSessions = [];                   // { staffId, tokenHash, expiresAt }
+let nextStoreId = 2;
+let nextStaffId = 1;
+
+const defaultStoreId = () => stores[0].id;
+const storeById = id => stores.find(s => s.id == id) || null;
+// Which store a request is about: body, then query, then header. With one store, that store is used.
+function resolveStore(req) {
+  const raw = (req.body && req.body.storeId) || (req.query && req.query.storeId) || req.get('X-Store-Id');
+  if (raw) return storeById(raw) ? storeById(raw).id : null;
+  return stores.length === 1 ? stores[0].id : null;
+}
+const findLot = (key, sid) => inventory.find(i => i.storeId === sid && (i.sku === key || i.strain === key));
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: rulesFor(st.state) });
+const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.role, disabled: !!m.disabled });
 
 // A spot counts as an open pickup until it is completed or cancelled.
 const isOpenPickup = o => !!o.spotNumber && !['completed', 'fulfilled', 'cancelled'].includes(o.status);
@@ -132,11 +184,11 @@ function loadDemoRecords() {
   removeDemoRecords();
   const d = buildDemoDataset();
   d.discounts.forEach(x => discounts.push({ id: nextDiscountId++, ...x }));
-  d.lots.forEach(l => inventory.push({ id: nextInventoryId++, ...l }));
+  d.lots.forEach(l => inventory.push({ id: nextInventoryId++, storeId: defaultStoreId(), ...l }));
   d.customers.forEach(c => customers.push({ id: nextCustomerId++, ...c }));
-  d.sales.forEach(s => orders.push({ id: nextOrderId++, spotNumber: nextSpot++, ...s }));
+  d.sales.forEach(s => orders.push({ id: nextOrderId++, spotNumber: nextSpot++, storeId: defaultStoreId(), ...s }));
   d.pickups.forEach(p => orders.push({
-    id: nextOrderId++, spotNumber: nextSpot++, status: p.status, arrived: p.arrived,
+    id: nextOrderId++, spotNumber: nextSpot++, storeId: defaultStoreId(), status: p.status, arrived: p.arrived,
     customerId: null, items: [], createdAt: new Date().toISOString(), demo: true,
   }));
 }
@@ -156,14 +208,16 @@ app.get('/api/v1/health', (req, res) => res.json({
   storage: store ? 'postgres' : 'memory',
 }));
 
-app.get('/api/v1/inventory', (req, res) => res.json(inventory));
+app.get('/api/v1/inventory', (req, res) => res.json(scopeStore(req) ? inventory.filter(i => i.storeId === scopeStore(req)) : inventory));
 app.get('/api/v1/inventory/:id', (req, res) => {
   const item = inventory.find(i => i.id == req.params.id);
   res.json(item || { error: 'Not found' });
 });
 
-app.post('/api/v1/inventory', requireAdmin, (req, res) => {
-  const item = { id: nextInventoryId++, ...req.body };
+app.post('/api/v1/inventory', requireAdmin, requireRole('manager'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this stock is for' });
+  const item = { id: nextInventoryId++, ...req.body, storeId: sid };
   inventory.push(item);
   res.json(item);
 });
@@ -178,7 +232,7 @@ app.get('/api/v1/customers/:id(\\d+)', requireAdmin, (req, res) => {
 
 // ========== SAMPLE DATA (staff) ==========
 app.get('/api/v1/data/status', requireAdmin, (req, res) => res.json(dataStatus()));
-app.put('/api/v1/data/demo', requireAdmin, (req, res) => {
+app.put('/api/v1/data/demo', requireAdmin, requireRole('owner'), (req, res) => {
   if (req.body && req.body.enabled === true) loadDemoRecords();
   else if (req.body && req.body.enabled === false) removeDemoRecords();
   else return res.status(400).json({ error: 'Body must include enabled: true or false' });
@@ -190,6 +244,9 @@ app.put('/api/v1/data/demo', requireAdmin, (req, res) => {
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
 app.post('/api/v1/checkout', requireAdmin, (req, res) => {
   const { items, customerId, paymentMethod } = req.body || {};
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this sale is for' });
+  const store = storeById(sid);
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items must be a non-empty array' });
   }
@@ -204,7 +261,7 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
   for (const raw of items) {
     const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
     const grams = typeof raw === 'object' && raw && Number(raw.grams) > 0 ? Number(raw.grams) : DEFAULT_UNIT_GRAMS;
-    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    const inv = findLot(key, sid);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
     if (inv.labResult && inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not cleared for sale (lab result: ${inv.labResult})` });
@@ -232,13 +289,14 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
   discountTotal = round2(discountTotal);
   const netSubtotal = round2(subtotal - discountTotal);
 
-  const rules = rulesFor(storeProfile.state);
+  const rules = rulesFor(store.state);
   const tax = round2(netSubtotal * rules.taxRate);
   const total = round2(netSubtotal + tax);
 
   const order = {
     id: nextOrderId++,
     spotNumber: nextSpot++,
+    storeId: sid,
     customerId,
     items: lineItems,
     subtotal, discount: discountTotal, tax, total,
@@ -311,12 +369,12 @@ app.get('/api/v1/ai/suggestions', requireAdmin, (req, res) => {
 // ========== SETTINGS (connections) ==========
 app.get('/api/v1/settings', requireAdmin, (req, res) => res.json(listSettings(storeId(req))));
 
-app.put('/api/v1/settings/:section', requireAdmin, (req, res) => {
+app.put('/api/v1/settings/:section', requireAdmin, requireRole('owner'), (req, res) => {
   const result = saveSection(storeId(req), req.params.section, req.body || {});
   res.status(result.status).json(result.ok ? result.body : { error: result.error });
 });
 
-app.post('/api/v1/settings/:section/test', requireAdmin, (req, res) => {
+app.post('/api/v1/settings/:section/test', requireAdmin, requireRole('owner'), (req, res) => {
   const result = testSection(storeId(req), req.params.section);
   res.status(result.status).json(result.ok ? result.body : { error: result.error });
 });
@@ -339,14 +397,15 @@ app.post('/api/v1/sync', (req, res) => {
 // ========== GROWER / LOYALTY (existing) ==========
 // Public lot list: only lab-cleared lots, so quarantined or failed product is never shown.
 app.get('/api/grower/lots', (req, res) => res.json(inventory
+  .filter(i => i.storeId === (resolveStore(req) || defaultStoreId()))
   .filter(i => !i.labResult || i.labResult === LAB_CLEARED)
   .map(i => ({
     id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
     image: null,
   }))));
 
-app.post('/api/grower/lots', requireAdmin, (req, res) => {
-  const item = { id: nextInventoryId++, sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
+app.post('/api/grower/lots', requireAdmin, requireRole('manager'), (req, res) => {
+  const item = { id: nextInventoryId++, storeId: resolveStore(req) || defaultStoreId(), sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
   res.json(item);
 });
@@ -396,36 +455,11 @@ app.get('/api/orders', requireAdmin, (req, res) => res.json(orders));
 // ========== DASHBOARD SUMMARY (staff) ==========
 // Every number here is computed from stored data. Nothing is hardcoded.
 const LOW_STOCK_GRAMS = 200;
-app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const sales = orders.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
-  const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
-  const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
-  const lowStock = inventory.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
-  const openPickups = orders.filter(o => isOpenPickup(o)).length;
-  const untestedLots = inventory.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
-  const attention = [];
-  lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
-  if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
-  untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
-  if (!rulesFor(storeProfile.state).configured) attention.push({ kind: 'store', severity: 'high', text: 'Set this store\'s state in Settings. Tax, age and online rules depend on it.' });
-  if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });
-  const demo = dataStatus().demoLoaded;
-  res.json({
-    date: today,
-    kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: inventory.length },
-    attention,
-    lowStock,
-    storage: storageStatus().storage,
-    store: { name: storeProfile.name, state: storeProfile.state, rules: rulesFor(storeProfile.state) },
-    dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
-  });
-});
 
 // ========== DISCOUNTS ==========
 app.get('/api/v1/discounts', requireAdmin, (req, res) => res.json(discounts));
 
-app.post('/api/v1/discounts', requireAdmin, (req, res) => {
+app.post('/api/v1/discounts', requireAdmin, requireRole('manager'), (req, res) => {
   const { errors, rule } = validateRule(req.body || {}, nextDiscountId);
   if (errors.length) return res.status(400).json({ error: errors.join('; ') });
   nextDiscountId++;
@@ -433,7 +467,7 @@ app.post('/api/v1/discounts', requireAdmin, (req, res) => {
   res.json(rule);
 });
 
-app.put('/api/v1/discounts/:id', requireAdmin, (req, res) => {
+app.put('/api/v1/discounts/:id', requireAdmin, requireRole('manager'), (req, res) => {
   const existing = discounts.find(d => d.id == req.params.id);
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const { errors, rule } = validateRule({ ...existing, ...(req.body || {}) }, existing.id);
@@ -444,12 +478,14 @@ app.put('/api/v1/discounts/:id', requireAdmin, (req, res) => {
 
 // Shows which rule applies to each line and why, without changing stock or totals.
 app.post('/api/v1/discounts/preview', requireAdmin, (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store to preview for' });
   const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
   if (!items.length) return res.status(400).json({ error: 'items must be a non-empty array' });
   const lines = [];
   for (const raw of items) {
     const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
-    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    const inv = findLot(key, sid);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
     lines.push({ sku: inv.sku, strain: inv.strain, price: inv.price });
   }
@@ -463,7 +499,7 @@ app.post('/api/v1/discounts/preview', requireAdmin, (req, res) => {
 app.get('/api/v1/customers/duplicates', requireAdmin, (req, res) => res.json(findDuplicates(customers)));
 
 // Without confirm: returns what would change. With confirm: true, applies the merge.
-app.post('/api/v1/customers/merge', requireAdmin, (req, res) => {
+app.post('/api/v1/customers/merge', requireAdmin, requireRole('manager'), (req, res) => {
   const keepId = Number(req.body && req.body.keepId);
   const removeId = Number(req.body && req.body.removeId);
   if (!keepId || !removeId || keepId === removeId) return res.status(400).json({ error: 'keepId and removeId must be two different customers' });
@@ -488,45 +524,141 @@ app.get('/api/v1/reports/fields', requireAdmin, (req, res) => {
   res.json(Object.entries(FIELDS).map(([key, f]) => ({ key, label: f.label })));
 });
 
-app.get('/api/v1/reports/sales', requireAdmin, (req, res) => {
-  let report;
-  if (req.query.groupBy) {
-    try { report = groupedSales(orders, { from: req.query.from, to: req.query.to, by: req.query.groupBy }); }
-    catch (e) { return res.status(400).json({ error: e.message }); }
-  } else {
-    report = salesReport(orders, { from: req.query.from, to: req.query.to, fields: req.query.fields });
-  }
-  if (req.query.format === 'csv') {
-    res.set('Content-Type', 'text/csv; charset=utf-8');
-    res.set('Content-Disposition', `attachment; filename="sales-${req.query.from || 'all'}-to-${req.query.to || 'today'}.csv"`);
-    return res.send(toCsv(report));
-  }
-  res.json(report);
-});
 
 // ========== REORDER ==========
-app.get('/api/v1/reorder', requireAdmin, (req, res) => res.json(reorderSuggestions(inventory, orders)));
 
 
-// ========== STORE PROFILE (staff) ==========
-// The state here decides the tax, age and purchase rules this store follows.
-app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: storeProfile, rules: rulesFor(storeProfile.state) }));
+// ========== SETUP, SIGN-IN, STAFF AND STORES ==========
+// First run: Green Spot support gives the dispensary its setup code (ADMIN_TOKEN) once.
+// The dispensary then names the company and first store and creates the owner login.
+// Setup can only run once per deployment.
+const startStaffSession = staffId => {
+  const token = newToken();
+  staffSessions.push({ staffId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() });
+  return token;
+};
 
-app.put('/api/v1/store', requireAdmin, (req, res) => {
-  const { name, state } = req.body || {};
-  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) {
-    return res.status(400).json({ error: 'Store name must be 1 to 80 characters' });
-  }
-  if (state !== undefined && state !== null && !isStateCode(state)) {
-    return res.status(400).json({ error: 'Enter a two-letter US state code, such as NY' });
-  }
-  storeProfile = {
-    ...storeProfile,
-    ...(name !== undefined ? { name: name.trim() } : {}),
-    ...(state !== undefined ? { state: state ? state.toUpperCase() : null } : {}),
-    updatedAt: new Date().toISOString(),
+// Sets the editable store fields. Returns an error message, or null when all is well.
+function applyStoreFields(st, body) {
+  const { name, state } = body || {};
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) return 'Store name must be 1 to 80 characters';
+  if (state !== undefined && state !== null && !isStateCode(state)) return 'Enter a two-letter US state code, such as NY';
+  if (name !== undefined) st.name = name.trim();
+  if (state !== undefined) st.state = state ? state.toUpperCase() : null;
+  st.updatedAt = new Date().toISOString();
+  return null;
+}
+
+app.get('/api/v1/setup/status', (req, res) => res.json({ setUp: !!company }));
+
+app.post('/api/v1/setup', (req, res) => {
+  if (company) return res.status(409).json({ error: 'This system is already set up. Sign in instead.' });
+  if (!process.env.ADMIN_TOKEN) return res.status(503).json({ error: 'Setup is not available yet. Contact Green Spot support.' });
+  const b = req.body || {};
+  if (!sameSecret(b.setupCode, process.env.ADMIN_TOKEN)) return res.status(403).json({ error: 'The setup code is not correct' });
+  if (typeof b.companyName !== 'string' || b.companyName.trim().length < 2 || b.companyName.length > 80) return res.status(400).json({ error: 'Enter your company name' });
+  if (typeof b.storeName !== 'string' || !b.storeName.trim() || b.storeName.length > 80) return res.status(400).json({ error: 'Enter a name for your first store' });
+  if (!isStateCode(b.state)) return res.status(400).json({ error: 'Enter a two-letter US state code, such as NY' });
+  if (typeof b.ownerName !== 'string' || b.ownerName.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
+  if (!validEmail(b.email)) return res.status(400).json({ error: 'Enter a valid email address' });
+  if (typeof b.password !== 'string' || b.password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+
+  company = { name: b.companyName.trim(), createdAt: new Date().toISOString() };
+  applyStoreFields(stores[0], { name: b.storeName, state: b.state });
+  const owner = {
+    id: nextStaffId++, name: b.ownerName.trim(), email: b.email.trim().toLowerCase(), role: 'owner',
+    passwordHash: hashPassword(b.password), disabled: false, createdAt: new Date().toISOString(),
   };
-  res.json({ profile: storeProfile, rules: rulesFor(storeProfile.state) });
+  staff.push(owner);
+  res.status(201).json({ token: startStaffSession(owner.id), staff: publicStaff(owner), company });
+});
+
+app.post('/api/v1/session/login', (req, res) => {
+  const { email, password } = req.body || {};
+  const member = validEmail(email) ? staff.find(m => m.email === email.trim().toLowerCase() && !m.disabled) : null;
+  if (!member || typeof password !== 'string' || !verifyPassword(password, member.passwordHash)) {
+    return res.status(401).json({ error: 'Email or password is wrong' });
+  }
+  res.json({ token: startStaffSession(member.id), staff: publicStaff(member), company });
+});
+
+app.post('/api/v1/session/logout', requireAdmin, (req, res) => {
+  const hash = tokenHash(bearerOf(req));
+  staffSessions = staffSessions.filter(x => x.tokenHash !== hash);
+  res.json({ ok: true });
+});
+
+app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, stores: stores.map(publicStore) }));
+
+// Staff logins (owner only)
+app.get('/api/v1/staff', requireAdmin, requireRole('owner'), (req, res) => res.json(staff.map(publicStaff)));
+
+app.post('/api/v1/staff', requireAdmin, requireRole('owner'), (req, res) => {
+  const { name, email, password, role } = req.body || {};
+  if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter a name' });
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
+  if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (!ROLES.includes(role)) return res.status(400).json({ error: `Role must be one of: ${ROLES.join(', ')}` });
+  const normalised = email.trim().toLowerCase();
+  if (staff.some(m => m.email === normalised)) return res.status(409).json({ error: 'Someone already has a login with that email' });
+  const member = {
+    id: nextStaffId++, name: name.trim(), email: normalised, role, passwordHash: hashPassword(password),
+    disabled: false, createdAt: new Date().toISOString(),
+  };
+  staff.push(member);
+  res.status(201).json(publicStaff(member));
+});
+
+app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requireRole('owner'), (req, res) => {
+  const member = staff.find(x => x.id == req.params.id);
+  if (!member) return res.status(404).json({ error: 'Staff login not found' });
+  const { name, role, disabled, password } = req.body || {};
+  if (role !== undefined && !ROLES.includes(role)) return res.status(400).json({ error: `Role must be one of: ${ROLES.join(', ')}` });
+  const nextRole = role !== undefined ? role : member.role;
+  const nextDisabled = disabled !== undefined ? !!disabled : !!member.disabled;
+  if (req.staff.id === member.id && nextDisabled) return res.status(409).json({ error: 'You cannot disable your own login' });
+  const activeOwners = staff.filter(x => x.role === 'owner' && !x.disabled).length;
+  if (member.role === 'owner' && (nextRole !== 'owner' || nextDisabled) && activeOwners <= 1) {
+    return res.status(409).json({ error: 'Keep at least one active owner' });
+  }
+  if (password !== undefined) {
+    if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    member.passwordHash = hashPassword(password);
+  }
+  if (typeof name === 'string' && name.trim().length >= 2) member.name = name.trim();
+  member.role = nextRole;
+  member.disabled = nextDisabled;
+  if (nextDisabled) staffSessions = staffSessions.filter(x => x.staffId !== member.id);
+  res.json(publicStaff(member));
+});
+
+// Stores (owner only to change). Every store keeps its own stock, sales and state rules.
+app.get('/api/v1/stores', requireAdmin, (req, res) => res.json(stores.map(publicStore)));
+
+app.post('/api/v1/stores', requireAdmin, requireRole('owner'), (req, res) => {
+  const st = { id: nextStoreId++, name: 'New store', state: null, updatedAt: null };
+  const error = applyStoreFields(st, req.body || {});
+  if (error) return res.status(400).json({ error });
+  if (!req.body || req.body.name === undefined) return res.status(400).json({ error: 'Enter a store name' });
+  stores.push(st);
+  res.status(201).json(publicStore(st));
+});
+
+app.put('/api/v1/stores/:id(\\d+)', requireAdmin, requireRole('owner'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  const error = applyStoreFields(st, req.body || {});
+  if (error) return res.status(400).json({ error });
+  res.json(publicStore(st));
+});
+
+// The first store, for the single-store screens.
+app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: publicStore(stores[0]), rules: rulesFor(stores[0].state) }));
+
+app.put('/api/v1/store', requireAdmin, requireRole('owner'), (req, res) => {
+  const error = applyStoreFields(stores[0], req.body || {});
+  if (error) return res.status(400).json({ error });
+  res.json({ profile: publicStore(stores[0]), rules: rulesFor(stores[0].state) });
 });
 
 // ========== CUSTOMER ACCOUNTS AND ONLINE PICKUP ==========
@@ -555,8 +687,8 @@ function startSession(accountId) {
 
 app.post('/api/account/register', (req, res) => {
   const { name, email, phone, password, ageConfirmed } = req.body || {};
-  const rules = rulesFor(storeProfile.state);
-  if (!rules.configured) return res.status(409).json({ error: 'Online accounts are not open yet. The store needs to set its state first.' });
+  const rules = rulesFor((stores.find(st => rulesFor(st.state).configured) || stores[0]).state);
+  if (!rules.configured) return res.status(409).json({ error: 'Online accounts are not open yet. A store needs to set its state first.' });
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
@@ -613,8 +745,10 @@ app.get('/api/account/orders', requireAccount, (req, res) => {
 // Items are one unit (3.5 g) each. The stock is held as soon as the order is placed.
 // Prices are list prices before tax. Discounts and tax are worked out at pickup.
 app.post('/api/account/orders', requireAccount, (req, res) => {
-  const rules = rulesFor(storeProfile.state);
-  if (!rules.configured) return res.status(409).json({ error: 'Online ordering is not open yet' });
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose the store you will pick up from' });
+  const rules = rulesFor(storeById(sid).state);
+  if (!rules.configured) return res.status(409).json({ error: 'Online ordering is not open at this store yet' });
   const items = req.body && req.body.items;
   if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'Add at least one item' });
   const need = new Map();
@@ -623,7 +757,7 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
     const qty = raw && typeof raw === 'object' && raw.qty !== undefined ? Number(raw.qty) : 1;
     if (!Number.isInteger(qty) || qty < 1 || qty > 10) return res.status(400).json({ error: 'Quantity must be 1 to 10 for each item' });
-    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    const inv = findLot(key, sid);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
     if (inv.labResult && inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not available (lab result: ${inv.labResult})` });
@@ -644,7 +778,7 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     sku: inv.sku, strain: inv.strain, grams: DEFAULT_UNIT_GRAMS, price: inv.price, discount: 0, discountRule: null,
   }));
   const order = {
-    id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false,
+    id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false, storeId: sid,
     customerId: req.account.customerId, accountId: req.account.id, source: 'online',
     items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
     createdAt: new Date().toISOString(),
@@ -659,7 +793,7 @@ app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order can no longer be cancelled. Ask staff at the counter.' });
   o.items.forEach(i => {
-    const inv = inventory.find(x => x.sku === i.sku);
+    const inv = inventory.find(x => x.sku === i.sku && x.storeId === o.storeId);
     if (inv) inv.quantity += i.grams;
   });
   o.status = 'cancelled';
@@ -680,7 +814,8 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, (req, res) => {
   const subtotal = round2(o.items.reduce((s, i) => s + i.price, 0));
   const discount = round2(o.items.reduce((s, i) => s + i.discount, 0));
   const netSubtotal = round2(subtotal - discount);
-  const rules = rulesFor(storeProfile.state);
+  const st = storeById(o.storeId) || stores[0];
+  const rules = rulesFor(st.state);
   const tax = round2(netSubtotal * rules.taxRate);
   Object.assign(o, {
     status: 'completed', paymentMethod: method, subtotal, discount, tax,
@@ -688,6 +823,71 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, (req, res) => {
     completedAt: new Date().toISOString(),
   });
   res.json(o);
+});
+
+// Optional store filter for staff screens. Without it, the figures cover every store in the company.
+const scopeStore = (req) => (req.query.storeId ? Number(req.query.storeId) : null);
+
+app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
+  const sid = scopeStore(req);
+  const lots = sid ? inventory.filter(i => i.storeId === sid) : inventory;
+  const all = sid ? orders.filter(o => o.storeId === sid) : orders;
+  const today = new Date().toISOString().slice(0, 10);
+  const sales = all.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
+  const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
+  const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
+  const lowStock = lots.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
+  const openPickups = all.filter(isOpenPickup).length;
+  const untestedLots = lots.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
+  const attention = [];
+  lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
+  if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
+  untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
+  stores.filter(st => !rulesFor(st.state).configured).forEach(st => attention.push({
+    kind: 'store', severity: 'high', text: `Set the state for ${st.name} in Settings. Tax, age and online rules depend on it.`,
+  }));
+  if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });
+  const demo = dataStatus().demoLoaded;
+  res.json({
+    date: today,
+    kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: lots.length },
+    attention,
+    lowStock,
+    storage: storageStatus().storage,
+    company: company ? company.name : null,
+    stores: stores.map(publicStore),
+    scope: sid ? sid : 'all',
+    dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
+  });
+});
+
+app.get('/api/v1/reports/sales', requireAdmin, requireRole('manager'), (req, res) => {
+  const sid = scopeStore(req);
+  const scoped = sid ? orders.filter(o => o.storeId === sid) : orders;
+  let report;
+  if (req.query.groupBy) {
+    try { report = groupedSales(scoped, { from: req.query.from, to: req.query.to, by: req.query.groupBy }); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+    if (req.query.groupBy === 'store') {
+      report.rows.forEach(r => { const st = storeById(r.group); r.group = st ? st.name : r.group; });
+    }
+  } else {
+    report = salesReport(scoped, { from: req.query.from, to: req.query.to, fields: req.query.fields });
+  }
+  if (req.query.format === 'csv') {
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="sales-${req.query.from || 'all'}-to-${req.query.to || 'today'}.csv"`);
+    return res.send(toCsv(report));
+  }
+  res.json(report);
+});
+
+app.get('/api/v1/reorder', requireAdmin, requireRole('manager'), (req, res) => {
+  const sid = scopeStore(req);
+  res.json(reorderSuggestions(
+    sid ? inventory.filter(i => i.storeId === sid) : inventory,
+    sid ? orders.filter(o => o.storeId === sid) : orders,
+  ));
 });
 
 // ========== STARTUP ==========

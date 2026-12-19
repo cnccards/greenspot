@@ -186,11 +186,16 @@
     <form class="lock-card" onsubmit="unlock(event)">
       <div class="logo">G</div>
       <h1>Staff sign-in</h1>
-      <p>Enter the admin token from your server settings. It is kept in this browser tab only.</p>
+      <p>Sign in with your Green Spot login. It stays in this browser tab only.</p>
       <div class="field">
-        <label for="tok">Admin token</label>
-        <input class="input" id="tok" type="password" autocomplete="current-password" required>
+        <label for="loginEmail">Email</label>
+        <input class="input" id="loginEmail" type="email" autocomplete="username" required>
       </div>
+      <div class="field">
+        <label for="loginPw">Password</label>
+        <input class="input" id="loginPw" type="password" autocomplete="current-password" required>
+      </div>
+      <p style="margin:0 0 .6rem; font-size:.85rem;"><a href="/setup.html" style="color:var(--brand-2);">First time here? Set up your store</a></p>
       <button class="btn block" type="submit">Open console</button>
       <div class="err" id="lockErr" role="alert"></div>
       <p style="margin:1.1rem 0 0; font-size:.8rem;"><a href="/" style="color:var(--brand-2);">← Public site</a></p>
@@ -233,6 +238,10 @@
     </aside>
 
     <main class="main" id="main">
+      <div style="display:flex; gap:.6rem; align-items:center; margin:0 0 1rem;">
+        <label for="storeScope" style="margin:0; color:var(--muted); font-size:.85rem;">Store</label>
+        <select id="storeScope" class="input" style="width:auto; min-width:200px;" onchange="setStore(this.value)"></select>
+      </div>
 
       <!-- OVERVIEW -->
       <section class="view" id="v-overview" aria-labelledby="ovTitle">
@@ -414,6 +423,7 @@
                 <option value="strain">Strain</option>
                 <option value="day">Day</option>
                 <option value="payment">Payment method</option>
+                <option value="store">Store</option>
               </select>
             </div>
             <div class="lbl" style="margin-bottom:.4rem;">Columns</div>
@@ -518,6 +528,29 @@
           <div class="hint" id="stRules" style="margin-top:.7rem;"></div>
         </div>
         <div class="card" style="margin-bottom:1rem;">
+          <h3>Stores</h3>
+          <div class="hint" style="margin:.15rem 0 .8rem;">Each store keeps its own stock, sales and state rules. Reports can cover all of them.</div>
+          <ul class="list" id="storeList"></ul>
+          <div class="grid cols-3" style="grid-template-columns: 2fr 1fr auto; align-items:end; margin-top:.9rem;">
+            <div class="field" style="margin:0;"><label for="newStoreName">New store name</label><input class="input" id="newStoreName" maxlength="80"></div>
+            <div class="field" style="margin:0;"><label for="newStoreState">State</label><input class="input" id="newStoreState" maxlength="2" style="text-transform:uppercase;" placeholder="CA"></div>
+            <button class="btn" onclick="addStore()">Add store</button>
+          </div>
+          <div class="hint" id="storeErr" style="color:#9b1c1c;"></div>
+        </div>
+        <div class="card" style="margin-bottom:1rem;" id="staffCard">
+          <h3>Staff logins</h3>
+          <div class="hint" style="margin:.15rem 0 .8rem;">Cashiers sell. Managers also change stock, discounts and reports. Owners also manage stores, staff and settings.</div>
+          <ul class="list" id="staffList"></ul>
+          <div class="grid cols-3" style="grid-template-columns: 1fr 1fr 1fr auto; align-items:end; margin-top:.9rem;">
+            <div class="field" style="margin:0;"><label for="newStaffName">Name</label><input class="input" id="newStaffName"></div>
+            <div class="field" style="margin:0;"><label for="newStaffEmail">Email</label><input class="input" id="newStaffEmail" type="email"></div>
+            <div class="field" style="margin:0;"><label for="newStaffPw">Starting password</label><input class="input" id="newStaffPw" type="password" minlength="8"></div>
+            <div class="field" style="margin:0;"><label for="newStaffRole">Role</label><select class="input" id="newStaffRole"><option value="cashier">Cashier</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div>
+          </div>
+          <div class="row" style="margin-top:.7rem;"><button class="btn" onclick="addStaff()">Add login</button><span class="hint" id="staffErr" style="color:#9b1c1c;"></span></div>
+        </div>
+        <div class="card" style="margin-bottom:1rem;">
           <div class="between">
             <div>
               <h3>Sample data</h3>
@@ -610,6 +643,25 @@
 
   // ---------- api & auth ----------
   const token = () => sessionStorage.getItem('gsAdminToken') || '';
+  // Which store the screens show. '' means all stores (reports and the overview only; selling needs one store).
+  let STORE_SCOPE = '';
+  let STORES = [];
+  const scopeQ = (prefix = '?') => (STORE_SCOPE ? `${prefix}storeId=${STORE_SCOPE}` : '');
+  async function loadStoreList() {
+    const r = await api('/api/v1/stores');
+    STORES = r.ok ? r.data : [];
+    if (STORES.length === 1) STORE_SCOPE = String(STORES[0].id);
+    $('storeScope').innerHTML = (STORES.length > 1 ? '<option value="">All stores</option>' : '')
+      + STORES.map(s => `<option value="${s.id}">${esc(s.name)}${s.state ? ' · ' + esc(s.state) : ' · no state yet'}</option>`).join('');
+    $('storeScope').value = STORE_SCOPE;
+    $('storeScope').hidden = STORES.length < 2;
+    $('storeScope').previousElementSibling.hidden = STORES.length < 2;
+  }
+  function setStore(v) {
+    STORE_SCOPE = v;
+    const current = (location.hash || '#overview').slice(1);
+    if (LOADERS[current]) LOADERS[current]();
+  }
   async function api(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token(), ...(opts.headers || {}) };
     try {
@@ -624,17 +676,22 @@
 
   async function unlock(e) {
     e.preventDefault();
-    sessionStorage.setItem('gsAdminToken', $('tok').value);
-    const r = await api('/api/v1/settings');
-    if (!r.ok) {
-      sessionStorage.removeItem('gsAdminToken');
-      $('lockErr').textContent = r.status === 503 ? 'The server has no admin token set.' : 'That token was not accepted.';
-      return;
+    $('lockErr').textContent = '';
+    try {
+      const res = await fetch('/api/v1/session/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPw').value }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { $('lockErr').textContent = data.error || 'Sign-in did not work.'; return; }
+      sessionStorage.setItem('gsAdminToken', data.token);
+      $('loginPw').value = '';
+      showApp();
+    } catch (ex) {
+      $('lockErr').textContent = 'Cannot reach the server.';
     }
-    $('tok').value = '';
-    showApp();
   }
-  function showApp() { $('lock').hidden = true; $('app').hidden = false; boot(); }
+  function showApp() { $('lock').hidden = true; $('app').hidden = false; loadStoreList().then(boot); }
   function lockNow() { sessionStorage.removeItem('gsAdminToken'); location.reload(); }
 
   // ---------- navigation ----------
@@ -670,7 +727,7 @@
   // ---------- overview ----------
   async function loadOverview() {
     $('todayDate').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
-    const r = await api('/api/v1/dashboard');
+    const r = await api('/api/v1/dashboard' + scopeQ());
     if (!r.ok) { $('kpis').innerHTML = `<div class="card"><div class="empty">${esc(errText(r))}</div></div>`; return; }
     const d = r.data;
     $('demoPill').hidden = !d.dataNote;
@@ -743,7 +800,7 @@
   // ---------- register ----------
   async function loadProducts() {
     if (!PRODUCTS.length) {
-      const r = await api('/api/v1/inventory');
+      const r = await api('/api/v1/inventory' + scopeQ());
       PRODUCTS = r.ok ? r.data : [];
     }
     const d = await api('/api/v1/discounts');
@@ -854,7 +911,7 @@
     if (!CART.length) return;
     const items = CART.flatMap(l => Array.from({ length: l.qty }, () => ({ sku: l.sku, grams: UNIT_G })));
     $('chargeBtn').disabled = true;
-    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY }) });
+    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, storeId: STORE_SCOPE || undefined }) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
       renderCart();
@@ -927,7 +984,7 @@
 
   // ---------- inventory & reorder ----------
   async function loadInventory() {
-    const [inv, re] = await Promise.all([api('/api/v1/inventory'), api('/api/v1/reorder')]);
+    const [inv, re] = await Promise.all([api('/api/v1/inventory' + scopeQ()), api('/api/v1/reorder' + scopeQ())]);
     PRODUCTS = inv.ok ? inv.data : [];
     renderInventory();
     const rows = re.ok ? re.data : [];
@@ -1013,7 +1070,7 @@
   async function runPreview() {
     const skus = [...document.querySelectorAll('#previewChecks input:checked')].map(i => i.value);
     if (!skus.length) { $('previewOut').innerHTML = '<div class="empty">Pick at least one product.</div>'; return; }
-    const r = await api('/api/v1/discounts/preview', { method: 'POST', body: JSON.stringify({ items: skus }) });
+    const r = await api('/api/v1/discounts/preview', { method: 'POST', body: JSON.stringify({ items: skus, storeId: STORE_SCOPE || undefined }) });
     if (!r.ok) { $('previewOut').innerHTML = `<div class="note-box warn">${esc(errText(r))}</div>`; return; }
     const { lines, totals } = r.data;
     $('previewOut').innerHTML = `
@@ -1053,6 +1110,7 @@
     const cols = [...document.querySelectorAll('#fieldChecks input:checked')].map(i => i.value);
     const q = new URLSearchParams({ from: val('rpFrom'), to: val('rpTo'), fields: cols.join(',') });
     if (val('rpBy')) q.set('groupBy', val('rpBy'));
+    if (STORE_SCOPE) q.set('storeId', STORE_SCOPE);
     if (format) q.set('format', format);
     return q.toString();
   }
@@ -1167,6 +1225,49 @@
   }
 
   // ---------- settings ----------
+  async function loadStores() {
+    const r = await api('/api/v1/stores');
+    $('storeList').innerHTML = r.ok && r.data.length ? r.data.map(s => `
+      <li class="item"><div><div class="t">${esc(s.name)}</div><div class="s">${s.state ? esc(s.state) : 'No state set'} · ${esc(s.rules.configured ? (s.rules.stateName + ' · online rules are placeholders until verified') : 'Online ordering is closed until the state is set')}</div></div></li>`).join('') : '<li class="empty">No stores yet.</li>';
+  }
+  async function addStore() {
+    $('storeErr').textContent = '';
+    const r = await api('/api/v1/stores', { method: 'POST', body: JSON.stringify({ name: val('newStoreName'), state: val('newStoreState').toUpperCase() }) });
+    if (!r.ok) { $('storeErr').textContent = errText(r); return; }
+    $('newStoreName').value = ''; $('newStoreState').value = '';
+    toast('Store added');
+    await loadStoreList();
+    loadStores();
+  }
+  async function loadStaff() {
+    const r = await api('/api/v1/staff');
+    $('staffCard').hidden = !r.ok;
+    if (!r.ok) return;
+    $('staffList').innerHTML = r.data.map(m => `
+      <li class="item">
+        <div><div class="t">${esc(m.name)} ${m.disabled ? '<span class="tag warn">Disabled</span>' : ''}</div><div class="s">${esc(m.email)}</div></div>
+        <div class="row" style="gap:.4rem;">
+          <select class="input" style="width:auto;" onchange="changeStaff(${m.id}, {role: this.value})">
+            ${['cashier', 'manager', 'owner'].map(role => `<option value="${role}" ${m.role === role ? 'selected' : ''}>${role[0].toUpperCase() + role.slice(1)}</option>`).join('')}
+          </select>
+          <button class="btn ghost sm" onclick="changeStaff(${m.id}, {disabled: ${!m.disabled}})">${m.disabled ? 'Turn on' : 'Turn off'}</button>
+        </div>
+      </li>`).join('') || '<li class="empty">No logins yet.</li>';
+  }
+  async function addStaff() {
+    $('staffErr').textContent = '';
+    const r = await api('/api/v1/staff', { method: 'POST', body: JSON.stringify({ name: val('newStaffName'), email: val('newStaffEmail'), password: $('newStaffPw').value, role: val('newStaffRole') }) });
+    if (!r.ok) { $('staffErr').textContent = errText(r); return; }
+    ['newStaffName', 'newStaffEmail', 'newStaffPw'].forEach(id => $(id).value = '');
+    toast('Login added. Share the starting password in person.');
+    loadStaff();
+  }
+  async function changeStaff(id, change) {
+    const r = await api('/api/v1/staff/' + id, { method: 'PUT', body: JSON.stringify(change) });
+    if (!r.ok) toast(errText(r), true); else toast('Saved');
+    loadStaff();
+  }
+
   async function loadStore() {
     const r = await api('/api/v1/store');
     if (!r.ok) return;
@@ -1189,6 +1290,8 @@
   async function loadSettings() {
     loadSampleStatus();
     loadStore();
+    loadStores();
+    loadStaff();
     const r = await api('/api/v1/settings');
     if (!r.ok) return;
     for (const s of r.data) {
@@ -1231,8 +1334,9 @@
     go(start);
   }
   if (token()) {
-    api('/api/v1/settings').then(r => { if (r.ok) showApp(); });
+    api('/api/v1/session').then(r => { if (r.ok) showApp(); else sessionStorage.removeItem('gsAdminToken'); });
   }
+  fetch('/api/v1/setup/status').then(r => r.json()).then(s => { if (!s.setUp) location.replace('/setup.html'); }).catch(() => {});
 </script>
 </body>
 </html>

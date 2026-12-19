@@ -113,3 +113,21 @@ test('the store profile and its state survive a restart', { skip: !DB && 'set TE
   assert.strictEqual(after.name, 'Persisted Store');
   assert.strictEqual(after.verified, false);
 });
+
+test('staff logins and stores survive a restart', { skip: !DB && 'set TEST_DATABASE_URL' }, () => {
+  const email = `staff-${Date.now()}@example.com`;
+  runServer(`
+    await call('POST', '/api/v1/staff', { name: 'Saved Staff', email: ${JSON.stringify(email)}, password: 'staff-password-1', role: 'manager' });
+    await call('POST', '/api/v1/stores', { name: 'Saved Second Store', state: 'CA' });
+    result = {};
+  `);
+  const after = runServer(`
+    const login = await call('POST', '/api/v1/session/login', { email: ${JSON.stringify(email)}, password: 'staff-password-1' }, { 'Content-Type': 'application/json' });
+    const stores = await call('GET', '/api/v1/stores', undefined, { 'X-Admin-Token': process.env.ADMIN_TOKEN });
+    result = { loginStatus: login.status, role: login.body && login.body.staff && login.body.staff.role,
+      storeNames: (stores.body || []).map(x => x.name) };
+  `);
+  assert.strictEqual(after.loginStatus, 200);
+  assert.strictEqual(after.role, 'manager');
+  assert.ok(after.storeNames.includes('Saved Second Store'));
+});
