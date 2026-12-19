@@ -240,7 +240,16 @@ function resolveStore(req) {
 const canSeeStore = (req, sid) => !(req.staff && req.staff.storeIds) || req.staff.storeIds.includes(Number(sid));
 const inScope = (req, storeId) => canSeeStore(req, storeId) && (!scopeStore(req) || storeId === scopeStore(req));
 const findLot = (key, sid) => inventory.find(i => i.storeId === sid && (i.sku === key || i.strain === key));
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: rulesFor(st.state), features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+// A store's rules: the state's placeholder rules, replaced by the figures Green Spot confirmed for that store.
+function storeRules(st) {
+  const base = rulesFor(st ? st.state : null);
+  if (!st || !st.rulesConfirmed) return base;
+  const c = st.rulesConfirmed;
+  return { ...base, ageMin: c.ageMin, onlinePurchaseLimitGrams: c.onlinePurchaseLimitGrams, taxRate: c.taxRate, verified: true, confirmedAt: c.at, confirmedSource: c.source };
+}
+// No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
+const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -323,10 +332,10 @@ app.put('/api/v1/data/demo', requireAdmin, requirePerm('sample_data_manage'), (r
 // All-or-nothing: every line is validated before any stock is removed.
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
 // Checks a scanned ID against the store's age rule. Keeps only what the record needs.
-function verifyIdScan(raw, stateCode) {
+function verifyIdScan(raw, st) {
   const id = parseId(raw);
   if (!id.ok) return { error: id.error };
-  const rules = rulesFor(stateCode);
+  const rules = storeRules(st);
   if (id.age < rules.ageMin) return { error: `The customer is under ${rules.ageMin}. This sale cannot go ahead.` };
   return { idCheck: { checkedAt: new Date().toISOString(), state: id.state, licenseLast4: id.licenseLast4, age: id.age, expires: id.expires } };
 }
@@ -348,6 +357,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this sale is for' });
   const store = storeById(sid);
+  if (!salesOpen(store)) return res.status(409).json({ error: 'Sales are not open at this store until Green Spot confirms its state rules.' });
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items must be a non-empty array' });
   }
@@ -357,7 +367,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   }
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
-  const checked = verifyIdScan(req.body.idScan, store.state);
+  const checked = verifyIdScan(req.body.idScan, store);
   if (checked.error) return res.status(400).json({ error: checked.error });
   const idCheck = checked.idCheck;
 
@@ -395,7 +405,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   discountTotal = round2(discountTotal);
   const netSubtotal = round2(subtotal - discountTotal);
 
-  const rules = rulesFor(store.state);
+  const rules = storeRules(store);
   const tax = round2(netSubtotal * rules.taxRate);
   const total = round2(netSubtotal + tax);
 
@@ -652,7 +662,11 @@ function applyStoreFields(st, body) {
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) return 'Store name must be 1 to 80 characters';
   if (state !== undefined && state !== null && !isStateCode(state)) return 'Enter a two-letter US state code, such as NY';
   if (name !== undefined) st.name = name.trim();
-  if (state !== undefined) st.state = state ? state.toUpperCase() : null;
+  if (state !== undefined) {
+    const next = state ? state.toUpperCase() : null;
+    if (next !== st.state) delete st.rulesConfirmed; // new state, new rules to confirm
+    st.state = next;
+  }
   st.updatedAt = new Date().toISOString();
   return null;
 }
@@ -826,7 +840,7 @@ function setupChecklist() {
   const items = [
     { label: 'Company set up (guided setup finished)', ok: !!company },
     { label: 'Every store has a state', ok: stores.length > 0 && stores.every(st => !!st.state) },
-    { label: 'Every store state has confirmed purchase rules', ok: stores.every(st => rulesFor(st.state).configured) },
+    { label: 'Every store has state rules confirmed by Green Spot (age, limit, tax, and source)', ok: stores.every(st => salesOpen(st) && process.env.SALES_RULES_CHECK !== 'off') },
     { label: 'At least one active owner login', ok: owners > 0 },
     { label: 'Email set up for password resets and summaries', ok: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) },
     { label: 'Data saved to a database (not memory only)', ok: storageStatus().storage === 'postgres' },
@@ -840,12 +854,37 @@ function setupChecklist() {
 app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
   res.json({
     company: company ? { name: company.name } : null,
-    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: rulesFor(st.state) })),
+    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), confirmed: st.rulesConfirmed || null })),
     checklist: setupChecklist(),
     supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
     storage: storageStatus().storage,
     changes: auditLog.filter(a => a.by === 'Green Spot').slice(-50).reverse(),
   });
+});
+
+// Green Spot confirms a store's rules from the state's official source. Owners cannot change these.
+app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  const body = req.body || {};
+  if (body.clear === true) {
+    delete st.rulesConfirmed;
+    auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/rules`, status: 200, grantId: null, by: 'Green Spot', change: { rules: 'cleared' }, store: st.name, note: String(body.note || '').slice(0, 300) });
+    return res.json(publicStore(st));
+  }
+  if (!st.state) return res.status(400).json({ error: 'Set the store state first' });
+  const ageMin = Number(body.ageMin), limit = Number(body.onlinePurchaseLimitGrams), taxRate = Number(body.taxRate);
+  if (!Number.isInteger(ageMin) || ageMin < 18 || ageMin > 25) return res.status(400).json({ error: 'Age must be a whole number from 18 to 25' });
+  if (!(limit > 0) || limit > 1000) return res.status(400).json({ error: 'Purchase limit must be grams above 0' });
+  if (!(taxRate >= 0) || taxRate > 0.5) return res.status(400).json({ error: 'Tax rate must be between 0% and 50%' });
+  if (typeof body.source !== 'string' || !/^https:\/\//.test(body.source.trim())) return res.status(400).json({ error: 'Give the official source web address (https://)' });
+  const confirmed = {
+    ageMin, onlinePurchaseLimitGrams: limit, taxRate, source: body.source.trim().slice(0, 300),
+    note: String(body.note || '').trim().slice(0, 300), at: new Date().toISOString(), by: 'Green Spot',
+  };
+  st.rulesConfirmed = confirmed;
+  auditLog.push({ at: confirmed.at, method: 'PUT', path: `/api/v1/stores/${st.id}/rules`, status: 200, grantId: null, by: 'Green Spot', change: { rules: 'confirmed', ageMin, onlinePurchaseLimitGrams: limit, taxRate }, store: st.name, note: confirmed.note });
+  res.json(publicStore(st));
 });
 
 // Features are off until Green Spot's admin or CS team turns them on for a store, after checking that store's setup.
@@ -1019,12 +1058,12 @@ app.put('/api/v1/stores/:id(\\d+)', requireAdmin, requirePerm('stores_manage'), 
 });
 
 // The first store, for the single-store screens.
-app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: publicStore(stores[0]), rules: rulesFor(stores[0].state) }));
+app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: publicStore(stores[0]), rules: storeRules(stores[0]) }));
 
 app.put('/api/v1/store', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const error = applyStoreFields(stores[0], req.body || {});
   if (error) return res.status(400).json({ error });
-  res.json({ profile: publicStore(stores[0]), rules: rulesFor(stores[0].state) });
+  res.json({ profile: publicStore(stores[0]), rules: storeRules(stores[0]) });
 });
 
 // ========== CUSTOMER ACCOUNTS AND ONLINE PICKUP ==========
@@ -1053,7 +1092,7 @@ function startSession(accountId) {
 
 app.post('/api/account/register', (req, res) => {
   const { name, email, phone, password, ageConfirmed } = req.body || {};
-  const rules = rulesFor((stores.find(st => rulesFor(st.state).configured) || stores[0]).state);
+  const rules = storeRules(stores.find(st => salesOpen(st)) || stores[0]);
   if (!rules.configured) return res.status(409).json({ error: 'Online accounts are not open yet. A store needs to set its state first.' });
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
@@ -1125,8 +1164,8 @@ app.get('/api/account/options', (req, res) => {
 app.post('/api/account/orders', requireAccount, (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose the store you will pick up from' });
-  const rules = rulesFor(storeById(sid).state);
-  if (!rules.configured) return res.status(409).json({ error: 'Online ordering is not open at this store yet' });
+  if (!salesOpen(storeById(sid))) return res.status(409).json({ error: 'Online ordering is not open at this store yet' });
+  const rules = storeRules(storeById(sid));
   const items = req.body && req.body.items;
   if (!Array.isArray(items) || items.length === 0) return res.status(400).json({ error: 'Add at least one item' });
   const need = new Map();
@@ -1204,7 +1243,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before you hand over the order." });
-  const checked = verifyIdScan(req.body.idScan, (storeById(o.storeId) || stores[0]).state);
+  const checked = verifyIdScan(req.body.idScan, storeById(o.storeId) || stores[0]);
   if (checked.error) return res.status(400).json({ error: checked.error });
 
   const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), discounts);
@@ -1213,7 +1252,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const discount = round2(o.items.reduce((s, i) => s + i.discount, 0));
   const netSubtotal = round2(subtotal - discount);
   const st = storeById(o.storeId) || stores[0];
-  const rules = rulesFor(st.state);
+  const rules = storeRules(st);
   const tax = round2(netSubtotal * rules.taxRate);
   Object.assign(o, {
     status: 'completed', paymentMethod: method, subtotal, discount, tax,
@@ -1254,7 +1293,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
   if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
   untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
-  stores.filter(st => !rulesFor(st.state).configured).forEach(st => attention.push({
+  stores.filter(st => !salesOpen(st)).forEach(st => attention.push({
     kind: 'store', severity: 'high', text: `Set the state for ${st.name} in Settings. Tax, age and online rules depend on it.`,
   }));
   if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });

@@ -4,6 +4,8 @@ const crypto = require('crypto');
 
 // Configure env before loading the server.
 process.env.ADMIN_TOKEN = 'test-admin-token';
+// The existing sale tests run before any state rules are confirmed. The gate has its own test below.
+process.env.SALES_RULES_CHECK = 'off';
 process.env.SETTINGS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
 
 const { app } = require('../server');
@@ -974,4 +976,37 @@ test('the CS overview needs the Green Spot admin key, and shows features with th
   const after = await json('GET', '/api/v1/cs/overview', undefined, admin);
   assert.ok(after.body.changes.some(c => c.note === 'Owner asked; state rules checked' && c.change.delivery === true));
   await json('PUT', '/api/v1/stores/1/features', { delivery: false, note: 'Turned back off after the test' }, admin);
+});
+
+// ---------- sales wait for confirmed state rules ----------
+test('no sales until Green Spot confirms a store\'s rules, with the figures and the official source', async () => {
+  delete process.env.SALES_RULES_CHECK;
+  try {
+    const made = (await json('POST', '/api/v1/stores', { name: 'Gate Test', state: 'NY' }, admin)).body;
+    await json('POST', '/api/v1/inventory', { sku: 'GATE-1', strain: 'Gate Lot', quantity: 100, price: 10, labResult: 'Pass', storeId: made.id }, admin);
+    const sell = () => json('POST', '/api/v1/checkout', { items: ['GATE-1'], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id }, admin);
+    const blocked = await sell();
+    assert.strictEqual(blocked.status, 409);
+    assert.match(blocked.body.error, /not open/);
+    const owner = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+    const ownerTry = await json('PUT', `/api/v1/stores/${made.id}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 28, taxRate: 0.13, source: 'https://cannabis.ny.gov/adult-use' }, bearer(owner.body.token));
+    assert.strictEqual(ownerTry.status, 401, 'owners cannot confirm rules');
+    const noSource = await json('PUT', `/api/v1/stores/${made.id}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 28, taxRate: 0.13, source: 'cannabis.ny.gov' }, admin);
+    assert.strictEqual(noSource.status, 400, 'a source link is required');
+    const badTax = await json('PUT', `/api/v1/stores/${made.id}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 28, taxRate: 13, source: 'https://cannabis.ny.gov/adult-use' }, admin);
+    assert.strictEqual(badTax.status, 400, 'tax is a fraction, so 13 is refused');
+    const ok = await json('PUT', `/api/v1/stores/${made.id}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 28, taxRate: 0.13, source: 'https://cannabis.ny.gov/adult-use', note: 'Checked the source on the 19th' }, admin);
+    assert.strictEqual(ok.status, 200);
+    assert.strictEqual(ok.body.rules.verified, true);
+    assert.strictEqual(ok.body.rules.taxRate, 0.13);
+    assert.strictEqual(ok.body.salesOpen, true);
+    const sale = await sell();
+    assert.strictEqual(sale.status, 200, JSON.stringify(sale.body));
+    assert.strictEqual(sale.body.taxRate, 0.13, 'the confirmed rate is used');
+    const moved = await json('PUT', `/api/v1/stores/${made.id}`, { state: 'FL' }, admin);
+    assert.strictEqual(moved.status, 200);
+    assert.strictEqual(moved.body.salesOpen, false, 'a new state needs its rules confirmed again');
+  } finally {
+    process.env.SALES_RULES_CHECK = 'off';
+  }
 });
