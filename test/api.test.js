@@ -92,7 +92,7 @@ test('dashboard numbers are computed from stored sales, and demo data is labelle
   assert.ok(r.body.kpis.transactionsToday >= 3, 'seeded demo sales should count for today');
   assert.ok(r.body.kpis.salesToday > 0);
   assert.ok(r.body.kpis.averageBasket > 0);
-  assert.ok(r.body.dataNote && r.body.dataNote.toLowerCase().includes('demo'));
+  assert.ok(r.body.dataNote && r.body.dataNote.toLowerCase().includes('sample'));
   assert.ok(Array.isArray(r.body.attention));
 });
 
@@ -152,6 +152,60 @@ test('compliance and marketing responses are labelled as placeholders', async ()
   assert.strictEqual(c.body.placeholder, true);
   const m = await json('GET', '/api/marketing/insights', undefined, admin);
   assert.ok(m.body.estimatedMonthlyLift.includes('placeholder'));
+});
+
+// ---------- lab status blocks sales and hides lots from the public list ----------
+test('lots that failed lab testing cannot be sold', async () => {
+  const r = await json('POST', '/api/v1/checkout', { items: ['Lemon Cherry Gelato'], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(r.status, 409);
+  assert.ok(r.body.error.includes('not cleared for sale'));
+});
+
+test('lots still pending lab results cannot be sold', async () => {
+  const r = await json('POST', '/api/v1/checkout', { items: ['Pineapple Express'], paymentMethod: 'cash' }, admin);
+  assert.strictEqual(r.status, 409);
+});
+
+test('public lot list hides lots that are not lab-cleared', async () => {
+  const r = await json('GET', '/api/grower/lots');
+  assert.ok(!r.body.some(l => l.strain === 'Lemon Cherry Gelato'));
+  assert.ok(!r.body.some(l => l.strain === 'Pineapple Express'));
+  assert.ok(r.body.some(l => l.strain === 'Blue Dream'));
+});
+
+// ---------- sample data toggle ----------
+test('sample data loads by default with lots, customers and sales', async () => {
+  const s = await json('GET', '/api/v1/data/status', undefined, admin);
+  assert.strictEqual(s.body.demoLoaded, true);
+  assert.ok(s.body.demoCounts.lots >= 8);
+  assert.ok(s.body.demoCounts.customers >= 6);
+  assert.ok(s.body.demoCounts.orders >= 20);
+});
+
+test('removing sample data leaves real records alone, and loading it again restores it', async () => {
+  // A real (non-demo) lot added by staff must survive removing the sample data.
+  await json('POST', '/api/grower/lots', { strain: 'Real Lot', quantity: 300, price: 10 }, admin);
+
+  const off = await json('PUT', '/api/v1/data/demo', { enabled: false }, admin);
+  assert.strictEqual(off.body.demoLoaded, false);
+  assert.strictEqual(off.body.demoCounts.lots, 0);
+  const lots = (await json('GET', '/api/v1/inventory')).body;
+  assert.ok(lots.some(l => l.strain === 'Real Lot'), 'real lot must remain');
+  assert.ok(!lots.some(l => l.demo), 'no sample lots should remain');
+
+  const on = await json('PUT', '/api/v1/data/demo', { enabled: true }, admin);
+  assert.strictEqual(on.body.demoLoaded, true);
+  assert.ok((await json('GET', '/api/v1/inventory')).body.some(l => l.strain === 'Blue Dream'));
+});
+
+test('sample data toggle rejects a missing or non-boolean value', async () => {
+  const r = await json('PUT', '/api/v1/data/demo', { enabled: 'yes' }, admin);
+  assert.strictEqual(r.status, 400);
+});
+
+test('sample data toggle requires the admin token', async () => {
+  const r = await json('PUT', '/api/v1/data/demo', { enabled: false });
+  assert.strictEqual(r.status, 401);
 });
 
 // ---------- public pickup still works ----------

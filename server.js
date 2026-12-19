@@ -4,6 +4,7 @@ const cors = require('cors');
 const path = require('path');
 const crypto = require('crypto');
 const { listSettings, saveSection, testSection } = require('./lib/settings');
+const { buildDemoDataset } = require('./lib/demo');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -36,41 +37,45 @@ const TAX_TABLE = {
 };
 const PAYMENT_METHODS = ['cash', 'pin_debit', 'ach'];
 const DEFAULT_UNIT_GRAMS = 3.5; // assumed sale unit when a line gives no weight
+const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or listed
 
 // ========== PRODUCT DATA MODELS (Postgres-ready) ==========
-let inventory = [
-  { id: 1, sku: 'BD-001', strain: 'Blue Dream', category: 'Flower', batchId: 'BATCH-BD-042', quantity: 420, price: 12.00, thc: 22.5, cbd: 0.4, terpenes: 'Myrcene, Pinene', labResult: 'Pass', location: 'Vault A', notes: 'special' },
-  { id: 2, sku: 'OG-002', strain: 'OG Kush', category: 'Flower', batchId: 'BATCH-OG-031', quantity: 310, price: 14.50, thc: 24.1, cbd: 0.2, terpenes: 'Limonene, Caryophyllene', labResult: 'Pass', location: 'Vault A', notes: '' },
-  { id: 3, sku: 'GE-003', strain: 'Gelato', category: 'Flower', batchId: 'BATCH-GE-018', quantity: 180, price: 16.00, thc: 26.0, cbd: 0.1, terpenes: 'Caryophyllene, Linalool', labResult: 'Pass', location: 'Vault B', notes: 'special' }
-];
-
-let customers = [
-  { id: 1, name: 'Alex', phone: '555-0101', pastPurchases: ['Blue Dream', 'Gelato'], loyaltyPoints: 240, lastVisit: '2026-12-15' },
-  { id: 2, name: 'Sam', phone: '555-0102', pastPurchases: ['OG Kush'], loyaltyPoints: 85, lastVisit: '2026-12-10' },
-  { id: 3, name: 'Jordan', phone: '555-0103', pastPurchases: ['Blue Dream', 'OG Kush'], loyaltyPoints: 160, lastVisit: '2026-12-12' }
-];
-
+// Demo records carry demo: true and can be removed without touching real data.
+let inventory = [];
+let customers = [];
 let orders = [];
+let campaigns = [];
 let nextOrderId = 1;
 let nextSpot = 1;
+let nextInventoryId = 1;
+let nextCustomerId = 1;
 
-// Demo sales so the dashboard has something to show. Flagged demo:true and labelled in the UI.
-// Remove once the POS is connected to real sales.
-(function seedDemoSales() {
-  const now = new Date().toISOString();
-  const demo = [
-    { items: [{ sku: 'BD-001', strain: 'Blue Dream', grams: 3.5, price: 12.00 }], subtotal: 12.00, paymentMethod: 'pin_debit' },
-    { items: [{ sku: 'GE-003', strain: 'Gelato', grams: 3.5, price: 16.00 }, { sku: 'OG-002', strain: 'OG Kush', grams: 3.5, price: 14.50 }], subtotal: 30.50, paymentMethod: 'cash' },
-    { items: [{ sku: 'OG-002', strain: 'OG Kush', grams: 3.5, price: 14.50 }], subtotal: 14.50, paymentMethod: 'ach' },
-  ];
-  demo.forEach(d => {
-    const tax = Math.round(d.subtotal * 0.15 * 100) / 100;
-    orders.push({ id: nextOrderId++, spotNumber: nextSpot++, items: d.items, subtotal: d.subtotal, tax, total: Math.round((d.subtotal + tax) * 100) / 100,
-      paymentMethod: d.paymentMethod, status: 'completed', taxRateVerified: false, demo: true, createdAt: now });
-  });
-})();
-let campaigns = [];
-let nextInventoryId = 4;
+function removeDemoRecords() {
+  inventory = inventory.filter(i => !i.demo);
+  customers = customers.filter(c => !c.demo);
+  orders = orders.filter(o => !o.demo);
+}
+
+function loadDemoRecords() {
+  removeDemoRecords();
+  const d = buildDemoDataset();
+  d.lots.forEach(l => inventory.push({ id: nextInventoryId++, ...l }));
+  d.customers.forEach(c => customers.push({ id: nextCustomerId++, ...c }));
+  d.sales.forEach(s => orders.push({ id: nextOrderId++, spotNumber: nextSpot++, ...s }));
+  d.pickups.forEach(p => orders.push({
+    id: nextOrderId++, spotNumber: nextSpot++, status: p.status, arrived: p.arrived,
+    customerId: null, items: [], createdAt: new Date().toISOString(), demo: true,
+  }));
+}
+
+function dataStatus() {
+  const demoCount = list => list.filter(x => x.demo).length;
+  return {
+    demoLoaded: demoCount(inventory) > 0 || demoCount(orders) > 0,
+    counts: { lots: inventory.length, customers: customers.length, orders: orders.length },
+    demoCounts: { lots: demoCount(inventory), customers: demoCount(customers), orders: demoCount(orders) },
+  };
+}
 
 // ========== OPEN API ==========
 app.get('/api/v1/health', (req, res) => res.json({ status: 'ok', product: 'Green Spot', version: '1.0' }));
@@ -94,6 +99,15 @@ app.get('/api/v1/customers/:id', requireAdmin, (req, res) => {
   res.json(c || { error: 'Not found' });
 });
 
+// ========== SAMPLE DATA (staff) ==========
+app.get('/api/v1/data/status', requireAdmin, (req, res) => res.json(dataStatus()));
+app.put('/api/v1/data/demo', requireAdmin, (req, res) => {
+  if (req.body && req.body.enabled === true) loadDemoRecords();
+  else if (req.body && req.body.enabled === false) removeDemoRecords();
+  else return res.status(400).json({ error: 'Body must include enabled: true or false' });
+  res.json(dataStatus());
+});
+
 // ========== REGISTER / CHECKOUT ==========
 // All-or-nothing: every line is validated before any stock is removed.
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
@@ -107,7 +121,7 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
     return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
   }
 
-  // 1) Validate and total up grams needed per inventory item.
+  // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
   const needed = new Map(); // inventory item -> grams
   const lines = [];
   for (const raw of items) {
@@ -115,6 +129,9 @@ app.post('/api/v1/checkout', requireAdmin, (req, res) => {
     const grams = typeof raw === 'object' && raw && Number(raw.grams) > 0 ? Number(raw.grams) : DEFAULT_UNIT_GRAMS;
     const inv = inventory.find(i => i.sku === key || i.strain === key);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
+    if (inv.labResult && inv.labResult !== LAB_CLEARED) {
+      return res.status(409).json({ error: `${inv.strain} is not cleared for sale (lab result: ${inv.labResult})` });
+    }
     needed.set(inv, (needed.get(inv) || 0) + grams);
     lines.push({ inv, grams });
   }
@@ -212,10 +229,13 @@ app.post('/api/v1/sync', (req, res) => {
 });
 
 // ========== GROWER / LOYALTY (existing) ==========
-app.get('/api/grower/lots', (req, res) => res.json(inventory.map(i => ({
-  id: i.id, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
-  image: 'https://images.unsplash.com/photo-1603909223429-69bb7101f420?w=400'
-}))));
+// Public lot list: only lab-cleared lots, so quarantined or failed product is never shown.
+app.get('/api/grower/lots', (req, res) => res.json(inventory
+  .filter(i => !i.labResult || i.labResult === LAB_CLEARED)
+  .map(i => ({
+    id: i.id, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
+    image: null,
+  }))));
 
 app.post('/api/grower/lots', requireAdmin, (req, res) => {
   const item = { id: nextInventoryId++, sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
@@ -275,22 +295,27 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
   const lowStock = inventory.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
   const openPickups = orders.filter(o => o.spotNumber && o.status !== 'completed' && o.status !== 'fulfilled').length;
-  const untestedLots = inventory.filter(i => i.labResult && i.labResult !== 'Pass').map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
+  const untestedLots = inventory.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
   const attention = [];
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
   if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
   untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
+  const demo = dataStatus().demoLoaded;
   res.json({
     date: today,
     kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: inventory.length },
     attention,
     lowStock,
-    dataNote: orders.some(o => o.demo) ? 'Includes demo sales for preview. Connect the POS to see live numbers.' : null,
+    dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
   });
 });
 
+// ========== STARTUP ==========
+// Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
+if (process.env.DEMO_DATA !== 'off') loadDemoRecords();
+
 // Export for tests. Only listen when run directly.
-module.exports = { app, requireAdmin };
+module.exports = { app, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus };
 
 if (require.main === module) {
   app.listen(port, () => console.log('Green Spot product server on port ' + port));

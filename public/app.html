@@ -342,6 +342,20 @@
       <section class="view" id="v-settings">
         <div class="top">
           <div><h2>Connections</h2><div class="sub">Keys are encrypted on the server and shown masked. Nothing is connected until a live test passes.</div></div>
+        <div class="card" style="margin-bottom:1rem;">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <h3>Sample data</h3>
+              <div class="hint" style="margin:0;">Lots, customers and sales used to preview the dashboard. Removing it keeps any real records you have added.</div>
+            </div>
+            <div class="row">
+              <span class="pill off" id="sampleState">Checking…</span>
+              <button class="btn" id="sampleLoad" onclick="setSample(true)">Load sample data</button>
+              <button class="btn ghost" id="sampleClear" onclick="setSample(false)">Remove sample data</button>
+            </div>
+          </div>
+          <div class="unit" id="sampleCounts" style="margin-top:.6rem;"></div>
+        </div>
         </div>
         <div class="grid cols-2">
           <div class="stack">
@@ -547,12 +561,17 @@
   async function loadProducts() {
     const r = await api('/api/v1/inventory');
     PRODUCTS = r.data || [];
-    $('prodGrid').innerHTML = PRODUCTS.map(p => `
-      <button class="prod" onclick="addToCart('${esc(p.sku)}')" ${p.quantity < UNIT_G ? 'disabled style="opacity:.5"' : ''}>
+    $('prodGrid').innerHTML = PRODUCTS.map(p => {
+      const blocked = p.labResult && p.labResult !== 'Pass';
+      const out = p.quantity < UNIT_G;
+      const why = blocked ? `Lab: ${esc(p.labResult)}` : out ? 'Out of stock' : `${esc(p.thc)}% THC · ${p.quantity} g left`;
+      return `
+      <button class="prod" onclick="addToCart('${esc(p.sku)}')" ${blocked || out ? 'disabled style="opacity:.5"' : ''}>
         <b>${esc(p.strain)}</b>
-        <small>${esc(p.thc)}% THC · ${p.quantity} g left</small>
+        <small>${why}</small>
         <div style="margin-top:.4rem;font-weight:800;">${money(p.price)} <span class="unit">/ unit</span></div>
-      </button>`).join('');
+      </button>`;
+    }).join('');
     renderCart();
   }
   function addToCart(sku) {
@@ -719,6 +738,7 @@
 
   // ---------- settings ----------
   async function loadSettings() {
+    loadSampleStatus();
     const r = await api('/api/v1/settings');
     if (!r.ok) return;
     for (const s of r.data) {
@@ -736,6 +756,27 @@
   async function testSection(section, statusId) {
     const r = await api('/api/v1/settings/' + section + '/test', { method: 'POST' });
     $(statusId).textContent = r.ok ? r.data.message : 'Test failed: ' + (r.data && r.data.error || r.status);
+  }
+
+  // ---------- sample data ----------
+  async function loadSampleStatus() {
+    const r = await api('/api/v1/data/status');
+    if (!r.ok) return;
+    const s = r.data;
+    $('sampleState').textContent = s.demoLoaded ? 'Sample data on' : 'Sample data off';
+    $('sampleState').className = 'pill ' + (s.demoLoaded ? 'demo' : 'off');
+    $('sampleLoad').disabled = s.demoLoaded;
+    $('sampleClear').disabled = !s.demoLoaded;
+    $('sampleCounts').textContent = `Sample: ${s.demoCounts.lots} lots, ${s.demoCounts.customers} customers, ${s.demoCounts.orders} orders · Total in system: ${s.counts.lots} lots, ${s.counts.customers} customers, ${s.counts.orders} orders`;
+  }
+  async function setSample(enabled) {
+    const r = await api('/api/v1/data/demo', { method: 'PUT', body: JSON.stringify({ enabled }) });
+    if (!r.ok) { toast('Could not change sample data'); return; }
+    toast(enabled ? 'Sample data loaded' : 'Sample data removed');
+    loadSampleStatus();
+    loadOverview();
+    loadCustomers();
+    loadProducts();
   }
 
   // ---------- boot ----------
