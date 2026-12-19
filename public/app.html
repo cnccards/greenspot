@@ -3,77 +3,89 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Green Spot Dashboard</title>
+  <title>Green Spot — Loyalty & Sales</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: #f4f6f8; color: #1a1a1a; }
     .topbar { background: #1b4332; color: white; padding: 0.8rem 1.5rem; display: flex; justify-content: space-between; align-items: center; }
-    .logo { font-weight: 700; }
     .layout { display: flex; min-height: calc(100vh - 52px); }
-    .sidebar { width: 200px; background: #081c15; color: #d8f3dc; padding: 1rem 0; }
+    .sidebar { width: 210px; background: #081c15; color: #d8f3dc; padding: 1rem 0; }
     .sidebar a { display: block; padding: 0.65rem 1rem; color: #d8f3dc; text-decoration: none; font-size: 0.9rem; }
     .sidebar a.active, .sidebar a:hover { background: #1b4332; }
     .main { flex: 1; padding: 1.2rem; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.8rem; margin-bottom: 1.2rem; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.8rem; margin-bottom: 1rem; }
     .stat-card { background: white; padding: 0.9rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
     .stat-card h3 { font-size: 0.75rem; color: #666; text-transform: uppercase; }
-    .stat-card .value { font-size: 1.6rem; font-weight: 700; color: #2d6a4f; }
+    .stat-card .value { font-size: 1.5rem; font-weight: 700; color: #2d6a4f; }
     .card { background: white; border-radius: 10px; padding: 1rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
-    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 0.8rem; }
-    .product-card { background: white; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-    .product-card img { width: 100%; height: 120px; object-fit: cover; }
-    .product-card .info { padding: 0.6rem; }
-    .badge { background: #2d6a4f; color: white; font-size: 0.7rem; padding: 0.15rem 0.4rem; border-radius: 4px; }
+    .insight { background: #e8f5e9; padding: 0.8rem; border-radius: 8px; margin: 0.5rem 0; }
     button.primary { background: #2d6a4f; color: white; border: none; padding: 0.5rem 1rem; border-radius: 6px; cursor: pointer; }
     button.small { background: #2d6a4f; color: white; border: none; padding: 0.3rem 0.6rem; border-radius: 4px; cursor: pointer; font-size: 0.75rem; }
     .hidden { display: none; }
-    .insight { background: #e8f5e9; padding: 0.8rem; border-radius: 8px; margin: 0.5rem 0; }
-    input { padding: 0.5rem; margin: 0.3rem 0; width: 100%; border: 1px solid #ddd; border-radius: 6px; }
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.8rem; }
+    .product-card { background: white; border-radius: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .product-card img { width: 100%; height: 100px; object-fit: cover; }
+    .product-card .info { padding: 0.5rem; font-size: 0.85rem; }
+    .badge { background: #2d6a4f; color: white; font-size: 0.65rem; padding: 0.1rem 0.3rem; border-radius: 3px; }
+    input, select { padding: 0.5rem; margin: 0.3rem 0; width: 100%; border: 1px solid #ddd; border-radius: 6px; }
     @media (max-width: 700px) { .sidebar { display: none; } }
   </style>
 </head>
 <body>
   <div class="topbar">
-    <div class="logo">Green Spot</div>
-    <div><a href="/" style="color:#95d5b2; text-decoration:none;">Landing</a></div>
+    <div style="font-weight:700;">Green Spot</div>
+    <a href="/" style="color:#95d5b2; text-decoration:none;">Landing</a>
   </div>
   <div class="layout">
     <div class="sidebar">
       <a href="#" class="active" onclick="show('dashboard');return false;">Dashboard</a>
-      <a href="#" onclick="show('menu');return false;">Menu</a>
       <a href="#" onclick="show('loyalty');return false;">Loyalty & Marketing</a>
+      <a href="#" onclick="show('segments');return false;">Segments</a>
+      <a href="#" onclick="show('menu');return false;">Customer Menu</a>
       <a href="#" onclick="show('deals');return false;">Deal Review</a>
       <a href="#" onclick="show('pickup');return false;">Spot Pickup</a>
       <a href="#" onclick="show('grower');return false;">Grower Lots</a>
-      <a href="#" onclick="show('queue');return false;">Staff Queue</a>
     </div>
     <div class="main">
       <div id="dashboard">
         <h2 style="margin-bottom:1rem;">Dashboard</h2>
         <div class="stats">
-          <div class="stat-card"><h3>Discounted Sales</h3><div class="value">41%</div></div>
-          <div class="stat-card"><h3>Avg Order</h3><div class="value">$42.50</div></div>
           <div class="stat-card"><h3>Repeat Rate</h3><div class="value">38%</div></div>
+          <div class="stat-card"><h3>Est. Lift</h3><div class="value">+$4.2k</div></div>
           <div class="stat-card"><h3>Active Specials</h3><div class="value">3</div></div>
+          <div class="stat-card"><h3>Campaigns Sent</h3><div class="value" id="campCount">0</div></div>
         </div>
-        <div class="insight" id="insightBox">Loading insights...</div>
-      </div>
-
-      <div id="menu" class="hidden">
-        <h2 style="margin-bottom:1rem;">Customer Menu</h2>
-        <div class="product-grid" id="menuGrid"></div>
+        <div class="insight" id="insightBox">Loading...</div>
       </div>
 
       <div id="loyalty" class="hidden">
-        <h2 style="margin-bottom:1rem;">Loyalty & Personalized Specials</h2>
+        <h2>Loyalty & Personalized Specials</h2>
         <div class="card">
+          <label>Customer</label>
           <select id="custSelect" onchange="loadLoyalty()">
-            <option>Alex</option>
-            <option>Sam</option>
-            <option>Jordan</option>
+            <option>Alex</option><option>Sam</option><option>Jordan</option><option>Taylor</option>
           </select>
-          <div id="loyaltyResult" style="margin-top:1rem;"></div>
+          <div id="loyaltyResult"></div>
+          <button class="primary" style="margin-top:0.8rem;" onclick="sendSpecial()">Send Special to This Customer</button>
+          <div id="sendResult" style="margin-top:0.5rem; color:#2d6a4f;"></div>
         </div>
+      </div>
+
+      <div id="segments" class="hidden">
+        <h2>Customer Segments</h2>
+        <div class="card" id="segmentList"></div>
+      </div>
+
+      <div id="menu" class="hidden">
+        <h2>Customer Menu <small style="font-weight:normal;">(personalized view)</small></h2>
+        <div class="card">
+          <label>View as customer:</label>
+          <select id="menuCust" onchange="loadMenu()">
+            <option value="">Guest</option>
+            <option>Alex</option><option>Sam</option><option>Jordan</option>
+          </select>
+        </div>
+        <div class="product-grid" id="menuGrid"></div>
       </div>
 
       <div id="deals" class="hidden">
@@ -86,8 +98,8 @@
         <div class="card">
           <button class="primary" onclick="placeOrder()">Place Order</button>
           <div id="conf" class="hidden" style="margin-top:1rem;">
-            <strong>Spot <span id="spotNum"></span></strong>
-            <button class="primary" style="margin-top:0.5rem;" onclick="arrive()">I'm Here</button>
+            Spot <strong id="spotNum"></strong>
+            <button class="primary" style="margin-left:0.5rem;" onclick="arrive()">I'm Here</button>
             <div id="arriveMsg"></div>
           </div>
         </div>
@@ -99,15 +111,10 @@
           <input id="strain" placeholder="Strain">
           <input id="quantity" type="number" placeholder="Grams">
           <input id="price" type="number" step="0.01" placeholder="Price">
-          <input id="notes" placeholder="Notes (include 'special' for badge)">
-          <button class="primary" onclick="submitLot()">Submit</button>
+          <input id="notes" placeholder="Notes (add 'special')">
+          <button class="primary" onclick="submitLot()">Submit Lot</button>
           <div id="lotsList" style="margin-top:1rem;"></div>
         </div>
-      </div>
-
-      <div id="queue" class="hidden">
-        <h2>Staff Queue</h2>
-        <div class="card" id="queueList"></div>
       </div>
     </div>
   </div>
@@ -115,45 +122,74 @@
   <script>
     let currentSpot = null;
     function show(view) {
-      ['dashboard','menu','loyalty','deals','pickup','grower','queue'].forEach(v => document.getElementById(v).classList.toggle('hidden', v !== view));
+      ['dashboard','loyalty','segments','menu','deals','pickup','grower'].forEach(v => document.getElementById(v).classList.toggle('hidden', v !== view));
       document.querySelectorAll('.sidebar a').forEach(a => a.classList.remove('active'));
       event.target.classList.add('active');
-      if (view === 'menu') loadMenu();
+      if (view === 'dashboard') loadDashboard();
       if (view === 'loyalty') loadLoyalty();
+      if (view === 'segments') loadSegments();
+      if (view === 'menu') loadMenu();
       if (view === 'deals') loadDeals();
       if (view === 'grower') loadLots();
-      if (view === 'queue') loadQueue();
-      if (view === 'dashboard') loadInsight();
     }
-    async function loadInsight() {
-      const data = await (await fetch('/api/marketing/insights')).json();
-      document.getElementById('insightBox').innerHTML = `<strong>Marketing Insight:</strong> ${data.message}<br><br>${data.topOpportunity}`;
-    }
-    async function loadMenu() {
-      const lots = await (await fetch('/api/grower/lots')).json();
-      document.getElementById('menuGrid').innerHTML = lots.map(l => `
-        <div class="product-card">
-          <img src="${l.image || 'https://images.unsplash.com/photo-1603909223429-69bb7101f420?w=400'}" alt="">
-          <div class="info">
-            <strong>${l.strain}</strong><br>
-            $${l.price}/g ${l.notes && l.notes.toLowerCase().includes('special') ? '<span class="badge">Special</span>' : ''}
-          </div>
-        </div>
-      `).join('');
+    async function loadDashboard() {
+      const ins = await (await fetch('/api/marketing/insights')).json();
+      document.getElementById('insightBox').innerHTML = `<strong>${ins.message}</strong><br><br>${ins.topOpportunity}<br><br><em>${ins.estimatedMonthlyLift}</em>`;
+      const camps = await (await fetch('/api/campaigns')).json();
+      document.getElementById('campCount').innerText = camps.length;
     }
     async function loadLoyalty() {
       const cust = document.getElementById('custSelect').value;
       const data = await (await fetch(`/api/loyalty/${cust}`)).json();
-      let html = `<p><strong>Past purchases:</strong> ${data.past.join(', ') || 'None'}</p>`;
-      if (data.onSaleNow.length) {
-        html += `<div class="insight"><strong>On sale now (they bought before):</strong><br>${data.onSaleNow.map(l => l.strain).join(', ')}</div>`;
-      }
-      html += `<p style="margin-top:0.5rem;"><strong>Recommend:</strong> ${data.recommendations.map(l => l.strain).join(', ')}</p>`;
+      let html = `<p><strong>Bought before:</strong> ${data.past.join(', ') || 'None'}</p>`;
+      if (data.onSaleNow.length) html += `<div class="insight">On sale now: ${data.onSaleNow.map(l => l.strain).join(', ')}</div>`;
+      html += `<p>Also recommend: ${data.recommendations.map(l => l.strain).join(', ')}</p>`;
       document.getElementById('loyaltyResult').innerHTML = html;
+    }
+    async function sendSpecial() {
+      const cust = document.getElementById('custSelect').value;
+      const res = await fetch('/api/campaigns', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ type: 'personalized', audience: cust, message: 'Special on items you love' }) });
+      const data = await res.json();
+      document.getElementById('sendResult').innerText = `Sent! Estimated lift: ${data.estimatedLift}`;
+      loadDashboard();
+    }
+    async function loadSegments() {
+      const segs = await (await fetch('/api/segments')).json();
+      document.getElementById('segmentList').innerHTML = segs.map(s => `
+        <div style="padding:0.6rem 0; border-bottom:1px solid #eee;">
+          <strong>${s.name}</strong> — bought ${s.past.join(', ')} 
+          ${s.onSaleCount ? `<span style="color:#2d6a4f;">(${s.onSaleCount} on special)</span>` : ''}
+          <button class="small" style="margin-left:0.5rem;" onclick="sendToSegment('${s.name}')">Send Special</button>
+        </div>
+      `).join('');
+    }
+    async function sendToSegment(name) {
+      await fetch('/api/campaigns', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ type: 'segment', audience: name }) });
+      alert(`Special sent to ${name}`);
+      loadDashboard();
+    }
+    async function loadMenu() {
+      const cust = document.getElementById('menuCust').value;
+      const lots = await (await fetch('/api/grower/lots')).json();
+      let past = [];
+      if (cust) {
+        const loy = await (await fetch(`/api/loyalty/${cust}`)).json();
+        past = loy.past;
+      }
+      document.getElementById('menuGrid').innerHTML = lots.map(l => {
+        const personal = past.includes(l.strain) && (l.notes || '').toLowerCase().includes('special');
+        return `<div class="product-card">
+          <img src="${l.image || 'https://images.unsplash.com/photo-1603909223429-69bb7101f420?w=400'}">
+          <div class="info">
+            <strong>${l.strain}</strong><br>$${l.price}/g
+            ${personal ? '<br><span class="badge">You bought this — on special!</span>' : (l.notes && l.notes.toLowerCase().includes('special') ? '<span class="badge">Special</span>' : '')}
+          </div>
+        </div>`;
+      }).join('');
     }
     async function loadDeals() {
       const lots = await (await fetch('/api/grower/lots')).json();
-      document.getElementById('dealList').innerHTML = lots.map(l => `<div style="padding:0.5rem 0; border-bottom:1px solid #eee;">${l.strain} — ${l.notes || 'Regular'} <button class="small" onclick="alert('Deal activated — now showing on menu')">Activate</button></div>`).join('');
+      document.getElementById('dealList').innerHTML = lots.map(l => `<div style="padding:0.5rem 0;border-bottom:1px solid #eee;">${l.strain} — ${l.notes || ''} <button class="small" onclick="alert('Activated')">Activate</button></div>`).join('');
     }
     async function placeOrder() {
       const data = await (await fetch('/api/orders', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'})).json();
@@ -163,25 +199,20 @@
     }
     async function arrive() {
       await fetch('/api/orders/arrive', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({spotNumber: currentSpot})});
-      document.getElementById('arriveMsg').innerText = 'Staff notified!';
+      document.getElementById('arriveMsg').innerText = 'Staff notified';
     }
     async function submitLot() {
       const lot = { strain: document.getElementById('strain').value, quantity: +document.getElementById('quantity').value, price: +document.getElementById('price').value, notes: document.getElementById('notes').value };
       if (!lot.strain) return;
       await fetch('/api/grower/lots', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(lot)});
-      ['strain','quantity','price','notes'].forEach(id => document.getElementById(id).value = '');
+      ['strain','quantity','price','notes'].forEach(id => document.getElementById(id).value='');
       loadLots();
     }
     async function loadLots() {
       const lots = await (await fetch('/api/grower/lots')).json();
       document.getElementById('lotsList').innerHTML = lots.map(l => `<div>${l.strain} — ${l.quantity}g</div>`).join('');
     }
-    async function loadQueue() {
-      const orders = await (await fetch('/api/orders')).json();
-      document.getElementById('queueList').innerHTML = orders.map(o => `<div style="padding:0.5rem; background:${o.arrived?'#e8f5e9':'#fff'}; margin:0.3rem 0; border-radius:6px;">Spot ${o.spotNumber} — ${o.status}</div>`).join('') || 'None';
-    }
     show('dashboard');
-    loadInsight();
   </script>
 </body>
 </html>
