@@ -102,14 +102,14 @@ test('customer accounts survive a restart and can still sign in', { skip: !DB &&
 
 test('the store profile and its state survive a restart', { skip: !DB && 'set TEST_DATABASE_URL' }, () => {
   runServer(`
-    await call('PUT', '/api/v1/store', { name: 'Persisted Store', state: 'FL' });
+    await call('PUT', '/api/v1/store', { name: 'Persisted Store', state: 'NJ' });
     result = {};
   `);
   const after = runServer(`
     const r = await call('GET', '/api/v1/store');
     result = { name: r.body.profile.name, state: r.body.profile.state, verified: r.body.rules.verified };
   `);
-  assert.strictEqual(after.state, 'FL');
+  assert.strictEqual(after.state, 'NJ');
   assert.strictEqual(after.name, 'Persisted Store');
   assert.strictEqual(after.verified, false);
 });

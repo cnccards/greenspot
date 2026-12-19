@@ -518,7 +518,7 @@ test('setup creates the company, first store and owner login, and only runs once
   const done = await json('POST', '/api/v1/setup', { setupCode: 'test-admin-token', companyName: 'Acme Cannabis', storeName: 'Downtown', state: 'NY', ownerName: 'Owner Person', email: 'owner@acme.example', password: 'owner-password-1' });
   assert.strictEqual(done.status, 201);
   assert.strictEqual(done.body.staff.role, 'owner');
-  const again = await json('POST', '/api/v1/setup', { setupCode: 'test-admin-token', companyName: 'Other Co', storeName: 'X', state: 'FL', ownerName: 'Someone', email: 'x@example.com', password: 'another-password' });
+  const again = await json('POST', '/api/v1/setup', { setupCode: 'test-admin-token', companyName: 'Other Co', storeName: 'X', state: 'NJ', ownerName: 'Someone', email: 'x@example.com', password: 'another-password' });
   assert.strictEqual(again.status, 409);
 });
 
@@ -573,7 +573,7 @@ test('the company keeps at least one active owner', async () => {
 });
 
 test('stock and sales in one store never show up in another store', async () => {
-  const second = await json('POST', '/api/v1/stores', { name: 'Uptown', state: 'FL' }, admin);
+  const second = await json('POST', '/api/v1/stores', { name: 'Uptown', state: 'NJ' }, admin);
   assert.strictEqual(second.status, 201);
   const sid = second.body.id;
   const lot = await json('POST', '/api/v1/inventory', { sku: 'UP-1', strain: 'Uptown Lot', quantity: 100, price: 11, labResult: 'Pass', storeId: sid }, admin);
@@ -597,7 +597,7 @@ test('reports can be broken down by store, and each store keeps its own state ru
   assert.ok(one.body.rows.every(r => r.items !== undefined));
   const stores = await json('GET', '/api/v1/stores', undefined, admin);
   const states = stores.body.map(s => s.state).sort();
-  assert.deepStrictEqual(states, ['FL', 'NY']);
+  assert.deepStrictEqual(states, ['NJ', 'NY']);
 });
 
 // ---------- store-restricted staff, sign-in protection, support switch ----------
@@ -948,7 +948,7 @@ test('customers see whether delivery is on, and delivery addresses must be in th
   const opts = await json('GET', '/api/account/options?storeId=1');
   assert.deepStrictEqual(opts.body, { delivery: true, storeState: 'NY', medical: false, medicalDelivery: false });
   const made = await json('POST', '/api/account/register', account('statecheck'));
-  const wrong = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Miami', zip: '33101', state: 'FL' }, storeId: 1 }, bearer(made.body.token));
+  const wrong = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Miami', zip: '33101', state: 'NJ' }, storeId: 1 }, bearer(made.body.token));
   assert.strictEqual(wrong.status, 400);
   await json('PUT', '/api/v1/stores/1/features', { delivery: false }, admin);
   assert.strictEqual((await json('GET', '/api/account/options?storeId=1')).body.delivery, false);
@@ -1018,7 +1018,7 @@ test('no sales until Green Spot confirms a store\'s rules, with the figures and 
     const sale = await sell();
     assert.strictEqual(sale.status, 200, JSON.stringify(sale.body));
     assert.strictEqual(sale.body.taxRate, 0.13, 'the confirmed rate is used');
-    const moved = await json('PUT', `/api/v1/stores/${made.id}`, { state: 'FL' }, admin);
+    const moved = await json('PUT', `/api/v1/stores/${made.id}`, { state: 'NJ' }, admin);
     assert.strictEqual(moved.status, 200);
     assert.strictEqual(moved.body.salesOpen, false, 'a new state needs its rules confirmed again');
   } finally {
@@ -1046,7 +1046,7 @@ test('confirmed rules copy to stores in the same state only, and store issues re
   try {
     const a = (await json('POST', '/api/v1/stores', { name: 'Copy A', state: 'NY' }, admin)).body;
     const b = (await json('POST', '/api/v1/stores', { name: 'Copy B', state: 'NY' }, admin)).body;
-    const c = (await json('POST', '/api/v1/stores', { name: 'Copy C', state: 'FL' }, admin)).body;
+    const c = (await json('POST', '/api/v1/stores', { name: 'Copy C', state: 'NJ' }, admin)).body;
     const rules = { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'checked' };
     assert.strictEqual((await json('PUT', `/api/v1/stores/${a.id}/rules`, rules, admin)).status, 200);
     const copy = await json('POST', '/api/v1/cs/rules/copy', { fromStoreId: a.id, toStoreIds: [b.id, c.id] }, admin);

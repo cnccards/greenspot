@@ -8,7 +8,7 @@ const { buildDemoDataset } = require('./lib/demo');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
-const { rulesFor, isStateCode, RESEARCH } = require('./lib/jurisdictions');
+const { rulesFor, isStateCode, RESEARCH, salesBlockedReason } = require('./lib/jurisdictions');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -884,6 +884,7 @@ function applyStoreFields(st, body) {
   const { name, state } = body || {};
   if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 80)) return 'Store name must be 1 to 80 characters';
   if (state !== undefined && state !== null && !isStateCode(state)) return 'Enter a two-letter US state code, such as NY';
+  if (state) { const blocked = salesBlockedReason(state); if (blocked) return blocked; }
   if (name !== undefined) st.name = name.trim();
   if (state !== undefined) {
     const next = state ? state.toUpperCase() : null;
@@ -913,6 +914,8 @@ app.post('/api/v1/setup', (req, res) => {
   if (typeof b.companyName !== 'string' || b.companyName.trim().length < 2 || b.companyName.length > 80) return res.status(400).json({ error: 'Enter your company name' });
   if (typeof b.storeName !== 'string' || !b.storeName.trim() || b.storeName.length > 80) return res.status(400).json({ error: 'Enter a name for your first store' });
   if (!isStateCode(b.state)) return res.status(400).json({ error: 'Enter a two-letter US state code, such as NY' });
+  const blockedState = salesBlockedReason(b.state);
+  if (blockedState) return res.status(400).json({ error: blockedState });
   if (typeof b.ownerName !== 'string' || b.ownerName.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
   if (!validEmail(b.email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof b.password !== 'string' || b.password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
