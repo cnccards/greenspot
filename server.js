@@ -53,6 +53,22 @@ let customers = [
 let orders = [];
 let nextOrderId = 1;
 let nextSpot = 1;
+
+// Demo sales so the dashboard has something to show. Flagged demo:true and labelled in the UI.
+// Remove once the POS is connected to real sales.
+(function seedDemoSales() {
+  const now = new Date().toISOString();
+  const demo = [
+    { items: [{ sku: 'BD-001', strain: 'Blue Dream', grams: 3.5, price: 12.00 }], subtotal: 12.00, paymentMethod: 'pin_debit' },
+    { items: [{ sku: 'GE-003', strain: 'Gelato', grams: 3.5, price: 16.00 }, { sku: 'OG-002', strain: 'OG Kush', grams: 3.5, price: 14.50 }], subtotal: 30.50, paymentMethod: 'cash' },
+    { items: [{ sku: 'OG-002', strain: 'OG Kush', grams: 3.5, price: 14.50 }], subtotal: 14.50, paymentMethod: 'ach' },
+  ];
+  demo.forEach(d => {
+    const tax = Math.round(d.subtotal * 0.15 * 100) / 100;
+    orders.push({ id: nextOrderId++, spotNumber: nextSpot++, items: d.items, subtotal: d.subtotal, tax, total: Math.round((d.subtotal + tax) * 100) / 100,
+      paymentMethod: d.paymentMethod, status: 'completed', taxRateVerified: false, demo: true, createdAt: now });
+  });
+})();
 let campaigns = [];
 let nextInventoryId = 4;
 
@@ -71,8 +87,9 @@ app.post('/api/v1/inventory', requireAdmin, (req, res) => {
   res.json(item);
 });
 
-app.get('/api/v1/customers', (req, res) => res.json(customers));
-app.get('/api/v1/customers/:id', (req, res) => {
+// Customer records hold personal data (names, phones), so they are staff-only.
+app.get('/api/v1/customers', requireAdmin, (req, res) => res.json(customers));
+app.get('/api/v1/customers/:id', requireAdmin, (req, res) => {
   const c = customers.find(x => x.id == req.params.id || x.name === req.params.id);
   res.json(c || { error: 'Not found' });
 });
@@ -80,7 +97,7 @@ app.get('/api/v1/customers/:id', (req, res) => {
 // ========== REGISTER / CHECKOUT ==========
 // All-or-nothing: every line is validated before any stock is removed.
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
-app.post('/api/v1/checkout', (req, res) => {
+app.post('/api/v1/checkout', requireAdmin, (req, res) => {
   const { items, customerId, paymentMethod, jurisdiction } = req.body || {};
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items must be a non-empty array' });
@@ -136,12 +153,12 @@ app.post('/api/v1/checkout', (req, res) => {
   res.json(order);
 });
 
-app.get('/api/v1/orders', (req, res) => res.json(orders));
+app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders));
 
 // ========== COMPLIANCE ==========
 // Placeholder: assumes 3.5 g per item against a 28 g limit, and treats any known customer as ID-verified.
 // Replace with rolling purchase history and a real ID verification provider.
-app.post('/api/v1/compliance/check', (req, res) => {
+app.post('/api/v1/compliance/check', requireAdmin, (req, res) => {
   const { customerId, items } = req.body || {};
   const customer = customers.find(c => c.id == customerId);
   const totalGrams = (items || []).length * DEFAULT_UNIT_GRAMS;
@@ -156,7 +173,7 @@ app.post('/api/v1/compliance/check', (req, res) => {
 });
 
 // ========== NATIVE AI ==========
-app.get('/api/v1/ai/suggestions', (req, res) => {
+app.get('/api/v1/ai/suggestions', requireAdmin, (req, res) => {
   const lowStock = inventory.filter(i => i.quantity < 200);
   const specials = inventory.filter(i => (i.notes || '').includes('special'));
   res.json({
@@ -206,14 +223,14 @@ app.post('/api/grower/lots', requireAdmin, (req, res) => {
   res.json(item);
 });
 
-app.get('/api/loyalty/:customer', (req, res) => {
+app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   const c = customers.find(x => x.name === req.params.customer);
   const past = c ? c.pastPurchases : [];
   const onSale = inventory.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
   res.json({ past, onSaleNow: onSale, recommendations: inventory.filter(i => !past.includes(i.strain)).slice(0, 2) });
 });
 
-app.get('/api/segments', (req, res) => {
+app.get('/api/segments', requireAdmin, (req, res) => {
   res.json(customers.map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
@@ -223,9 +240,9 @@ app.post('/api/campaigns', requireAdmin, (req, res) => {
   res.json(camp);
 });
 
-app.get('/api/campaigns', (req, res) => res.json(campaigns));
+app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns));
 
-app.get('/api/marketing/insights', (req, res) => {
+app.get('/api/marketing/insights', requireAdmin, (req, res) => {
   res.json({
     message: 'Customers who bought Blue Dream return more often when it is on special.',
     topOpportunity: 'Target past Blue Dream buyers with current specials.',
@@ -240,13 +257,37 @@ app.post('/api/orders', (req, res) => {
   res.json({ spotNumber, orderId: order.id });
 });
 
-app.post('/api/orders/arrive', (req, res) => {
+app.post('/api/orders/arrive', requireAdmin, (req, res) => {
   const order = orders.find(o => o.spotNumber == req.body.spotNumber);
   if (order) { order.arrived = true; order.status = 'arrived'; }
   res.json({ success: !!order });
 });
 
-app.get('/api/orders', (req, res) => res.json(orders));
+app.get('/api/orders', requireAdmin, (req, res) => res.json(orders));
+
+// ========== DASHBOARD SUMMARY (staff) ==========
+// Every number here is computed from stored data. Nothing is hardcoded.
+const LOW_STOCK_GRAMS = 200;
+app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const sales = orders.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
+  const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
+  const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
+  const lowStock = inventory.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
+  const openPickups = orders.filter(o => o.spotNumber && o.status !== 'completed' && o.status !== 'fulfilled').length;
+  const untestedLots = inventory.filter(i => i.labResult && i.labResult !== 'Pass').map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
+  const attention = [];
+  lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
+  if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
+  untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
+  res.json({
+    date: today,
+    kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: inventory.length },
+    attention,
+    lowStock,
+    dataNote: orders.some(o => o.demo) ? 'Includes demo sales for preview. Connect the POS to see live numbers.' : null,
+  });
+});
 
 // Export for tests. Only listen when run directly.
 module.exports = { app, requireAdmin };

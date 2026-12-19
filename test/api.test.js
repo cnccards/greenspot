@@ -25,6 +25,7 @@ const json = (method, path, body, headers = {}) => fetch(base + path, {
 }).then(async r => ({ status: r.status, body: await r.json() }));
 
 const admin = { 'X-Admin-Token': 'test-admin-token' };
+const stock = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
 
 // ---------- secrets ----------
 test('encrypt/decrypt round-trips and never stores plaintext', () => {
@@ -33,36 +34,72 @@ test('encrypt/decrypt round-trips and never stores plaintext', () => {
   assert.strictEqual(decryptSecret(token), 'super-secret-key');
 });
 
+// ---------- privacy: staff-only data ----------
+test('customer phone numbers and orders are not public', async () => {
+  assert.strictEqual((await json('GET', '/api/v1/customers')).status, 401);
+  assert.strictEqual((await json('GET', '/api/v1/customers/1')).status, 401);
+  assert.strictEqual((await json('GET', '/api/v1/orders')).status, 401);
+  assert.strictEqual((await json('GET', '/api/loyalty/Alex')).status, 401);
+  assert.strictEqual((await json('GET', '/api/segments')).status, 401);
+  assert.strictEqual((await json('GET', '/api/v1/dashboard')).status, 401);
+});
+
+test('staff can read customers with the admin token', async () => {
+  const r = await json('GET', '/api/v1/customers', undefined, admin);
+  assert.strictEqual(r.status, 200);
+  assert.ok(Array.isArray(r.body));
+});
+
+test('checkout requires the admin token', async () => {
+  const r = await json('POST', '/api/v1/checkout', { items: ['Gelato'] });
+  assert.strictEqual(r.status, 401);
+});
+
 // ---------- checkout ----------
 test('checkout decrements stock by grams and totals the sale', async () => {
-  const before = (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === 'OG-002').quantity;
-  const r = await json('POST', '/api/v1/checkout', { items: [{ sku: 'OG-002', grams: 7 }], paymentMethod: 'cash' });
+  const before = await stock('OG-002');
+  const r = await json('POST', '/api/v1/checkout', { items: [{ sku: 'OG-002', grams: 7 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 200);
   assert.strictEqual(r.body.items[0].grams, 7);
-  const after = (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === 'OG-002').quantity;
-  assert.strictEqual(after, before - 7);
+  assert.strictEqual(await stock('OG-002'), before - 7);
   assert.strictEqual(r.body.taxRateVerified, false);
 });
 
 test('checkout is all-or-nothing when one line has insufficient stock', async () => {
-  const beforeBD = (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === 'BD-001').quantity;
-  const r = await json('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 1 }, { sku: 'GE-003', grams: 99999 }], paymentMethod: 'cash' });
+  const beforeBD = await stock('BD-001');
+  const r = await json('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 1 }, { sku: 'GE-003', grams: 99999 }], paymentMethod: 'cash' }, admin);
   assert.strictEqual(r.status, 409);
-  const afterBD = (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === 'BD-001').quantity;
-  assert.strictEqual(afterBD, beforeBD, 'stock must not change when the sale fails');
+  assert.strictEqual(await stock('BD-001'), beforeBD, 'stock must not change when the sale fails');
 });
 
 test('checkout rejects unknown products and bad payment methods', async () => {
-  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: ['Nope'] })).status, 400);
-  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: ['Gelato'], paymentMethod: 'bitcoin' })).status, 400);
-  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: [] })).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: ['Nope'] }, admin)).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: ['Gelato'], paymentMethod: 'bitcoin' }, admin)).status, 400);
+  assert.strictEqual((await json('POST', '/api/v1/checkout', { items: [] }, admin)).status, 400);
 });
 
-// ---------- admin auth ----------
+// ---------- admin auth on writes ----------
 test('write endpoints reject requests without the admin token', async () => {
   assert.strictEqual((await json('POST', '/api/v1/inventory', { strain: 'X' })).status, 401);
   assert.strictEqual((await json('POST', '/api/v1/inventory', { strain: 'X' }, { 'X-Admin-Token': 'wrong' })).status, 401);
   assert.strictEqual((await json('GET', '/api/v1/settings')).status, 401);
+});
+
+// ---------- dashboard ----------
+test('dashboard numbers are computed from stored sales, and demo data is labelled', async () => {
+  const r = await json('GET', '/api/v1/dashboard', undefined, admin);
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.body.kpis.transactionsToday >= 3, 'seeded demo sales should count for today');
+  assert.ok(r.body.kpis.salesToday > 0);
+  assert.ok(r.body.kpis.averageBasket > 0);
+  assert.ok(r.body.dataNote && r.body.dataNote.toLowerCase().includes('demo'));
+  assert.ok(Array.isArray(r.body.attention));
+});
+
+test('low stock shows up in the dashboard attention list', async () => {
+  await json('POST', '/api/grower/lots', { strain: 'Test Low', quantity: 50, price: 9 }, admin);
+  const r = await json('GET', '/api/v1/dashboard', undefined, admin);
+  assert.ok(r.body.attention.some(a => a.kind === 'low_stock' && a.text.includes('Test Low')));
 });
 
 // ---------- settings ----------
@@ -111,8 +148,15 @@ test('saving a key fails safely when SETTINGS_ENCRYPTION_KEY is missing', async 
 
 // ---------- placeholders are labelled ----------
 test('compliance and marketing responses are labelled as placeholders', async () => {
-  const c = await json('POST', '/api/v1/compliance/check', { customerId: 1, items: ['a'] });
+  const c = await json('POST', '/api/v1/compliance/check', { customerId: 1, items: ['a'] }, admin);
   assert.strictEqual(c.body.placeholder, true);
-  const m = await json('GET', '/api/marketing/insights');
+  const m = await json('GET', '/api/marketing/insights', undefined, admin);
   assert.ok(m.body.estimatedMonthlyLift.includes('placeholder'));
+});
+
+// ---------- public pickup still works ----------
+test('public spot pickup still issues a spot number without staff access', async () => {
+  const r = await json('POST', '/api/orders', {});
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.body.spotNumber > 0);
 });
