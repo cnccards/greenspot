@@ -2,6 +2,14 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
+const { listSettings, saveSection, testSection } = require('./lib/settings');
+const { buildDemoDataset } = require('./lib/demo');
+const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
+const { findDuplicates, planMerge } = require('./lib/crm');
+const { salesReport, toCsv, reorderSuggestions } = require('./lib/reports');
+
+const round2 = n => Math.round(n * 100) / 100;
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -10,24 +18,73 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// ========== AUTH (admin token) ==========
+// Write endpoints and settings require X-Admin-Token to match ADMIN_TOKEN.
+// If ADMIN_TOKEN is not set, these endpoints refuse requests rather than run open.
+function requireAdmin(req, res, next) {
+  const expected = process.env.ADMIN_TOKEN;
+  if (!expected) return res.status(503).json({ error: 'ADMIN_TOKEN is not configured on the server' });
+  const given = req.get('X-Admin-Token') || '';
+  const a = Buffer.from(given), b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'Invalid or missing admin token' });
+  }
+  next();
+}
+
+const storeId = req => req.get('X-Store-Id') || 'default';
+
+// ========== TAX ==========
+// Placeholder rates only. Real cannabis tax rules vary by state and jurisdiction
+// (excise and sales tax), so every rate here must be verified before a real sale.
+const TAX_TABLE = {
+  PLACEHOLDER: { rate: 0.15, verified: false },
+};
+const PAYMENT_METHODS = ['cash', 'pin_debit', 'ach'];
+const DEFAULT_UNIT_GRAMS = 3.5; // assumed sale unit when a line gives no weight
+const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or listed
+
 // ========== PRODUCT DATA MODELS (Postgres-ready) ==========
-let inventory = [
-  { id: 1, sku: 'BD-001', strain: 'Blue Dream', category: 'Flower', batchId: 'BATCH-BD-042', quantity: 420, price: 12.00, thc: 22.5, cbd: 0.4, terpenes: 'Myrcene, Pinene', labResult: 'Pass', location: 'Vault A', notes: 'special' },
-  { id: 2, sku: 'OG-002', strain: 'OG Kush', category: 'Flower', batchId: 'BATCH-OG-031', quantity: 310, price: 14.50, thc: 24.1, cbd: 0.2, terpenes: 'Limonene, Caryophyllene', labResult: 'Pass', location: 'Vault A', notes: '' },
-  { id: 3, sku: 'GE-003', strain: 'Gelato', category: 'Flower', batchId: 'BATCH-GE-018', quantity: 180, price: 16.00, thc: 26.0, cbd: 0.1, terpenes: 'Caryophyllene, Linalool', labResult: 'Pass', location: 'Vault B', notes: 'special' }
-];
-
-let customers = [
-  { id: 1, name: 'Alex', phone: '555-0101', pastPurchases: ['Blue Dream', 'Gelato'], loyaltyPoints: 240, lastVisit: '2026-12-15' },
-  { id: 2, name: 'Sam', phone: '555-0102', pastPurchases: ['OG Kush'], loyaltyPoints: 85, lastVisit: '2026-12-10' },
-  { id: 3, name: 'Jordan', phone: '555-0103', pastPurchases: ['Blue Dream', 'OG Kush'], loyaltyPoints: 160, lastVisit: '2026-12-12' }
-];
-
+// Demo records carry demo: true and can be removed without touching real data.
+let inventory = [];
+let customers = [];
 let orders = [];
+let campaigns = [];
+let discounts = [];
 let nextOrderId = 1;
 let nextSpot = 1;
-let campaigns = [];
-let nextInventoryId = 4;
+let nextInventoryId = 1;
+let nextCustomerId = 1;
+let nextDiscountId = 1;
+
+function removeDemoRecords() {
+  inventory = inventory.filter(i => !i.demo);
+  customers = customers.filter(c => !c.demo);
+  orders = orders.filter(o => !o.demo);
+  discounts = discounts.filter(d => !d.demo);
+}
+
+function loadDemoRecords() {
+  removeDemoRecords();
+  const d = buildDemoDataset();
+  d.discounts.forEach(x => discounts.push({ id: nextDiscountId++, ...x }));
+  d.lots.forEach(l => inventory.push({ id: nextInventoryId++, ...l }));
+  d.customers.forEach(c => customers.push({ id: nextCustomerId++, ...c }));
+  d.sales.forEach(s => orders.push({ id: nextOrderId++, spotNumber: nextSpot++, ...s }));
+  d.pickups.forEach(p => orders.push({
+    id: nextOrderId++, spotNumber: nextSpot++, status: p.status, arrived: p.arrived,
+    customerId: null, items: [], createdAt: new Date().toISOString(), demo: true,
+  }));
+}
+
+function dataStatus() {
+  const demoCount = list => list.filter(x => x.demo).length;
+  return {
+    demoLoaded: demoCount(inventory) > 0 || demoCount(orders) > 0,
+    counts: { lots: inventory.length, customers: customers.length, orders: orders.length },
+    demoCounts: { lots: demoCount(inventory), customers: demoCount(customers), orders: demoCount(orders) },
+  };
+}
 
 // ========== OPEN API ==========
 app.get('/api/v1/health', (req, res) => res.json({ status: 'ok', product: 'Green Spot', version: '1.0' }));
@@ -38,40 +95,89 @@ app.get('/api/v1/inventory/:id', (req, res) => {
   res.json(item || { error: 'Not found' });
 });
 
-app.post('/api/v1/inventory', (req, res) => {
+app.post('/api/v1/inventory', requireAdmin, (req, res) => {
   const item = { id: nextInventoryId++, ...req.body };
   inventory.push(item);
   res.json(item);
 });
 
-app.get('/api/v1/customers', (req, res) => res.json(customers));
-app.get('/api/v1/customers/:id', (req, res) => {
-  const c = customers.find(x => x.id == req.params.id || x.name === req.params.id);
+// Customer records hold personal data (names, phones), so they are staff-only.
+app.get('/api/v1/customers', requireAdmin, (req, res) => res.json(customers));
+// Numeric ids only, so "duplicates" and other named routes are not read as a customer id.
+app.get('/api/v1/customers/:id(\\d+)', requireAdmin, (req, res) => {
+  const c = customers.find(x => x.id == req.params.id);
   res.json(c || { error: 'Not found' });
 });
 
+// ========== SAMPLE DATA (staff) ==========
+app.get('/api/v1/data/status', requireAdmin, (req, res) => res.json(dataStatus()));
+app.put('/api/v1/data/demo', requireAdmin, (req, res) => {
+  if (req.body && req.body.enabled === true) loadDemoRecords();
+  else if (req.body && req.body.enabled === false) removeDemoRecords();
+  else return res.status(400).json({ error: 'Body must include enabled: true or false' });
+  res.json(dataStatus());
+});
+
 // ========== REGISTER / CHECKOUT ==========
-app.post('/api/v1/checkout', (req, res) => {
-  const { items, customerId, paymentMethod } = req.body;
-  let subtotal = 0;
-  const lineItems = [];
-  (items || []).forEach(sku => {
-    const inv = inventory.find(i => i.sku === sku || i.strain === sku);
-    if (inv && inv.quantity > 0) {
-      subtotal += inv.price;
-      inv.quantity -= 1;
-      lineItems.push({ sku: inv.sku, strain: inv.strain, price: inv.price });
+// All-or-nothing: every line is validated before any stock is removed.
+// Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
+app.post('/api/v1/checkout', requireAdmin, (req, res) => {
+  const { items, customerId, paymentMethod, jurisdiction } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'items must be a non-empty array' });
+  }
+  const method = paymentMethod || 'cash';
+  if (!PAYMENT_METHODS.includes(method)) {
+    return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  }
+
+  // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
+  const needed = new Map(); // inventory item -> grams
+  const lines = [];
+  for (const raw of items) {
+    const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
+    const grams = typeof raw === 'object' && raw && Number(raw.grams) > 0 ? Number(raw.grams) : DEFAULT_UNIT_GRAMS;
+    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
+    if (inv.labResult && inv.labResult !== LAB_CLEARED) {
+      return res.status(409).json({ error: `${inv.strain} is not cleared for sale (lab result: ${inv.labResult})` });
     }
+    needed.set(inv, (needed.get(inv) || 0) + grams);
+    lines.push({ inv, grams });
+  }
+  for (const [inv, grams] of needed) {
+    if (inv.quantity < grams) {
+      return res.status(409).json({ error: `Insufficient stock for ${inv.strain}: ${inv.quantity}g available, ${grams}g requested` });
+    }
+  }
+
+  // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
+  const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: inv.price })), discounts);
+  let subtotal = 0, discountTotal = 0;
+  const lineItems = lines.map(({ inv, grams }, idx) => {
+    inv.quantity -= grams;
+    const d = decisions[idx];
+    subtotal += inv.price;
+    discountTotal += d.discount;
+    return { sku: inv.sku, strain: inv.strain, grams, price: inv.price, discount: d.discount, discountRule: d.ruleName };
   });
-  const tax = Math.round(subtotal * 0.15 * 100) / 100;
-  const total = subtotal + tax;
+  subtotal = round2(subtotal);
+  discountTotal = round2(discountTotal);
+  const netSubtotal = round2(subtotal - discountTotal);
+
+  const taxRule = TAX_TABLE[jurisdiction] || TAX_TABLE.PLACEHOLDER;
+  const tax = round2(netSubtotal * taxRule.rate);
+  const total = round2(netSubtotal + tax);
+
   const order = {
     id: nextOrderId++,
     spotNumber: nextSpot++,
     customerId,
     items: lineItems,
-    subtotal, tax, total,
-    paymentMethod: paymentMethod || 'cash',
+    subtotal, discount: discountTotal, tax, total,
+    taxRate: taxRule.rate,
+    taxRateVerified: taxRule.verified,
+    paymentMethod: method,
     status: 'completed',
     createdAt: new Date().toISOString()
   };
@@ -79,24 +185,27 @@ app.post('/api/v1/checkout', (req, res) => {
   res.json(order);
 });
 
-app.get('/api/v1/orders', (req, res) => res.json(orders));
+app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders));
 
 // ========== COMPLIANCE ==========
-app.post('/api/v1/compliance/check', (req, res) => {
-  const { customerId, items } = req.body;
+// Placeholder: assumes 3.5 g per item against a 28 g limit, and treats any known customer as ID-verified.
+// Replace with rolling purchase history and a real ID verification provider.
+app.post('/api/v1/compliance/check', requireAdmin, (req, res) => {
+  const { customerId, items } = req.body || {};
   const customer = customers.find(c => c.id == customerId);
-  const totalGrams = (items || []).length * 3.5;
+  const totalGrams = (items || []).length * DEFAULT_UNIT_GRAMS;
   const limit = 28;
   res.json({
     approved: totalGrams <= limit,
     purchaseLimitRemaining: Math.max(0, limit - totalGrams),
     idVerified: !!customer,
-    message: totalGrams <= limit ? 'Within limits' : 'Exceeds daily limit'
+    placeholder: true,
+    message: totalGrams <= limit ? 'Within limits (placeholder rules)' : 'Exceeds daily limit (placeholder rules)'
   });
 });
 
 // ========== NATIVE AI ==========
-app.get('/api/v1/ai/suggestions', (req, res) => {
+app.get('/api/v1/ai/suggestions', requireAdmin, (req, res) => {
   const lowStock = inventory.filter(i => i.quantity < 200);
   const specials = inventory.filter(i => (i.notes || '').includes('special'));
   res.json({
@@ -106,8 +215,22 @@ app.get('/api/v1/ai/suggestions', (req, res) => {
   });
 });
 
+// ========== SETTINGS (connections) ==========
+app.get('/api/v1/settings', requireAdmin, (req, res) => res.json(listSettings(storeId(req))));
+
+app.put('/api/v1/settings/:section', requireAdmin, (req, res) => {
+  const result = saveSection(storeId(req), req.params.section, req.body || {});
+  res.status(result.status).json(result.ok ? result.body : { error: result.error });
+});
+
+app.post('/api/v1/settings/:section/test', requireAdmin, (req, res) => {
+  const result = testSection(storeId(req), req.params.section);
+  res.status(result.status).json(result.ok ? result.body : { error: result.error });
+});
+
 // ========== DELIVERY ==========
-app.post('/api/v1/delivery', (req, res) => {
+// Stub: returns a demo manifest. Not connected to a routing provider yet.
+app.post('/api/v1/delivery', requireAdmin, (req, res) => {
   const delivery = { id: Date.now(), ...req.body, status: 'scheduled', manifest: 'DEMO-MANIFEST' };
   res.json(delivery);
 });
@@ -115,46 +238,50 @@ app.post('/api/v1/delivery', (req, res) => {
 app.get('/api/v1/delivery', (req, res) => res.json([{ id: 1, status: 'in_transit', driver: 'Driver A', eta: '25 min' }]));
 
 // ========== OFFLINE SYNC ==========
+// Stub: counts offline orders but does not persist them yet.
 app.post('/api/v1/sync', (req, res) => {
-  res.json({ synced: true, received: (req.body.offlineOrders || []).length });
+  res.json({ synced: true, received: (req.body.offlineOrders || []).length, persisted: false });
 });
 
 // ========== GROWER / LOYALTY (existing) ==========
-app.get('/api/grower/lots', (req, res) => res.json(inventory.map(i => ({
-  id: i.id, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
-  image: 'https://images.unsplash.com/photo-1603909223429-69bb7101f420?w=400'
-}))));
+// Public lot list: only lab-cleared lots, so quarantined or failed product is never shown.
+app.get('/api/grower/lots', (req, res) => res.json(inventory
+  .filter(i => !i.labResult || i.labResult === LAB_CLEARED)
+  .map(i => ({
+    id: i.id, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
+    image: null,
+  }))));
 
-app.post('/api/grower/lots', (req, res) => {
+app.post('/api/grower/lots', requireAdmin, (req, res) => {
   const item = { id: nextInventoryId++, sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
   res.json(item);
 });
 
-app.get('/api/loyalty/:customer', (req, res) => {
+app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   const c = customers.find(x => x.name === req.params.customer);
   const past = c ? c.pastPurchases : [];
   const onSale = inventory.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
   res.json({ past, onSaleNow: onSale, recommendations: inventory.filter(i => !past.includes(i.strain)).slice(0, 2) });
 });
 
-app.get('/api/segments', (req, res) => {
+app.get('/api/segments', requireAdmin, (req, res) => {
   res.json(customers.map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
-app.post('/api/campaigns', (req, res) => {
-  const camp = { id: campaigns.length + 1, ...req.body, sentAt: new Date().toISOString(), estimatedLift: '12-18%' };
+app.post('/api/campaigns', requireAdmin, (req, res) => {
+  const camp = { id: campaigns.length + 1, ...req.body, sentAt: new Date().toISOString(), estimatedLift: 'not calculated (placeholder)' };
   campaigns.push(camp);
   res.json(camp);
 });
 
-app.get('/api/campaigns', (req, res) => res.json(campaigns));
+app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns));
 
-app.get('/api/marketing/insights', (req, res) => {
+app.get('/api/marketing/insights', requireAdmin, (req, res) => {
   res.json({
     message: 'Customers who bought Blue Dream return more often when it is on special.',
     topOpportunity: 'Target past Blue Dream buyers with current specials.',
-    estimatedMonthlyLift: '+$4,200'
+    estimatedMonthlyLift: 'not calculated (placeholder)'
   });
 });
 
@@ -165,12 +292,125 @@ app.post('/api/orders', (req, res) => {
   res.json({ spotNumber, orderId: order.id });
 });
 
-app.post('/api/orders/arrive', (req, res) => {
+app.post('/api/orders/arrive', requireAdmin, (req, res) => {
   const order = orders.find(o => o.spotNumber == req.body.spotNumber);
   if (order) { order.arrived = true; order.status = 'arrived'; }
   res.json({ success: !!order });
 });
 
-app.get('/api/orders', (req, res) => res.json(orders));
+app.get('/api/orders', requireAdmin, (req, res) => res.json(orders));
 
-app.listen(port, () => console.log('Green Spot product server on port ' + port));
+// ========== DASHBOARD SUMMARY (staff) ==========
+// Every number here is computed from stored data. Nothing is hardcoded.
+const LOW_STOCK_GRAMS = 200;
+app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const sales = orders.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
+  const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
+  const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
+  const lowStock = inventory.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
+  const openPickups = orders.filter(o => o.spotNumber && o.status !== 'completed' && o.status !== 'fulfilled').length;
+  const untestedLots = inventory.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
+  const attention = [];
+  lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
+  if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
+  untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
+  const demo = dataStatus().demoLoaded;
+  res.json({
+    date: today,
+    kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: inventory.length },
+    attention,
+    lowStock,
+    dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
+  });
+});
+
+// ========== DISCOUNTS ==========
+app.get('/api/v1/discounts', requireAdmin, (req, res) => res.json(discounts));
+
+app.post('/api/v1/discounts', requireAdmin, (req, res) => {
+  const { errors, rule } = validateRule(req.body || {}, nextDiscountId);
+  if (errors.length) return res.status(400).json({ error: errors.join('; ') });
+  nextDiscountId++;
+  discounts.push(rule);
+  res.json(rule);
+});
+
+app.put('/api/v1/discounts/:id', requireAdmin, (req, res) => {
+  const existing = discounts.find(d => d.id == req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Not found' });
+  const { errors, rule } = validateRule({ ...existing, ...(req.body || {}) }, existing.id);
+  if (errors.length) return res.status(400).json({ error: errors.join('; ') });
+  Object.assign(existing, rule);
+  res.json(existing);
+});
+
+// Shows which rule applies to each line and why, without changing stock or totals.
+app.post('/api/v1/discounts/preview', requireAdmin, (req, res) => {
+  const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
+  if (!items.length) return res.status(400).json({ error: 'items must be a non-empty array' });
+  const lines = [];
+  for (const raw of items) {
+    const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
+    const inv = inventory.find(i => i.sku === key || i.strain === key);
+    if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
+    lines.push({ sku: inv.sku, strain: inv.strain, price: inv.price });
+  }
+  const decisions = evaluateDiscounts(lines, discounts);
+  const gross = round2(lines.reduce((s, l) => s + l.price, 0));
+  const discount = round2(decisions.reduce((s, d) => s + d.discount, 0));
+  res.json({ lines: decisions, totals: { gross, discount, net: round2(gross - discount) } });
+});
+
+// ========== CUSTOMERS: DUPLICATES AND MERGE ==========
+app.get('/api/v1/customers/duplicates', requireAdmin, (req, res) => res.json(findDuplicates(customers)));
+
+// Without confirm: returns what would change. With confirm: true, applies the merge.
+app.post('/api/v1/customers/merge', requireAdmin, (req, res) => {
+  const keepId = Number(req.body && req.body.keepId);
+  const removeId = Number(req.body && req.body.removeId);
+  if (!keepId || !removeId || keepId === removeId) return res.status(400).json({ error: 'keepId and removeId must be two different customers' });
+  const keep = customers.find(c => c.id === keepId);
+  const drop = customers.find(c => c.id === removeId);
+  if (!keep || !drop) return res.status(404).json({ error: 'Customer not found' });
+
+  const plan = planMerge(keep, drop);
+  const ordersToMove = orders.filter(o => o.customerId === removeId).length;
+  if (!(req.body && req.body.confirm === true)) {
+    return res.json({ preview: true, ...plan.summary, ordersToMove });
+  }
+  Object.assign(keep, plan.merged);
+  orders.forEach(o => { if (o.customerId === removeId) o.customerId = keepId; });
+  customers = customers.filter(c => c.id !== removeId);
+  res.json({ preview: false, ...plan.summary, ordersMoved: ordersToMove });
+});
+
+// ========== REPORTS ==========
+app.get('/api/v1/reports/fields', requireAdmin, (req, res) => {
+  const { FIELDS } = require('./lib/reports');
+  res.json(Object.entries(FIELDS).map(([key, f]) => ({ key, label: f.label })));
+});
+
+app.get('/api/v1/reports/sales', requireAdmin, (req, res) => {
+  const report = salesReport(orders, { from: req.query.from, to: req.query.to, fields: req.query.fields });
+  if (req.query.format === 'csv') {
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="sales-${req.query.from || 'all'}-to-${req.query.to || 'today'}.csv"`);
+    return res.send(toCsv(report));
+  }
+  res.json(report);
+});
+
+// ========== REORDER ==========
+app.get('/api/v1/reorder', requireAdmin, (req, res) => res.json(reorderSuggestions(inventory, orders)));
+
+// ========== STARTUP ==========
+// Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
+if (process.env.DEMO_DATA !== 'off') loadDemoRecords();
+
+// Export for tests. Only listen when run directly.
+module.exports = { app, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus };
+
+if (require.main === module) {
+  app.listen(port, () => console.log('Green Spot product server on port ' + port));
+}
