@@ -92,9 +92,37 @@ issued, recovery needs someone with access to the database. Agree that with the 
 - A role can be limited to certain stores. A login then only sees the stores that both the role and the login allow.
 - A district manager is a role limited to the stores they cover, and each login can narrow it further.
 
+## Optional features (off until Green Spot turns them on)
+Each store starts with these off. Only Green Spot's admin or CS team can turn them on, after checking the store is set up. Owners see the current state in Settings.
+- **Delivery.** Online customers can only choose delivery when it is on. A delivery is dispatched first, and handed over at the door.
+  Turn on: `PUT /api/v1/stores/<id>/features` with `{"delivery": true}`, using the Green Spot admin key (`ADMIN_TOKEN`).
+- **State tracking.** Sales queue for the state system. Sending is not connected yet; the queue can be downloaded and entered by hand.
+  Turn on with `{"stateTracking": true}` the same way.
+These switches use the Green Spot admin key, not owner or support codes, so they still work when `SUPPORT_ACCESS=off`.
+
+## ID checks
+- Pickups and deliveries cannot be handed over until the customer's licence is scanned. The scanner types into the prompt, then Enter.
+- The check reads the age and expiry, and refuses anyone under the store's age limit or with an expired ID.
+- Kept: age, state, expiry date, and the last four characters of the licence number. Not kept: name, full date of birth, or the scan itself.
+- Register sales accept an ID scan through the API (`idScan`). The register screen does not prompt for one yet. **Decide before go-live whether every walk-in sale must be scanned.**
+
+## Reports
+- The Reports screen starts with an owner summary: revenue before tax, sales, average sale, grams, discounts, and the same figures for the period before.
+- It also shows each day's revenue, how people paid, top products, busiest times, and new and returning customers. Times use the store's time zone (`STORE_TIMEZONE`, default `America/New_York`).
+- Print it, or email it as plain text to any address with "Email this summary". Scheduled weekly emails are not set up yet.
+
+## Environment
+- `SUPPORT_EMAIL`: shown to owners as the place to get help.
+- `STORE_TIMEZONE`: the time zone for report times, for example `America/Los_Angeles`.
+
+## Uptime
+Point any free uptime monitor at `https://<your-app>/api/v1/health` and set it to email you when that address stops answering. This tells you when the app is down, but not when the data is wrong.
+
 ## Known gaps
 - Customers and staff who forget a password get a reset email, but only after `RESEND_API_KEY` and `EMAIL_FROM` are set.
 - Reset emails are limited to 3 per address per hour. Reset limits and sign-in lockouts are in memory, so a restart clears them.
 - The console does not yet show a banner while support is signed in. The activity list is the record.
+- The customer page shows the delivery option even when delivery is off. The order is refused with a clear message, but the option should be hidden.
+- Delivery zip codes are not checked against the store's state.
 - Sign-in lockout is in memory, so a restart clears it.
 - The database saves the whole state after every change. Fine for one dispensary, but review it before a very large store.

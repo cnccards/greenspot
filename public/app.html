@@ -419,6 +419,43 @@
           <div><h2 id="rpTitle">Reports</h2><div class="sub">Choose the columns and dates, preview, then download a CSV for your books.</div></div>
           <button class="btn" onclick="downloadCsv()">Download CSV</button>
         </div>
+        <div class="card" style="margin-bottom:1rem;" id="sumCard">
+          <div class="between" style="flex-wrap:wrap; gap:.5rem;">
+            <h3 style="margin:0;">Owner summary</h3>
+            <div class="row" style="gap:.4rem; flex-wrap:wrap;">
+              <button class="btn ghost sm" onclick="quickRange(0)">Today</button>
+              <button class="btn ghost sm" onclick="quickRange(6)">Last 7 days</button>
+              <button class="btn ghost sm" onclick="quickRange(29)">Last 30 days</button>
+              <button class="btn ghost sm" onclick="quickRange('month')">This month</button>
+              <button class="btn ghost sm" onclick="window.print()">Print</button>
+            </div>
+          </div>
+          <div class="hint" id="sumPeriod" style="margin:.3rem 0 .9rem;"></div>
+          <div id="sumTiles" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.6rem;"></div>
+          <div class="grid cols-2" style="margin-top:1.1rem;">
+            <div>
+              <div class="lbl">Revenue each day, before tax</div>
+              <div id="sumDaily" style="display:flex; align-items:flex-end; gap:3px; height:140px; margin-top:.6rem;"></div>
+              <div id="sumDailyLabels" class="hint" style="display:flex; gap:3px;"></div>
+            </div>
+            <div>
+              <div class="lbl">How people paid</div>
+              <div id="sumPayments" style="margin-top:.5rem;"></div>
+              <div class="lbl" style="margin-top:1rem;">Customers</div>
+              <div id="sumCustomers" style="margin-top:.4rem;"></div>
+            </div>
+          </div>
+          <div class="grid cols-2" style="margin-top:1.1rem;">
+            <div><div class="lbl">Top products by revenue</div><div id="sumProducts" style="margin-top:.4rem;"></div></div>
+            <div><div class="lbl">Busiest times</div><div id="sumTimes" style="margin-top:.4rem;"></div></div>
+          </div>
+          <div class="divider"></div>
+          <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+            <input class="input" id="sumEmail" type="email" placeholder="owner@yourstore.com" style="max-width:260px;">
+            <button class="btn ghost" onclick="emailSummary()">Email this summary</button>
+            <span class="hint" id="sumMsg"></span>
+          </div>
+        </div>
         <div class="grid cols-2">
           <div class="card">
             <div class="grid cols-3" style="grid-template-columns: 1fr 1fr; margin-bottom:.9rem;">
@@ -493,6 +530,14 @@
           <div><h2 id="coTitle">Compliance check</h2><div class="sub">Purchase limit and ID check before a sale.</div></div>
           <span class="pill off">Placeholder rules</span>
         </div>
+        <div class="card" style="max-width:640px; margin-bottom:1rem;" id="stateQueueCard">
+          <h3>State tracking queue</h3>
+          <div class="hint" id="queueCounts" style="margin:.2rem 0 .8rem;"></div>
+          <div class="row" style="gap:.5rem; flex-wrap:wrap;">
+            <button class="btn" onclick="downloadQueue()">Download for entry</button>
+          </div>
+          <div class="note-box warn" style="margin-top:1rem;">Every sale is queued here. Sending to the state system is not connected yet, so enter these sales in your state system by hand from the download.</div>
+        </div>
         <div class="card" style="max-width:640px;">
           <div class="field"><label for="compCust">Customer</label><select class="input" id="compCust"></select></div>
           <button class="btn" onclick="checkCompliance()">Run check</button>
@@ -548,6 +593,8 @@
         </div>
         <div class="card" style="margin-bottom:1rem;" id="supportCard" hidden>
           <h3>Support access</h3>
+          <div class="hint" id="helpLine" style="margin:.15rem 0 .6rem;"></div>
+          <div class="hint" id="featureLine" style="margin:0 0 .8rem;"></div>
           <div class="hint" style="margin:.15rem 0 .8rem;">Green Spot support can only sign in when you give them a code. Each code works once and ends at the time you choose. Everything they do is listed below.</div>
           <div id="supportOff" class="hint" style="color:#9b1c1c;" hidden>Support access is switched off for this deployment by Green Spot. Codes will not work until it is switched on.</div>
           <div class="row" style="gap:.5rem; align-items:flex-end; flex-wrap:wrap;">
@@ -747,7 +794,7 @@
   const LOADERS = {
     overview: () => loadOverview(), register: () => loadProducts(), pickup: () => loadQueue(),
     inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(),
-    customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => loadCustomers(),
+    customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => { loadCustomers(); loadComplianceQueue(); },
     insights: () => loadInsights(), settings: () => loadSettings(),
   };
   function go(view) {
@@ -1005,18 +1052,27 @@
     $('nextSpot').textContent = all.reduce((m, o) => Math.max(m, o.spotNumber || 0), 0) + 1;
     $('queue').innerHTML = waiting.length ? waiting.map(o => `
       <tr>
-        <td><span class="spot-big" style="font-size:1.3rem;">${o.spotNumber}</span></td>
-        <td><span class="tag ${o.arrived ? 'pass' : 'pending'}">${o.arrived ? 'Arrived' : 'On the way'}</span></td>
+        <td><span class="spot-big" style="font-size:1.3rem;">${o.spotNumber}</span>${o.fulfilment === 'delivery' ? `<div class="hint">Delivery: ${esc([o.deliveryAddress && o.deliveryAddress.line1, o.deliveryAddress && o.deliveryAddress.city, o.deliveryAddress && o.deliveryAddress.zip].filter(Boolean).join(', '))}</div>` : ''}</td>
+        <td><span class="tag ${o.status === 'out_for_delivery' || o.arrived ? 'pass' : 'pending'}">${o.status === 'out_for_delivery' ? 'Out for delivery' : o.arrived ? 'Arrived' : 'On the way'}</span></td>
         <td class="num">
-          ${o.arrived ? '' : `<button class="btn ghost sm" onclick="markArrived(${o.spotNumber})">Mark arrived</button>`}
-          ${o.items && o.items.length ? `<select class="input" id="pay-${o.id}" style="width:auto; display:inline-block;">${Object.entries(PAY_LABEL).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select> <button class="btn sm" onclick="fulfil(${o.id})">Complete pickup</button>` : ''}
+          ${o.arrived || o.fulfilment === 'delivery' ? '' : `<button class="btn ghost sm" onclick="markArrived(${o.spotNumber})">Mark arrived</button>`}
+          ${o.fulfilment === 'delivery' && o.status !== 'out_for_delivery' ? `<button class="btn ghost sm" onclick="dispatch(${o.id})">Dispatch</button> ` : ''}
+          ${o.items && o.items.length ? `<select class="input" id="pay-${o.id}" style="width:auto; display:inline-block;">${Object.entries(PAY_LABEL).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select> <button class="btn sm" onclick="fulfil(${o.id})">${o.fulfilment === 'delivery' ? 'Hand over' : 'Complete pickup'}</button>` : ''}
         </td>
       </tr>`).join('') : '<tr><td colspan="3"><div class="empty"><b>No one waiting</b>Issue a spot when a customer checks in.</div></td></tr>';
   }
   async function fulfil(id) {
     const m = document.getElementById('pay-' + id);
-    const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify({ paymentMethod: m ? m.value : 'cash' }) });
+    // The scanner types the ID in and presses Enter. The ID is checked before the order is handed over.
+    const idScan = window.prompt("Scan the customer's ID now. The scanner types it in, then Enter.");
+    if (!idScan) { toast('The ID must be scanned before handover', true); return; }
+    const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify({ paymentMethod: m ? m.value : 'cash', idScan }) });
     toast(r.ok ? 'Pickup complete · ' + money(r.data.total) : errText(r), !r.ok);
+    loadQueue();
+  }
+  async function dispatch(id) {
+    const r = await api(`/api/v1/orders/${id}/dispatch`, { method: 'POST', body: '{}' });
+    toast(r.ok ? 'Out for delivery' : errText(r), !r.ok);
     loadQueue();
   }
   async function newSpot() {
@@ -1142,6 +1198,66 @@
   // ---------- reports ----------
   let REPORT_FIELDS = [];
   const DEFAULT_COLS = ['date', 'time', 'items', 'total', 'payment'];
+
+  // ---------- owner summary ----------
+  function quickRange(days) {
+    const today = todayISO();
+    $('rpFrom').value = days === 'month' ? today.slice(0, 8) + '01' : new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+    $('rpTo').value = today;
+    loadReport();
+  }
+  function summaryQuery() {
+    const q = new URLSearchParams({ from: val('rpFrom'), to: val('rpTo') });
+    if (STORE_SCOPE) q.set('storeId', STORE_SCOPE);
+    return q.toString();
+  }
+  function changeText(c) {
+    if (c.changePct === null) return c.now > 0 ? 'Nothing to compare with before' : 'No sales before either';
+    const arrow = c.changePct > 0 ? '▲' : c.changePct < 0 ? '▼' : '•';
+    return `${arrow} ${Math.abs(c.changePct)}% vs before`;
+  }
+  const tile = (label, value, hint) => `<div class="item" style="display:block;"><div class="lbl">${label}</div><div style="font-size:1.45rem; font-weight:700; margin:.2rem 0;">${value}</div><div class="hint">${hint}</div></div>`;
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const hourLabel = h => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+  async function loadSummary() {
+    const r = await api('/api/v1/reports/summary?' + summaryQuery());
+    if (!r.ok) { $('sumPeriod').textContent = errText(r); $('sumTiles').innerHTML = ''; return; }
+    const d = r.data, s = d.summary, c = d.changes;
+    $('sumPeriod').textContent = `${d.period.from} to ${d.period.to}, compared with ${d.previousPeriod.from} to ${d.previousPeriod.to}. Times are in ${d.period.timezone}.`;
+    $('sumTiles').innerHTML = [
+      tile('Revenue before tax', money(s.revenue), changeText(c.revenue)),
+      tile('Sales', s.sales, changeText(c.sales)),
+      tile('Average sale', money(s.averageSale), changeText(c.averageSale)),
+      tile('Taken, with tax', money(s.total), changeText(c.total)),
+      tile('Grams sold', `${s.grams} g`, changeText(c.grams)),
+      tile('Discounts given', money(s.discounts), `${Math.round(s.discountShare * 100)}% of gross sales`),
+    ].join('');
+    const max = Math.max(1, ...d.daily.map(x => x.revenue));
+    $('sumDaily').innerHTML = d.daily.map(x => `<div title="${x.date}: ${money(x.revenue)}, ${x.sales} sale(s)" style="flex:1; min-width:6px; height:${Math.max(2, Math.round(x.revenue / max * 130))}px; background:${x.revenue ? 'var(--brand-2, #2d6a4f)' : 'var(--line, #e5e7eb)'}; border-radius:3px 3px 0 0;"></div>`).join('');
+    $('sumDailyLabels').innerHTML = d.daily.map(x => `<div style="flex:1; min-width:6px; text-align:center; font-size:.65rem;">${d.daily.length <= 14 ? Number(x.date.slice(8)) : ''}</div>`).join('');
+    $('sumPayments').innerHTML = d.payments.length ? d.payments.map(p => `
+      <div style="margin:.35rem 0;">
+        <div class="between"><span>${esc(PAY_LABEL[p.method] || p.method)}</span><span>${money(p.revenue)} · ${Math.round(p.share * 100)}%</span></div>
+        <div style="height:8px; background:var(--line, #e5e7eb); border-radius:4px;"><div style="height:8px; width:${Math.round(p.share * 100)}%; background:var(--brand-2, #2d6a4f); border-radius:4px;"></div></div>
+      </div>`).join('') : '<div class="empty">No sales in this range</div>';
+    const cu = d.customers;
+    $('sumCustomers').innerHTML = cu.identified
+      ? `<div>${cu.identified} identified customer(s): ${cu.newCustomers} new, ${cu.returningCustomers} returning (${Math.round(cu.returningShare * 100)}% came back)</div><div class="hint">${cu.anonymousSales} sale(s) without a customer</div>`
+      : `<div class="hint">No identified customers in this range. ${cu.anonymousSales} sale(s) without a customer.</div>`;
+    const topRev = Math.max(1, ...d.products.map(p => p.revenue));
+    $('sumProducts').innerHTML = d.products.length ? d.products.map(p => `
+      <div style="margin:.35rem 0;">
+        <div class="between"><span>${esc(p.strain)}</span><span>${money(p.revenue)} · ${p.grams} g</span></div>
+        <div style="height:6px; background:var(--line, #e5e7eb); border-radius:3px;"><div style="height:6px; width:${Math.round(p.revenue / topRev * 100)}%; background:var(--brand-2, #2d6a4f); border-radius:3px;"></div></div>
+      </div>`).join('') : '<div class="empty">No sales in this range</div>';
+    const busy = d.busyTimes.cells.filter(x => x.sales).sort((a, b) => b.sales - a.sales || b.revenue - a.revenue).slice(0, 5);
+    $('sumTimes').innerHTML = busy.length ? busy.map(x => `<div class="between" style="margin:.3rem 0;"><span>${WEEKDAYS[x.weekday]} ${hourLabel(x.hour)}</span><span>${x.sales} sale(s) · ${money(x.revenue)}</span></div>`).join('') : '<div class="empty">No sales in this range</div>';
+  }
+  async function emailSummary() {
+    $('sumMsg').textContent = 'Sending…';
+    const r = await api('/api/v1/reports/summary/email?' + summaryQuery(), { method: 'POST', body: JSON.stringify({ email: val('sumEmail') }) });
+    $('sumMsg').textContent = r.ok ? `Sent to ${r.data.to}` : errText(r);
+  }
   async function loadReportFields() {
     if (!$('rpTo').value) {
       $('rpTo').value = todayISO();
@@ -1164,6 +1280,7 @@
     return q.toString();
   }
   async function loadReport() {
+    loadSummary();
     const r = await api('/api/v1/reports/sales?' + reportQuery());
     if (!r.ok) { $('rpTable').innerHTML = `<tr><td><div class="note-box warn">${esc(errText(r))}</div></td></tr>`; return; }
     const { columns, rows, total } = r.data;
@@ -1251,6 +1368,17 @@
   }
 
   // ---------- compliance ----------
+  async function loadComplianceQueue() {
+    const r = await api('/api/v1/compliance/queue' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''));
+    $('queueCounts').textContent = r.ok ? `${r.data.waiting} waiting · ${r.data.sent} sent · ${r.data.failed} failed` : errText(r);
+  }
+  async function downloadQueue() {
+    const res = await fetch('/api/v1/compliance/queue.csv' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''), { headers: { 'X-Admin-Token': token() } });
+    if (!res.ok) { toast('Could not download the queue', true); return; }
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a'); a.href = url; a.download = 'state-tracking-queue.csv'; a.click();
+    URL.revokeObjectURL(url);
+  }
   async function checkCompliance() {
     const r = await api('/api/v1/compliance/check', { method: 'POST', body: JSON.stringify({ customerId: val('compCust'), items: ['unit'] }) });
     if (!r.ok) { $('compResult').innerHTML = `<div class="note-box warn">${esc(errText(r))}</div>`; return; }
@@ -1421,6 +1549,14 @@
     showApp();
   }
   async function loadSupport() {
+    const me = await api('/api/v1/session');
+    if (me.ok) {
+      $('helpLine').textContent = me.data.supportEmail ? `Need help? Email Green Spot support at ${me.data.supportEmail}, with your store name and what you were doing.` : 'Need help? Contact Green Spot support.';
+      $('featureLine').textContent = me.data.stores.map(st => {
+        const on = Object.entries(st.features || {}).filter(([, v]) => v).map(([k]) => k === 'stateTracking' ? 'state tracking' : k);
+        return `${st.name}: ${on.length ? 'on for ' + on.join(', ') : 'no optional features on'}`;
+      }).join(' · ') + '. Green Spot turns optional features on after checking the store is set up.';
+    }
     const r = await api('/api/v1/support-grants');
     $('supportCard').hidden = !r.ok;
     if (!r.ok) return;

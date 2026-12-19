@@ -80,6 +80,14 @@
     <div style="margin-top:.8rem; border-top:1px solid var(--line); padding-top:.8rem;">
       <div class="row"><span>Items</span><span id="cartCount">0</span></div>
       <div class="row"><span class="total">Estimated subtotal</span><span class="total" id="cartTotal">$0.00</span></div>
+      <div class="field" style="margin:.6rem 0;">
+        <label><input type="radio" name="fulfil" value="pickup" checked onchange="fulfilChanged()"> Pick up at the counter</label>
+        <label style="display:block; margin-top:.3rem;"><input type="radio" name="fulfil" value="delivery" onchange="fulfilChanged()"> Deliver to me</label>
+      </div>
+      <div id="addressBox" hidden style="display:grid; gap:.4rem; margin-bottom:.6rem;">
+        <input class="input" id="addrLine1" placeholder="Street address" autocomplete="street-address">
+        <div class="row" style="gap:.4rem;"><input class="input" id="addrCity" placeholder="City" autocomplete="address-level2"><input class="input" id="addrZip" placeholder="ZIP" maxlength="10" autocomplete="postal-code" style="max-width:120px;"></div>
+      </div>
       <p class="err" id="orderErr"></p>
       <button class="btn primary" id="placeBtn" onclick="placeOrder()" disabled style="width:100%; margin-top:.5rem;">Place pickup order</button>
     </div>
@@ -206,12 +214,20 @@
     $('placeBtn').disabled = count === 0;
   }
 
+  function fulfilChanged() {
+    const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
+    $('addressBox').hidden = !delivery;
+    $('placeBtn').textContent = delivery ? 'Place delivery order' : 'Place pickup order';
+  }
   async function placeOrder() {
     $('orderErr').textContent = '';
     const items = Object.entries(CART).map(([sku, qty]) => ({ sku, qty }));
     if (!items.length) return;
+    const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
+    const body = { items, fulfilment: delivery ? 'delivery' : 'pickup' };
+    if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value };
     $('placeBtn').disabled = true;
-    const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify({ items }) });
+    const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) {
       $('orderErr').textContent = errOf(r);
       $('placeBtn').disabled = false;
@@ -222,7 +238,9 @@
     renderMenu();
     await loadMenu();
     await loadOrders();
-    alert(`Your spot number is ${r.data.spotNumber}. Show it at the counter when you arrive.`);
+    alert(delivery
+      ? `Your order is in. Order number ${r.data.spotNumber}. Have your photo ID ready when it arrives.`
+      : `Your spot number is ${r.data.spotNumber}. Show it at the counter when you arrive.`);
   }
 
   async function loadOrders() {

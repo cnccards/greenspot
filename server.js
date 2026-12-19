@@ -13,6 +13,9 @@ const { PERMISSIONS, ALL_PERMISSIONS, hasPermission, mergeBuiltIns, OWNER_ROLE }
 const { sendEmail } = require('./lib/mailer');
 const { createThrottle, createRateLimit } = require('./lib/throttle');
 const { checkBackup } = require('./lib/backup');
+const { buildSummary, summaryText } = require('./lib/insights');
+const { parseId } = require('./lib/idscan');
+const { toCsv: toCsvRows } = require('./lib/reports');
 
 // Failed sign-ins, by email and address. Used by staff and customer sign-in.
 const signInThrottle = createThrottle();
@@ -46,8 +49,8 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog,
-    counters: { nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceQueue,
+    counters: { nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
 
@@ -63,15 +66,18 @@ function restore(s) {
   if (s.stores && s.stores.length) stores = s.stores;
   else if (s.storeProfile) stores = [{ id: 1, ...s.storeProfile }]; // saved before multi-store
   else stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null }];
+  stores = stores.map(st => ({ ...st, features: { ...DEFAULT_FEATURES, ...(st.features || {}) } }));
   staff = (s.staff || []).map(m => ({ ...m, roleId: m.roleId || m.role || 'cashier' }));
   roles = mergeBuiltIns(s.roles);
   resets = s.resets || [];
   supportGrants = s.supportGrants || [];
   auditLog = s.auditLog || [];
+  complianceQueue = s.complianceQueue || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
   nextGrantId = c.nextGrantId || 1;
+  nextQueueId = c.nextQueueId || 1;
   nextStoreId = c.nextStoreId || (Math.max(0, ...stores.map(x => x.id)) + 1);
   nextStaffId = c.nextStaffId || (Math.max(0, ...staff.map(x => x.id)) + 1);
   nextRoleNum = c.nextRoleNum || 1;
@@ -202,7 +208,8 @@ let nextAccountId = 1;
 // One deployment per dispensary. The company can hold several stores; each store has its own state,
 // stock and sales. Staff logins and the company name are set up once, on first run.
 let company = null;                       // { name, createdAt }; null until setup is done
-let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null }];
+const DEFAULT_FEATURES = { delivery: false, stateTracking: false };
+let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } }];
 let staff = [];                           // { id, name, email, role, passwordHash, disabled, createdAt }
 let staffSessions = [];                   // { staffId, tokenHash, expiresAt }
 let nextStoreId = 2;
@@ -213,6 +220,8 @@ let resets = [];                          // password reset links: { kind, subje
 let supportGrants = [];                  // owner-granted support access: { id, codeHash, createdAt, createdBy, expiresAt, redeemedAt, revokedAt }
 let auditLog = [];                       // what support did while signed in: { at, method, path, status, grantId }
 let nextGrantId = 1;
+let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
+let nextQueueId = 1;
 
 const defaultStoreId = () => stores[0].id;
 const storeById = id => stores.find(s => s.id == id) || null;
@@ -231,7 +240,8 @@ function resolveStore(req) {
 const canSeeStore = (req, sid) => !(req.staff && req.staff.storeIds) || req.staff.storeIds.includes(Number(sid));
 const inScope = (req, storeId) => canSeeStore(req, storeId) && (!scopeStore(req) || storeId === scopeStore(req));
 const findLot = (key, sid) => inventory.find(i => i.storeId === sid && (i.sku === key || i.strain === key));
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: rulesFor(st.state) });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: rulesFor(st.state), features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
 const checkStoreIds = ids => {
@@ -312,6 +322,27 @@ app.put('/api/v1/data/demo', requireAdmin, requirePerm('sample_data_manage'), (r
 // ========== REGISTER / CHECKOUT ==========
 // All-or-nothing: every line is validated before any stock is removed.
 // Items may be a SKU/strain string (assumed one DEFAULT_UNIT_GRAMS unit) or { sku|strain, grams }.
+// Checks a scanned ID against the store's age rule. Keeps only what the record needs.
+function verifyIdScan(raw, stateCode) {
+  const id = parseId(raw);
+  if (!id.ok) return { error: id.error };
+  const rules = rulesFor(stateCode);
+  if (id.age < rules.ageMin) return { error: `The customer is under ${rules.ageMin}. This sale cannot go ahead.` };
+  return { idCheck: { checkedAt: new Date().toISOString(), state: id.state, licenseLast4: id.licenseLast4, age: id.age, expires: id.expires } };
+}
+
+// Every completed sale goes on the compliance queue. It keeps what a state tracking system needs, and no names.
+function queueSale(o) {
+  complianceQueue.push({
+    id: nextQueueId++, kind: 'sale', orderId: o.id, storeId: o.storeId, status: 'waiting', attempts: 0, lastError: null,
+    createdAt: new Date().toISOString(),
+    sale: {
+      date: (o.completedAt || o.createdAt).slice(0, 10), total: o.total, paymentMethod: o.paymentMethod,
+      lines: (o.items || []).map(i => ({ sku: i.sku, strain: i.strain, grams: i.grams, price: i.price, discount: i.discount || 0 })),
+    },
+  });
+}
+
 app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const { items, customerId, paymentMethod } = req.body || {};
   const sid = resolveStore(req);
@@ -323,6 +354,13 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const method = paymentMethod || 'cash';
   if (!PAYMENT_METHODS.includes(method)) {
     return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  }
+  // A scanned ID is checked before anything is taken from stock.
+  let idCheck = null;
+  if (req.body && req.body.idScan) {
+    const checked = verifyIdScan(req.body.idScan, store.state);
+    if (checked.error) return res.status(400).json({ error: checked.error });
+    idCheck = checked.idCheck;
   }
 
   // 1) Validate: product exists, lot is lab-cleared, enough stock. Total grams per lot.
@@ -377,7 +415,9 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     status: 'completed',
     createdAt: new Date().toISOString()
   };
+  if (idCheck) order.idCheck = idCheck;
   orders.push(order);
+  queueSale(order);
   res.json(order);
 });
 
@@ -661,7 +701,7 @@ app.post('/api/v1/session/logout', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
+app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
 
 // Staff logins and roles (owners and anyone the owner allows)
 const roleOf = id => roles.find(r => r.id === id) || null;
@@ -773,6 +813,30 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
   member.disabled = nextDisabled;
   if (nextDisabled) staffSessions = staffSessions.filter(x => x.staffId !== member.id);
   res.json(publicStaff(member));
+});
+
+// Green Spot's own admin key (ADMIN_TOKEN). Used for switching features on for a store. Not affected by SUPPORT_ACCESS.
+function requireGreenSpotAdmin(req, res, next) {
+  if (!sameSecret(bearerOf(req), process.env.ADMIN_TOKEN)) return res.status(401).json({ error: 'Green Spot admin access is needed for this' });
+  req.greenSpot = true;
+  next();
+}
+
+// Features are off until Green Spot's admin or CS team turns them on for a store, after checking that store's setup.
+app.put('/api/v1/stores/:id(\\d+)/features', requireGreenSpotAdmin, (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  const body = req.body || {};
+  const changes = {};
+  for (const key of Object.keys(DEFAULT_FEATURES)) {
+    if (body[key] === undefined) continue;
+    if (typeof body[key] !== 'boolean') return res.status(400).json({ error: `${key} must be true or false` });
+    changes[key] = body[key];
+  }
+  if (!Object.keys(changes).length) return res.status(400).json({ error: 'Send delivery and/or stateTracking as true or false' });
+  st.features = { ...DEFAULT_FEATURES, ...(st.features || {}), ...changes };
+  auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/features`, status: 200, grantId: null, by: 'Green Spot', change: changes });
+  res.json(publicStore(st));
 });
 
 // Support access. The owner switches it on for a set time and gets a one-time code to give to Green Spot support.
@@ -911,7 +975,7 @@ app.post('/api/account/reset', (req, res) => {
 app.get('/api/v1/stores', requireAdmin, (req, res) => res.json(stores.filter(st => canSeeStore(req, st.id)).map(publicStore)));
 
 app.post('/api/v1/stores', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const st = { id: nextStoreId++, name: 'New store', state: null, updatedAt: null };
+  const st = { id: nextStoreId++, name: 'New store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } };
   const error = applyStoreFields(st, req.body || {});
   if (error) return res.status(400).json({ error });
   if (!req.body || req.body.name === undefined) return res.status(400).json({ error: 'Enter a store name' });
@@ -1015,7 +1079,7 @@ app.get('/api/account/me', requireAccount, (req, res) => {
 const publicOrder = o => ({
   id: o.id, spotNumber: o.spotNumber, status: o.status, arrived: !!o.arrived,
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
-  subtotal: o.subtotal, createdAt: o.createdAt,
+  subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null,
 });
 
 app.get('/api/account/orders', requireAccount, (req, res) => {
@@ -1045,6 +1109,17 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     need.set(inv, (need.get(inv) || 0) + qty * DEFAULT_UNIT_GRAMS);
     for (let k = 0; k < qty; k++) units.push(inv);
   }
+  const fulfilment = req.body.fulfilment === 'delivery' ? 'delivery' : 'pickup';
+  let deliveryAddress = null;
+  if (fulfilment === 'delivery') {
+    if (!featureOn(sid, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
+    const a = req.body.address || {};
+    const line1 = String(a.line1 || '').trim(), city = String(a.city || '').trim(), zip = String(a.zip || '').trim();
+    if (line1.length < 5 || city.length < 2 || !/^\d{5}(-\d{4})?$/.test(zip)) {
+      return res.status(400).json({ error: 'Enter the delivery street address, city, and ZIP code' });
+    }
+    deliveryAddress = { line1, city, zip };
+  }
   const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
   if (totalGrams > rules.onlinePurchaseLimitGrams) {
     return res.status(400).json({ error: `Online orders are limited to ${rules.onlinePurchaseLimitGrams} g` });
@@ -1059,7 +1134,7 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
   }));
   const order = {
     id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false, storeId: sid,
-    customerId: req.account.customerId, accountId: req.account.id, source: 'online',
+    customerId: req.account.customerId, accountId: req.account.id, source: 'online', fulfilment, deliveryAddress,
     items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
     createdAt: new Date().toISOString(),
   };
@@ -1088,6 +1163,11 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (!o.items || !o.items.length) return res.status(400).json({ error: 'This spot has no items. Ring it up in the register instead.' });
   const method = (req.body && req.body.paymentMethod) || 'cash';
   if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  // The customer's ID is checked at every handover, before the order is given out.
+  if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
+  if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before you hand over the order." });
+  const checked = verifyIdScan(req.body.idScan, (storeById(o.storeId) || stores[0]).state);
+  if (checked.error) return res.status(400).json({ error: checked.error });
 
   const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), discounts);
   o.items.forEach((item, idx) => { item.discount = decisions[idx].discount; item.discountRule = decisions[idx].ruleName; });
@@ -1100,8 +1180,22 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   Object.assign(o, {
     status: 'completed', paymentMethod: method, subtotal, discount, tax,
     total: round2(netSubtotal + tax), taxRate: rules.taxRate, taxRateVerified: rules.verified, jurisdiction: rules.state,
-    completedAt: new Date().toISOString(),
+    completedAt: new Date().toISOString(), idCheck: checked.idCheck,
   });
+  queueSale(o);
+  res.json(o);
+});
+
+// Delivery: the driver takes the order out. Handover still needs the ID scan at the door.
+app.post('/api/v1/orders/:id(\\d+)/dispatch', requireAdmin, requirePerm('pickup'), (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.fulfilment !== 'delivery') return res.status(409).json({ error: 'This order is for pickup, not delivery' });
+  if (!isOpenPickup(o)) return res.status(409).json({ error: 'This order is already closed' });
+  if (o.status === 'out_for_delivery') return res.status(409).json({ error: 'This order is already out for delivery' });
+  if (!featureOn(o.storeId, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
+  o.status = 'out_for_delivery';
+  o.dispatchedAt = new Date().toISOString();
   res.json(o);
 });
 
@@ -1158,6 +1252,73 @@ app.get('/api/v1/reports/sales', requireAdmin, requirePerm('reports_view'), (req
     return res.send(toCsv(report));
   }
   res.json(report);
+});
+
+// Owner summary for a date range, compared with the range before it. Times use the store's time zone.
+const DEFAULT_TIMEZONE = process.env.STORE_TIMEZONE || 'America/New_York';
+function validTimezone(tz) {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
+}
+function summaryFor(req) {
+  const today = new Date().toISOString().slice(0, 10);
+  const to = req.query.to || today;
+  const from = req.query.from || addDaysISO(to, -6);
+  const tz = req.query.tz || DEFAULT_TIMEZONE;
+  if (!validTimezone(tz)) throw new Error('Unknown time zone');
+  return buildSummary({ orders: orders.filter(o => inScope(req, o.storeId)), customers, from, to, tz });
+}
+const addDaysISO = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+app.get('/api/v1/reports/summary', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  try { res.json(summaryFor(req)); } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// Emails the summary as plain text. The date range comes from the query string, the recipient from the body.
+app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('reports_view'), async (req, res) => {
+  const email = req.body && req.body.email;
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address to send the summary to' });
+  let result;
+  try { result = summaryFor(req); } catch (e) { return res.status(400).json({ error: e.message }); }
+  const address = email.trim().toLowerCase();
+  const title = `${company ? company.name : 'Green Spot'} sales summary`;
+  const sent = await sendEmail({ to: address, subject: `${title}, ${result.period.from} to ${result.period.to}`, text: summaryText(result, title) });
+  if (!sent.sent && sent.reason === 'not_configured') return res.status(503).json({ error: 'Email is not set up yet. Green Spot support can turn it on.' });
+  if (!sent.sent) return res.status(502).json({ error: 'The email could not be sent. Try again in a few minutes.' });
+  res.json({ ok: true, to: address });
+});
+
+// State tracking. Sales queue here as they happen. Sending needs a connected Metrc or BioTrack account, which is
+// not switched on yet, so until then the queue can be exported and entered by hand.
+const COMPLIANCE_LABEL = { waiting: 'Waiting to send', sent: 'Sent', failed: 'Failed' };
+app.get('/api/v1/compliance/queue', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const mine = complianceQueue.filter(q => inScope(req, q.storeId));
+  const count = s => mine.filter(q => q.status === s).length;
+  res.json({
+    waiting: count('waiting'), sent: count('sent'), failed: count('failed'),
+    sending: 'not_connected',
+    items: mine.slice(-100).reverse().map(q => ({ id: q.id, orderId: q.orderId, storeId: q.storeId, status: q.status, label: COMPLIANCE_LABEL[q.status], date: q.sale.date, total: q.sale.total, lines: q.sale.lines.length, createdAt: q.createdAt })),
+  });
+});
+
+app.get('/api/v1/compliance/queue.csv', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const mine = complianceQueue.filter(q => inScope(req, q.storeId) && q.status !== 'sent');
+  const rows = [];
+  for (const q of mine) for (const l of q.sale.lines) {
+    rows.push({ date: q.sale.date, sale: q.orderId, store: (storeById(q.storeId) || {}).name || '', sku: l.sku, strain: l.strain, grams: l.grams, price: l.price, discount: l.discount, payment: q.sale.paymentMethod });
+  }
+  const report = {
+    columns: ['Date', 'Sale #', 'Store', 'SKU', 'Product', 'Grams', 'Price', 'Discount', 'Payment'].map((label, i) => ({ key: ['date', 'sale', 'store', 'sku', 'strain', 'grams', 'price', 'discount', 'payment'][i], label })),
+    rows,
+  };
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="state-tracking-queue-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(toCsvRows(report));
+});
+
+app.post('/api/v1/compliance/send', requireAdmin, requirePerm('settings_manage'), (req, res) => {
+  const sid = resolveStore(req);
+  if (sid && !featureOn(sid, 'stateTracking')) return res.status(409).json({ error: 'State tracking is not turned on for this store. Green Spot support can turn it on.' });
+  res.status(409).json({ error: 'Sending to the state tracking system is not connected yet. Export the queue and enter it by hand for now.' });
 });
 
 app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res) => {
