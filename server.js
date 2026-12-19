@@ -10,6 +10,7 @@ const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
 const { rulesFor, isStateCode, RESEARCH } = require('./lib/jurisdictions');
 const setupLib = require('./lib/setup');
+const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
 const { PERMISSIONS, ALL_PERMISSIONS, hasPermission, mergeBuiltIns, OWNER_ROLE } = require('./lib/roles');
 const { sendEmail } = require('./lib/mailer');
@@ -319,6 +320,47 @@ app.get('/api/v1/inventory/:id', (req, res) => {
   res.json(item || { error: 'Not found' });
 });
 
+// Stock import from another system. Check first (nothing is saved), then import. Matching SKUs in the store are updated.
+function importPlan(req, res) {
+  const sid = resolveStore(req);
+  if (!sid) { res.status(400).json({ error: 'Choose which store this stock is for' }); return null; }
+  const result = checkImport((req.body || {}).csv);
+  if (result.error) { res.status(400).json({ error: result.error }); return null; }
+  const rows = result.rows.map(r => {
+    if (!r.item) return r;
+    const existing = inventory.find(i => i.storeId === sid && i.sku === r.item.sku);
+    return { ...r, action: existing ? 'update' : 'add' };
+  });
+  return { sid, rows, summary: result.summary };
+}
+app.post('/api/v1/inventory/import/check', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const plan = importPlan(req, res);
+  if (!plan) return;
+  res.json({ storeId: plan.sid, summary: plan.summary, rows: plan.rows.map(r => ({ line: r.line, action: r.action || null, errors: r.errors, item: r.item })) });
+});
+app.post('/api/v1/inventory/import', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const plan = importPlan(req, res);
+  if (!plan) return;
+  const good = plan.rows.filter(r => r.item);
+  if (plan.summary.problems && !(req.body || {}).skipProblems) {
+    return res.status(400).json({ error: `${plan.summary.problems} row(s) have problems. Fix them, or import the good rows only.`, summary: plan.summary });
+  }
+  let added = 0, updated = 0;
+  const now = new Date().toISOString();
+  for (const r of good) {
+    const existing = inventory.find(i => i.storeId === plan.sid && i.sku === r.item.sku);
+    if (existing) {
+      Object.assign(existing, r.item, { storeId: plan.sid, importedAt: now });
+      updated++;
+    } else {
+      inventory.push({ id: nextInventoryId++, ...r.item, storeId: plan.sid, importedAt: now });
+      added++;
+    }
+  }
+  auditLog.push({ at: now, method: 'POST', path: '/api/v1/inventory/import', status: 200, grantId: null, by: req.staff.name || 'Staff', change: { stockImport: true, added, updated, skipped: plan.summary.problems }, store: (storeById(plan.sid) || {}).name });
+  res.json({ storeId: plan.sid, added, updated, skipped: plan.summary.problems });
+});
+
 app.post('/api/v1/inventory', requireAdmin, requirePerm('stock_edit'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this stock is for' });
@@ -566,6 +608,8 @@ app.post('/api/v1/sync', (req, res) => {
 
 // ========== GROWER / LOYALTY (existing) ==========
 // Public lot list: only lab-cleared lots, so quarantined or failed product is never shown.
+// Public: the locations a customer can order from. No figures or staff details.
+app.get('/api/account/stores', (req, res) => res.json(stores.map(st => ({ id: st.id, name: st.name, state: st.state, open: salesOpen(st) }))));
 app.get('/api/grower/lots', (req, res) => res.json(inventory
   .filter(i => i.storeId === (resolveStore(req) || defaultStoreId()))
   .filter(i => !i.labResult || i.labResult === LAB_CLEARED)

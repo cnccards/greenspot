@@ -33,6 +33,31 @@
   .err { color:var(--bad); font-size:.9rem; min-height:1.2em; margin:.4rem 0 0; }
   .hidden { display:none !important; }
   .total { font-weight:700; font-size:1.05rem; }
+  /* Phones: bigger tap targets, no zoom on input focus, rows that wrap cleanly */
+  input, select, textarea { font-size:16px; }
+  button, .btn, .tabs button { min-height:44px; }
+  .btn.small { min-height:38px; }
+  .qty button { min-width:44px; min-height:44px; font-size:1.1rem; }
+  .qty span { min-width:2rem; font-size:1.05rem; }
+  .row { flex-wrap:wrap; }
+  .row > div:first-child { flex:1 1 180px; min-width:0; overflow-wrap:anywhere; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; }
+  .fulfil label { display:flex; align-items:center; gap:.6rem; min-height:44px; color:var(--ink); font-size:1rem; }
+  .fulfil input[type=radio], .fulfil input[type=checkbox] { width:22px; height:22px; }
+  .tabs { flex-wrap:wrap; }
+  #menu .row { align-items:flex-start; }
+  @media (max-width:560px) {
+    header { padding:.8rem 1rem; }
+    header b { font-size:1rem; }
+    main { padding:.75rem; gap:.75rem; }
+    .card { padding:.9rem; border-radius:12px; }
+    .grid2 { grid-template-columns:1fr; }
+    .row { gap:.5rem; }
+    .qty { width:100%; justify-content:flex-end; }
+    .spot { font-size:1.4rem; }
+    .btn.primary { width:100%; }
+    .notice { font-size:.95rem; }
+  }
 </style>
 </head>
 <body>
@@ -75,13 +100,15 @@
   <!-- Menu and cart -->
   <section class="card hidden" id="menuCard">
     <h2>Menu</h2>
-    <p class="muted">Each item is one 3.5 g unit. Pick it up at the counter with your spot number.</p>
+    <label for="storePick">Location</label>
+    <select id="storePick" style="width:100%;" onchange="pickStore(this.value)"></select>
+    <p class="muted">Each item is one 3.5 g unit. Pick it up inside or curbside.</p>
     <div id="menu"></div>
     <div style="margin-top:.8rem; border-top:1px solid var(--line); padding-top:.8rem;">
       <div class="row"><span>Items</span><span id="cartCount">0</span></div>
       <div class="row"><span class="total">Estimated subtotal</span><span class="total" id="cartTotal">$0.00</span></div>
-      <div class="field" style="margin:.6rem 0;">
-        <label><input type="radio" name="fulfil" value="pickup" checked onchange="fulfilChanged()"> Pick up at the counter</label>
+      <div class="field fulfil" style="margin:.6rem 0;">
+        <label><input type="radio" name="fulfil" value="pickup" checked onchange="fulfilChanged()"> Pick up inside at the counter</label>
         <label id="deliveryOption" hidden style="display:block; margin-top:.3rem;"><input type="radio" name="fulfil" value="delivery" onchange="fulfilChanged()"> Deliver to me</label>
       </div>
       <div id="addressBox" hidden style="display:grid; gap:.4rem; margin-bottom:.6rem;">
@@ -197,13 +224,29 @@
     $('askCard').classList.remove('hidden');
     loadQuestions();
     $('signOutBtn').classList.remove('hidden');
-    loadMenu();
+    loadStores().then(() => loadMenu());
     loadOrders();
     loadOptions();
   }
 
+  // Customers can order from more than one location. The choice is kept on this device.
+  let STORE = localStorage.getItem('gsStoreId') || '';
+  async function loadStores() {
+    const r = await fetch('/api/account/stores');
+    const list = r.ok ? await r.json() : [];
+    if (!list.length) { $('storePick').innerHTML = ''; return; }
+    if (!list.find(x => String(x.id) === String(STORE))) STORE = String((list.find(x => x.open) || list[0]).id);
+    $('storePick').innerHTML = list.map(x => `<option value="${x.id}" ${String(x.id) === String(STORE) ? 'selected' : ''}>${esc(x.name)} (${esc(x.state || '')})${x.open ? '' : ' · not taking orders yet'}</option>`).join('');
+    localStorage.setItem('gsStoreId', STORE);
+  }
+  function pickStore(id) {
+    STORE = id;
+    localStorage.setItem('gsStoreId', id);
+    CART = {};
+    loadMenu(); loadOptions();
+  }
   async function loadMenu() {
-    const r = await fetch('/api/grower/lots');
+    const r = await fetch('/api/grower/lots' + (STORE ? '?storeId=' + STORE : ''));
     MENU = r.ok ? await r.json() : [];
     renderMenu();
   }
@@ -244,7 +287,7 @@
 
   // Delivery is offered only when Green Spot has turned it on for this store.
   async function loadOptions() {
-    const r = await call('/api/account/options');
+    const r = await call('/api/account/options' + (STORE ? '?storeId=' + STORE : ''));
     if (!r.ok) return;
     $('deliveryOption').hidden = !r.data.delivery;
     $('addrState').value = r.data.storeState || '';
@@ -276,7 +319,7 @@
     const items = Object.entries(CART).map(([sku, qty]) => ({ sku, qty }));
     if (!items.length) return;
     const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
-    const body = { items, fulfilment: delivery ? 'delivery' : 'pickup', pickupType: document.querySelector('input[name="pickupType"]:checked').value };
+    const body = { items, storeId: Number(STORE), fulfilment: delivery ? 'delivery' : 'pickup', pickupType: document.querySelector('input[name="pickupType"]:checked').value };
     if ($('medOn').checked) {
       body.medical = { registryId: $('medRegistry').value.trim(), role: $('medRole').value, supplyGrams: Number($('medSupply').value) };
     }
@@ -302,7 +345,7 @@
     $('askErr').textContent = '';
     const subject = $('askSubject').value.trim(), text = $('askText').value.trim();
     if (!subject || !text) { $('askErr').textContent = 'Add a short subject and your question.'; return; }
-    const r = await call('/api/account/issues', { method: 'POST', body: JSON.stringify({ subject, text }) });
+    const r = await call('/api/account/issues', { method: 'POST', body: JSON.stringify({ subject, text, storeId: Number(STORE) }) });
     if (!r.ok) { $('askErr').textContent = (r.data && r.data.error) || 'Could not send. Try again.'; return; }
     $('askSubject').value = ''; $('askText').value = '';
     loadQuestions();
@@ -349,6 +392,7 @@
     const r = await call(`/api/account/orders/${id}/cancel`, { method: 'POST' });
     if (!r.ok) alert(errOf(r));
     loadOrders();
+    await loadStores();
     loadMenu();
     loadOptions();
   }

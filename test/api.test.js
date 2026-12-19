@@ -1245,3 +1245,21 @@ test('state facts are served with their source, and unknown states say so', asyn
   const bad = await json('GET', '/api/v1/state-facts/ZZ', undefined, admin);
   assert.strictEqual(bad.status, 400);
 });
+
+test('stock import: check first, then import; SKUs update in place; problems block unless good rows are chosen', async () => {
+  const made = (await json('POST', '/api/v1/stores', { name: 'Import Test', state: 'NY' }, admin)).body;
+  const csv = 'SKU,Product,Qty (g),Price,Type,Lab Result\nIMP-1,"Blue, Dream",500,12,flower,Pass\nIMP-2,Live Rosin,80,30,concentrate,Pass\nIMP-3,,10,5,flower,Pass\n';
+  const check = await json('POST', '/api/v1/inventory/import/check', { csv, storeId: made.id }, admin);
+  assert.strictEqual(check.status, 200);
+  assert.strictEqual(check.body.summary.problems, 1);
+  assert.strictEqual(check.body.rows[0].action, 'add');
+  const blocked = await json('POST', '/api/v1/inventory/import', { csv, storeId: made.id }, admin);
+  assert.strictEqual(blocked.status, 400, 'problems block the import');
+  const partial = await json('POST', '/api/v1/inventory/import', { csv, storeId: made.id, skipProblems: true }, admin);
+  assert.strictEqual(partial.body.added, 2);
+  const again = await json('POST', '/api/v1/inventory/import', { csv: 'SKU,Product,Qty (g),Price,Type\nIMP-1,Blue Dream,450,12,flower\n', storeId: made.id }, admin);
+  assert.strictEqual(again.body.updated, 1, 'existing SKU is updated, not duplicated');
+  const stock = (await json('GET', '/api/v1/inventory', undefined, admin)).body.filter(i => i.storeId === made.id);
+  assert.strictEqual(stock.length, 2);
+  assert.strictEqual(stock.find(i => i.sku === 'IMP-1').quantity, 450);
+});

@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot onboarding</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f4f6f5; color: #1d2b24; margin: 0; }
+  main { max-width: 760px; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.35rem; margin: .4rem 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  .card { background: #fff; border: 1px solid #dde5e0; border-radius: 12px; padding: 1rem; margin-bottom: 1rem; }
+  .muted { color: #5b6b63; font-size: .92rem; }
+  .ok { color: #1f7a4d; font-weight: 600; }
+  .no { color: #9b1c1c; font-weight: 600; }
+  .warn { color: #8a5a00; font-weight: 600; }
+  input, select, textarea { width: 100%; padding: .65rem .7rem; border: 1px solid #c8d3cc; border-radius: 10px; font: inherit; font-size: 16px; background: #fff; }
+  label { display: block; font-size: .9rem; color: #3e4f46; margin: .6rem 0 .25rem; }
+  button { background: #2d6a4f; color: #fff; border: 0; border-radius: 10px; padding: .75rem 1.1rem; font: inherit; font-size: 16px; cursor: pointer; min-height: 44px; }
+  button.ghost { background: #fff; color: #2d6a4f; border: 1px solid #2d6a4f; }
+  button:disabled { opacity: .5; }
+  .steps { display: flex; gap: .4rem; flex-wrap: wrap; margin: .6rem 0 1rem; }
+  .steps span { font-size: .85rem; padding: .3rem .6rem; border-radius: 999px; background: #e7eeea; color: #3e4f46; }
+  .steps span.on { background: #2d6a4f; color: #fff; }
+  .steps span.done { background: #cfe8da; color: #1f5a3c; }
+  .row { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+  @media (max-width: 560px) { .grid2 { grid-template-columns: 1fr; } }
+  .fact { background: #f7faf8; border-radius: 10px; padding: .7rem .8rem; font-size: .92rem; }
+  .err { color: #9b1c1c; min-height: 1.2rem; margin-top: .4rem; }
+  .check { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem 0; border-top: 1px solid #eef2ef; }
+  .check input { width: 22px; height: 22px; margin-top: .2rem; }
+  a { color: #2d6a4f; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set up a new dispensary</h1>
+  <p class="muted">Green Spot staff run these steps with the admin key. Each step saves as you go, and you can come back to any step.</p>
+  <div class="card" id="keyCard">
+    <label for="key">Green Spot admin key</label>
+    <input type="password" id="key" autocomplete="off" placeholder="Admin key">
+    <div class="row" style="margin-top:.6rem;"><button id="keyBtn">Continue</button></div>
+    <div class="err" id="keyErr"></div>
+  </div>
+
+  <div id="wizard" hidden>
+    <div class="steps" id="steps"></div>
+    <div class="card" id="stepBody"></div>
+    <div class="row" style="justify-content:space-between;">
+      <button class="ghost" id="backBtn">Back</button>
+      <button id="nextBtn">Next</button>
+    </div>
+    <div class="err" id="err" role="alert"></div>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const KEY = 'gsOnboardKey';
+  const STEPS = ['Business', 'Stores', 'State rules', 'Setup questions', 'Inventory', 'Features', 'Finish'];
+  let step = 0, stores = [], facts = {}, setupCache = {}, company = null, setUp = false;
+
+  const key = () => sessionStorage.getItem(KEY) || '';
+  async function call(path, opts = {}) {
+    const res = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Admin-Token': key(), ...(opts.headers || {}) } });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+  const errText = r => (r.data && r.data.error) || ('Request failed (' + r.status + ')');
+  const say = msg => { $('err').textContent = msg || ''; };
+
+  $('keyBtn').onclick = async () => {
+    sessionStorage.setItem(KEY, $('key').value.trim());
+    $('key').value = '';
+    const r = await call('/api/v1/cs/overview');
+    if (!r.ok) { sessionStorage.removeItem(KEY); $('keyErr').textContent = r.status === 401 ? 'That key is not right.' : errText(r); return; }
+    $('keyCard').hidden = true; $('wizard').hidden = false;
+    await loadState();
+    go(setUp ? 1 : 0);
+  };
+
+  async function loadState() {
+    const s = await call('/api/v1/setup/status');
+    setUp = !!(s.data && s.data.setUp);
+    const st = await call('/api/v1/stores');
+    stores = st.ok ? st.data : [];
+    const c = await call('/api/v1/session');
+    company = c.ok ? c.data.company : null;
+    const sx = await call('/api/v1/cs/setup');
+    setupCache = {};
+    if (sx.ok) sx.data.forEach(x => { setupCache[x.storeId] = x.items; });
+  }
+
+  function go(n) {
+    step = Math.max(0, Math.min(STEPS.length - 1, n));
+    $('steps').innerHTML = STEPS.map((s, i) => `<span class="${i === step ? 'on' : i < step ? 'done' : ''}">${i + 1}. ${s}</span>`).join('');
+    $('backBtn').hidden = step === 0;
+    $('nextBtn').textContent = step === STEPS.length - 1 ? 'Done' : 'Next';
+    say('');
+    [renderBusiness, renderStores, renderRules, renderSetup, renderInventory, renderFeatures, renderFinish][step]();
+  }
+
+  // Step 1: business and owner. Skipped when the system is already set up.
+  function renderBusiness() {
+    if (setUp) {
+      $('stepBody').innerHTML = `<h2>Business</h2><p class="ok">${esc(company ? company.name : 'Set up')} is already set up. Go to the next step.</p>`;
+      return;
+    }
+    $('stepBody').innerHTML = `<h2>Business and owner</h2>
+      <p class="muted">The owner signs in to the store app with this email and password. Change the password after the first sign-in.</p>
+      <div class="grid2">
+        <div><label>Company name</label><input id="cName" maxlength="80"></div>
+        <div><label>First store name</label><input id="sName" maxlength="80" placeholder="Main store"></div>
+      </div>
+      <div class="grid2">
+        <div><label>State (two letters)</label><input id="sState" maxlength="2" placeholder="NY" style="text-transform:uppercase"></div>
+        <div><label>Owner name</label><input id="oName"></div>
+      </div>
+      <div class="grid2">
+        <div><label>Owner email</label><input id="oEmail" type="email" autocomplete="off"></div>
+        <div><label>Owner password (8+ characters)</label><input id="oPass" type="password" autocomplete="new-password"></div>
+      </div>`;
+    $('nextBtn').onclick = async () => {
+      const body = { setupCode: key(), companyName: $('cName').value.trim(), storeName: $('sName').value.trim() || 'Main store', state: $('sState').value.trim().toUpperCase(), ownerName: $('oName').value.trim(), email: $('oEmail').value.trim(), password: $('oPass').value };
+      const r = await call('/api/v1/setup', { method: 'POST', body: JSON.stringify(body) });
+      if (!r.ok) { say(errText(r)); return; }
+      await loadState(); go(1);
+    };
+  }
+
+  // Step 2: stores. Add as many as the dispensary has. Each store has its own state and rules.
+  function renderStores() {
+    const list = stores.map(s => `<div class="check"><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.state || 'no state')}</span></div></div>`).join('') || '<p class="muted">No stores yet.</p>';
+    $('stepBody').innerHTML = `<h2>Stores</h2><p class="muted">Add each location. A store's state sets its rules, so add the state for every store.</p>
+      ${list}
+      <div class="grid2" style="margin-top:.6rem;"><div><label>Store name</label><input id="newName" maxlength="80"></div>
+      <div><label>State (two letters)</label><input id="newState" maxlength="2" style="text-transform:uppercase"></div></div>
+      <div class="row" style="margin-top:.6rem;"><button class="ghost" id="addStore">Add store</button></div>`;
+    $('addStore').onclick = async () => {
+      const r = await call('/api/v1/stores', { method: 'POST', body: JSON.stringify({ name: $('newName').value.trim(), state: $('newState').value.trim().toUpperCase() }) });
+      if (!r.ok) { say(errText(r)); return; }
+      await loadState(); renderStores();
+    };
+    $('nextBtn').onclick = () => { if (!stores.length) { say('Add at least one store.'); return; } if (stores.some(s => !s.state)) { say('Every store needs a state.'); return; } go(2); };
+  }
+
+  // Step 3: state rules, filled from sourced state facts. The confirm is one click per store.
+  async function renderRules() {
+    $('stepBody').innerHTML = '<h2>State rules</h2><p class="muted">Each store uses its state\'s figures. Use the sourced figures when we have them, or type them from the state\'s site.</p><div id="rules"></div>';
+    for (const s of stores) {
+      if (!facts[s.state]) { const r = await call(`/api/v1/state-facts/${s.state}`); facts[s.state] = r.ok ? r.data.facts : null; }
+    }
+    $('rules').innerHTML = stores.map(s => {
+      const f = facts[s.state];
+      const confirmed = s.rules && s.rules.verified;
+      const body = f ? `<div class="fact">Age ${f.ageMin}+ · flower ${f.onlinePurchaseLimitGrams} g per purchase · tax ${(f.taxRate * 100).toFixed(2)}%<br><span class="muted">${esc(f.note)}</span><br>Source: <a href="${esc(f.source)}" target="_blank" rel="noopener">${esc(f.source)}</a></div>
+        <div class="row" style="margin-top:.5rem;"><button data-use="${s.id}">Use these figures for ${esc(s.name)}</button></div>`
+        : `<p class="warn">We have not sourced ${esc(s.state)} yet. Enter the figures from the state's site.</p>
+        <div class="grid2"><div><label>Minimum age</label><input type="number" id="age${s.id}" value="21"></div><div><label>Flower per purchase (grams)</label><input type="number" id="lim${s.id}" value="84"></div></div>
+        <div class="grid2"><div><label>Tax rate (%)</label><input type="number" step="0.01" id="tax${s.id}"></div><div><label>Source web address (https)</label><input id="src${s.id}" placeholder="https://"></div></div>
+        <div class="row" style="margin-top:.5rem;"><button data-manual="${s.id}">Save figures for ${esc(s.name)}</button></div>`;
+      return `<div class="check" style="display:block;"><b>${esc(s.name)} (${esc(s.state)})</b> ${confirmed ? '<span class="ok">Saved</span>' : '<span class="warn">Not saved</span>'}${body}</div>`;
+    }).join('');
+    $('rules').onclick = async e => {
+      const use = e.target.closest('[data-use]'), man = e.target.closest('[data-manual]');
+      if (use) {
+        const s = stores.find(x => x.id == use.dataset.use), f = facts[s.state];
+        const r = await call(`/api/v1/stores/${s.id}/rules`, { method: 'PUT', body: JSON.stringify({ ageMin: f.ageMin, onlinePurchaseLimitGrams: f.onlinePurchaseLimitGrams, taxRate: f.taxRate, source: f.source, note: `Onboarding: sourced state figures, checked ${f.checkedOn}` }) });
+        if (!r.ok) { say(errText(r)); return; }
+        await loadState(); renderRules();
+      }
+      if (man) {
+        const id = man.dataset.manual;
+        const r = await call(`/api/v1/stores/${id}/rules`, { method: 'PUT', body: JSON.stringify({ ageMin: Number($('age' + id).value), onlinePurchaseLimitGrams: Number($('lim' + id).value), taxRate: Number($('tax' + id).value) / 100, source: $('src' + id).value.trim(), note: 'Onboarding: figures entered from the state site' }) });
+        if (!r.ok) { say(errText(r)); return; }
+        await loadState(); renderRules();
+      }
+    };
+    $('nextBtn').onclick = () => { if (stores.some(s => !(s.rules && s.rules.verified))) { say('Save the figures for every store first.'); return; } go(3); };
+  }
+
+  // Step 4: setup questions. Fill what the state facts cover, confirm it, and leave the rest to the owner.
+  function renderSetup() {
+    $('stepBody').innerHTML = '<h2>Setup questions</h2><p class="muted">Fill in what we have sourced, then confirm. Questions left open go to the owner on the setup page.</p><div id="setupList"></div>';
+    $('setupList').innerHTML = stores.map(s => {
+      const items = setupCache[s.id] || [];
+      const open = items.filter(i => i.status !== 'confirmed').length;
+      const f = facts[s.state] || {};
+      const hasDefaults = !!(f.setupDefaults && Object.keys(f.setupDefaults).length);
+      return `<div class="check" style="display:block;"><b>${esc(s.name)}</b> <span class="${open ? 'warn' : 'ok'}">${open ? open + ' open' : 'all confirmed'}</span>
+        <div class="row" style="margin-top:.4rem;">
+          ${hasDefaults ? `<button data-fill="${s.id}">Fill from state facts</button>` : '<span class="muted">No sourced answers for this state. The owner answers on the setup page.</span>'}
+          ${items.some(i => i.answer && i.status !== 'confirmed') ? `<button class="ghost" data-confirm="${s.id}">Confirm filled answers</button>` : ''}
+        </div>
+        <div class="muted" style="margin-top:.4rem;">${items.map(i => `${esc(i.label)}: ${i.status === 'confirmed' ? 'confirmed' : i.status === 'answered' ? 'answered' : 'open'}`).join(' · ')}</div></div>`;
+    }).join('') || '<p class="muted">Add a store first.</p>';
+    $('setupList').onclick = async e => {
+      const fill = e.target.closest('[data-fill]'), conf = e.target.closest('[data-confirm]');
+      if (fill) {
+        const s = stores.find(x => x.id == fill.dataset.fill), f = facts[s.state];
+        for (const [id, d] of Object.entries(f.setupDefaults || {})) {
+          const value = typeof d.value === 'number' && id === 'concentrate_limit' ? d.value : d.value;
+          const r = await call(`/api/v1/store-setup/${s.id}/${id}`, { method: 'PUT', body: JSON.stringify({ value, source: d.source }) });
+          if (!r.ok) { say(errText(r)); return; }
+        }
+        await loadState(); renderSetup();
+      }
+      if (conf) {
+        const s = stores.find(x => x.id == conf.dataset.confirm);
+        for (const item of (setupCache[s.id] || []).filter(i => i.answer && i.status !== 'confirmed')) {
+          const r = await call(`/api/v1/cs/setup/${s.id}/${item.id}/confirm`, { method: 'PUT', body: JSON.stringify({ confirmed: true, note: 'Onboarding' }) });
+          if (!r.ok) { say(errText(r)); return; }
+        }
+        await loadState(); renderSetup();
+      }
+    };
+    $('nextBtn').onclick = () => go(4);
+  }
+
+  // Step 5: switches. Each switch stays off until its questions are confirmed; the server says what is missing.
+  function renderFeatures() {
+    $('stepBody').innerHTML = '<h2>Features</h2><p class="muted">Turn on only what the store is licensed for. Each switch needs its questions confirmed first.</p>' +
+      stores.map(s => `<div class="check" style="display:block;"><b>${esc(s.name)}</b>
+        ${[['medical', 'Medical sales'], ['delivery', 'Delivery'], ['stateTracking', 'State tracking']].map(([k, label]) => `
+          <label class="row" style="margin:.3rem 0;"><input type="checkbox" data-feat="${k}" data-store="${s.id}" ${s.features && s.features[k] ? 'checked' : ''} style="width:22px;height:22px;"> ${label}</label>`).join('')}
+      </div>`).join('') || '<p class="muted">Add a store first.</p>';
+    $('nextBtn').onclick = async () => {
+      const boxes = [...document.querySelectorAll('[data-feat]')];
+      for (const storeId of [...new Set(boxes.map(b => b.dataset.store))]) {
+        const body = {};
+        boxes.filter(b => b.dataset.store === storeId).forEach(b => { body[b.dataset.feat] = b.checked; });
+        const r = await call(`/api/v1/stores/${storeId}/features`, { method: 'PUT', body: JSON.stringify(body) });
+        if (!r.ok) { say(errText(r)); return; }
+      }
+      await loadState(); go(6);
+    };
+  }
+
+  // Step 5: stock. Upload the client's current export. Nothing is saved until the check passes or the good rows are chosen.
+  let invCsv = '';
+  function renderInventory() {
+    $('stepBody').innerHTML = `<h2>Current inventory</h2>
+      <p class="muted">Upload the stock export from the client's current system (CSV). Columns needed: SKU, product name, quantity in grams, price per 3.5 g unit. Also useful: category (flower or concentrate), lab result (Pass, Fail, or Pending), and notes. Quantities are grams on hand.</p>
+      <label>Store</label>
+      <select id="invStore">${stores.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
+      <label>Stock file (.csv)</label>
+      <input type="file" id="invFile" accept=".csv,text/csv">
+      <div class="row" style="margin-top:.6rem;"><button class="ghost" id="invCheck">Check the file</button></div>
+      <div id="invPreview" style="margin-top:.6rem;"></div>`;
+    $('invFile').onchange = async e => { const f = e.target.files[0]; invCsv = f ? await f.text() : ''; };
+    $('invCheck').onclick = checkInv;
+    $('nextBtn').onclick = async () => {
+      if (!invCsv) { go(5); return; }
+      const r = await call('/api/v1/inventory/import', { method: 'POST', body: JSON.stringify({ csv: invCsv, storeId: Number($('invStore').value), skipProblems: !!$('invSkip') && $('invSkip').checked }) });
+      if (!r.ok) { say(errText(r)); return; }
+      say(`Imported: ${r.data.added} new, ${r.data.updated} updated${r.data.skipped ? ', ' + r.data.skipped + ' skipped' : ''}.`);
+      go(5);
+    };
+  }
+  async function checkInv() {
+    if (!invCsv) { say('Choose a file first.'); return; }
+    const r = await call('/api/v1/inventory/import/check', { method: 'POST', body: JSON.stringify({ csv: invCsv, storeId: Number($('invStore').value) }) });
+    if (!r.ok) { $('invPreview').innerHTML = `<p class="no">${esc(errText(r))}</p>`; return; }
+    const { summary, rows } = r.data;
+    const bad = rows.filter(x => x.errors.length);
+    $('invPreview').innerHTML = `<div class="fact"><b>${summary.valid} of ${summary.total} products ready.</b> ${summary.problems ? `<span class="warn">${summary.problems} need fixing.</span>` : '<span class="ok">All rows are ready.</span>'}
+      <div style="margin-top:.4rem;">${rows.filter(x => !x.errors.length).slice(0, 8).map(x => `${esc(x.item.strain)} · ${esc(x.item.sku)} · ${x.item.quantity} g · ${esc(x.action)}`).join('<br>')}${rows.length > 8 ? '<br>…' : ''}</div></div>
+      ${bad.length ? `<div class="err" style="margin-top:.5rem;">${bad.slice(0, 10).map(x => `Line ${x.line}: ${esc(x.errors.join('; '))}`).join('<br>')}</div>
+      <label class="row" style="margin-top:.4rem;"><input type="checkbox" id="invSkip" style="width:20px;height:20px;"> Import the ready rows and skip the rest</label>` : '<p class="ok">Ready to import. Press Next to save.</p>'}`;
+  }
+
+  // Step 6: finish. The owner gets the setup page to answer what is still open.
+  function renderFinish() {
+    const open = stores.map(s => (setupCache[s.id] || []).filter(i => i.status !== 'confirmed').length).reduce((a, b) => a + b, 0);
+    const link = location.origin + '/store-setup.html';
+    $('stepBody').innerHTML = `<h2>Ready for the owner</h2>
+      <p>${open ? `<span class="warn">${open} setup questions still open.</span> The owner answers them on the setup page, and you confirm each one.` : '<span class="ok">Everything is answered and confirmed.</span>'}</p>
+      <div class="fact">Send the owner this:<br>1. Sign in at <a href="${esc(location.origin + '/app.html')}">${esc(location.origin + '/app.html')}</a> with the email and password you set.<br>2. Answer the open questions at <a href="${esc(link)}">${esc(link)}</a>, with a source for each answer.</div>
+      <p class="muted" style="margin-top:.6rem;">Medical sales, delivery, and state tracking stay off until their questions are confirmed. You can turn them on from the CS page.</p>`;
+    $('nextBtn').textContent = 'Start over';
+    $('nextBtn').onclick = () => location.reload();
+  }
+
+  $('backBtn').onclick = () => go(step - 1);
+  $('nextBtn').onclick = () => go(step + 1);
+  if (key()) { $('keyCard').hidden = true; $('wizard').hidden = false; loadState().then(() => go(setUp ? 1 : 0)); }
+</script>
+</body>
+</html>
