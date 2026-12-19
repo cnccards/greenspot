@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Green Spot — Connect Buyers, Dispensaries & Growers</title>
+  <title>Green Spot — Buyers, Dispensaries & Growers</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; background: #0f1f17; color: #e8f5e9; }
@@ -16,24 +16,25 @@
     .no { background: #eee; }
     header { background: #1b4332; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
     .logo { font-size: 1.5rem; font-weight: 700; color: #d8f3dc; }
-    nav a { color: #d8f3dc; margin-left: 1.5rem; text-decoration: none; }
-    .hero { text-align: center; padding: 5rem 1rem 3rem; background: linear-gradient(180deg, #1b4332 0%, #0f1f17 100%); }
-    .hero h1 { font-size: 3rem; margin-bottom: 1rem; }
+    nav a { color: #d8f3dc; margin-left: 1.2rem; text-decoration: none; font-size: 0.95rem; }
+    .hero { text-align: center; padding: 4rem 1rem 2rem; }
+    .hero h1 { font-size: 2.6rem; margin-bottom: 1rem; }
     .hero h1 span { color: #95d5b2; }
-    .hero p { font-size: 1.2rem; max-width: 600px; margin: 0 auto 2rem; opacity: 0.9; }
-    .search-box { background: #1b4332; border-radius: 40px; padding: 0.5rem 0.5rem 0.5rem 1.5rem; display: inline-flex; max-width: 500px; width: 90%; }
-    .search-box input { flex: 1; background: transparent; border: none; color: white; font-size: 1rem; outline: none; }
-    .search-box button { background: #95d5b2; color: #1b4332; border: none; padding: 0.8rem 1.5rem; border-radius: 30px; font-weight: 600; cursor: pointer; }
-    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.5rem; padding: 3rem 2rem; max-width: 1100px; margin: 0 auto; }
-    .feature-card { background: #1b4332; padding: 1.5rem; border-radius: 12px; }
-    .feature-card h3 { color: #95d5b2; margin-bottom: 0.5rem; }
-    .cta-section { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; padding: 3rem 2rem; max-width: 1100px; margin: 0 auto; }
-    .cta-card { background: #1b4332; padding: 2rem; border-radius: 12px; }
-    .cta-card h2 { margin-bottom: 1rem; }
-    .btn { display: inline-block; background: #95d5b2; color: #1b4332; padding: 0.8rem 1.5rem; border-radius: 30px; text-decoration: none; font-weight: 600; margin-top: 1rem; }
-    footer { background: #081c15; padding: 2rem; text-align: center; font-size: 0.9rem; opacity: 0.8; margin-top: 3rem; }
+    .hero p { font-size: 1.1rem; max-width: 580px; margin: 0 auto 1.5rem; opacity: 0.9; }
+    .btn { display: inline-block; background: #95d5b2; color: #1b4332; padding: 0.8rem 1.6rem; border-radius: 30px; text-decoration: none; font-weight: 600; margin: 0.3rem; }
+    .btn-outline { background: transparent; border: 2px solid #95d5b2; color: #95d5b2; }
+    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.2rem; padding: 2rem; max-width: 1000px; margin: 0 auto; }
+    .feature-card { background: #1b4332; padding: 1.4rem; border-radius: 12px; }
+    .feature-card h3 { color: #95d5b2; margin-bottom: 0.4rem; }
+    .menu-preview { max-width: 1000px; margin: 2rem auto; padding: 0 1rem; }
+    .product-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 1rem; }
+    .product-card { background: #1b4332; border-radius: 10px; overflow: hidden; }
+    .product-card img { width: 100%; height: 110px; object-fit: cover; }
+    .product-card .info { padding: 0.6rem; font-size: 0.9rem; }
+    .badge { background: #95d5b2; color: #1b4332; font-size: 0.7rem; padding: 0.1rem 0.4rem; border-radius: 4px; }
+    footer { text-align: center; padding: 2rem; opacity: 0.7; font-size: 0.9rem; }
     .hidden { display: none; }
-    @media (max-width: 700px) { .cta-section { grid-template-columns: 1fr; } .hero h1 { font-size: 2.2rem; } }
+    @media (max-width: 600px) { .hero h1 { font-size: 2rem; } nav a { margin-left: 0.6rem; font-size: 0.85rem; } }
   </style>
 </head>
 <body>
@@ -41,10 +42,9 @@
     <div class="age-modal">
       <h2>Green Spot</h2>
       <p>Are you at least 21 years old or a valid medical patient?</p>
-      <p style="font-size:0.85rem; margin-top:0.5rem; color:#666;">By selecting Yes, you confirm you are of legal age.</p>
       <div class="age-buttons">
         <button class="yes" onclick="acceptAge()">YES</button>
-        <button class="no" onclick="alert('You must be 21+ to continue.')">NO</button>
+        <button class="no">NO</button>
       </div>
     </div>
   </div>
@@ -52,63 +52,69 @@
   <header>
     <div class="logo">Green Spot</div>
     <nav>
-      <a href="#customers">For Customers</a>
-      <a href="#dispensaries">For Dispensaries</a>
-      <a href="#growers">For Growers</a>
-      <a href="/app.html">Live Demo</a>
+      <a href="#menu">Menu</a>
+      <a href="/app.html">Dashboard</a>
+      <a href="/app.html#grower">Growers</a>
+      <a href="/app.html">For Business</a>
     </nav>
   </header>
 
   <section class="hero">
-    <h1>Connect buyers to <span>local dispensaries</span><br>and growers to sellers.</h1>
-    <p>Spot-number pickup that just works. Grower inventory that becomes specials in one click. Simple for everyone.</p>
-    <div class="search-box">
-      <input placeholder="Enter your city or zip to find a Green Spot dispensary...">
-      <button onclick="alert('Demo: This would show nearby dispensaries using Green Spot.')">Find spots</button>
+    <h1>Spot pickup + <span>grower deals</span><br>that drive repeat sales</h1>
+    <p>Customers get specials on items they already love. Dispensaries turn grower lots into deals in one click. Loyalty that actually increases orders.</p>
+    <a class="btn" href="/app.html">Open Dashboard</a>
+    <a class="btn btn-outline" href="#menu">Browse Menu</a>
+  </section>
+
+  <section class="features">
+    <div class="feature-card">
+      <h3>Personalized specials</h3>
+      <p>When something a customer bought before goes on sale, they see it. Higher return rate.</p>
+    </div>
+    <div class="feature-card">
+      <h3>Spot number pickup</h3>
+      <p>Arrive, tap once, staff notified, order comes out. Simple for customers and staff.</p>
+    </div>
+    <div class="feature-card">
+      <h3>Grower → Deal in one click</h3>
+      <p>Growers submit lots. You activate specials instantly. No spreadsheets.</p>
     </div>
   </section>
 
-  <section class="features" id="customers">
-    <div class="feature-card">
-      <h3>Menus that match the shelf</h3>
-      <p>See real inventory and grower specials. Order ahead and get a spot number.</p>
-    </div>
-    <div class="feature-card">
-      <h3>Arrive. Tap once. Done.</h3>
-      <p>Enter your spot number or tap “I’m here.” Staff is notified instantly. Order comes out.</p>
-    </div>
-    <div class="feature-card">
-      <h3>Deals from real growers</h3>
-      <p>Specials built from fresh grower lots. No out-of-stock surprises.</p>
-    </div>
-  </section>
-
-  <section class="cta-section">
-    <div class="cta-card" id="dispensaries">
-      <h2>For Dispensaries</h2>
-      <p>Turn grower lots into deals in one click. Spot pickup that reduces chaos at the door. Simple enough to start today.</p>
-      <a class="btn" href="/app.html">See it in action</a>
-    </div>
-    <div class="cta-card" id="growers">
-      <h2>For Growers</h2>
-      <p>Share available lots in under a minute. Dispensaries turn them into specials and move your product faster.</p>
-      <a class="btn" href="/app.html">Submit a lot (demo)</a>
-    </div>
+  <section class="menu-preview" id="menu">
+    <h2 style="margin-bottom:1rem; text-align:center;">Live Specials from Growers</h2>
+    <div class="product-grid" id="menuGrid">Loading...</div>
   </section>
 
   <footer>
-    <p>© 2026 Green Spot. Connecting buyers, dispensaries, and growers.</p>
-    <p style="margin-top:0.5rem;"><a href="/app.html" style="color:#95d5b2;">Open the full demo →</a></p>
+    <p>© 2026 Green Spot — Connecting buyers, dispensaries, and growers</p>
+    <p style="margin-top:0.5rem;"><a href="/app.html" style="color:#95d5b2;">Full product dashboard →</a></p>
   </footer>
 
   <script>
     function acceptAge() {
       document.getElementById('ageGate').classList.add('hidden');
-      localStorage.setItem('ageOk', 'true');
+      localStorage.setItem('ageOk', '1');
     }
-    if (localStorage.getItem('ageOk')) {
-      document.getElementById('ageGate').classList.add('hidden');
+    if (localStorage.getItem('ageOk')) document.getElementById('ageGate').classList.add('hidden');
+
+    async function loadMenu() {
+      try {
+        const lots = await (await fetch('/api/grower/lots')).json();
+        document.getElementById('menuGrid').innerHTML = lots.map(l => `
+          <div class="product-card">
+            <img src="${l.image || 'https://images.unsplash.com/photo-1603909223429-69bb7101f420?w=400'}" alt="">
+            <div class="info">
+              <strong>${l.strain}</strong><br>
+              $${l.price}/g ${l.notes && l.notes.toLowerCase().includes('special') ? '<span class="badge">Special</span>' : ''}
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        document.getElementById('menuGrid').innerHTML = '<p>Menu loading...</p>';
+      }
     }
+    loadMenu();
   </script>
 </body>
 </html>
