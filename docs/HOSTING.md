@@ -92,6 +92,13 @@ issued, recovery needs someone with access to the database. Agree that with the 
 - A role can be limited to certain stores. A login then only sees the stores that both the role and the login allow.
 - A district manager is a role limited to the stores they cover, and each login can narrow it further.
 
+## Green Spot CS page
+Open `https://<your-app>/cs.html` and enter the Green Spot admin key (`ADMIN_TOKEN`). It shows:
+- A setup checklist. Turn features on only after the checklist is complete for that deployment.
+- Each store's state, its purchase rules status, and its optional features.
+- A note field for every change, and a list of recent changes made by Green Spot.
+The page is for Green Spot's team only. Owners cannot open it.
+
 ## Optional features (off until Green Spot turns them on)
 Each store starts with these off. Only Green Spot's admin or CS team can turn them on, after checking the store is set up. Owners see the current state in Settings.
 - **Delivery.** Online customers can only choose delivery when it is on. A delivery is dispatched first, and handed over at the door.
@@ -121,6 +128,9 @@ These switches use the Green Spot admin key, not owner or support codes, so they
 
 ## Uptime
 Point any free uptime monitor at `https://<your-app>/api/v1/health` and set it to email you when that address stops answering. This tells you when the app is down, but not when the data is wrong.
+
+## Future work
+- Metrc and BioTrack connections for state tracking. Not started. Needs the state system accounts and API access first.
 
 ## Known gaps
 - Customers and staff who forget a password get a reset email, but only after `RESEND_API_KEY` and `EMAIL_FROM` are set.

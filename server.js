@@ -820,6 +820,34 @@ function requireGreenSpotAdmin(req, res, next) {
   next();
 }
 
+// Checklist for the CS team before turning anything on for a store.
+function setupChecklist() {
+  const owners = staff.filter(m => m.roleId === OWNER_ROLE && !m.disabled).length;
+  const items = [
+    { label: 'Company set up (guided setup finished)', ok: !!company },
+    { label: 'Every store has a state', ok: stores.length > 0 && stores.every(st => !!st.state) },
+    { label: 'Every store state has confirmed purchase rules', ok: stores.every(st => rulesFor(st.state).configured) },
+    { label: 'At least one active owner login', ok: owners > 0 },
+    { label: 'Email set up for password resets and summaries', ok: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM) },
+    { label: 'Data saved to a database (not memory only)', ok: storageStatus().storage === 'postgres' },
+    { label: 'Support contact set (SUPPORT_EMAIL)', ok: !!process.env.SUPPORT_EMAIL },
+    { label: 'Operator key switched off after setup (SUPPORT_ACCESS=off)', ok: process.env.SUPPORT_ACCESS === 'off' },
+  ];
+  return { items, ready: items.every(i => i.ok) };
+}
+
+// Green Spot's CS overview for this deployment: stores, features, setup checklist, and recent changes.
+app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
+  res.json({
+    company: company ? { name: company.name } : null,
+    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: rulesFor(st.state) })),
+    checklist: setupChecklist(),
+    supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
+    storage: storageStatus().storage,
+    changes: auditLog.filter(a => a.by === 'Green Spot').slice(-50).reverse(),
+  });
+});
+
 // Features are off until Green Spot's admin or CS team turns them on for a store, after checking that store's setup.
 app.put('/api/v1/stores/:id(\\d+)/features', requireGreenSpotAdmin, (req, res) => {
   const st = storeById(req.params.id);
@@ -833,7 +861,8 @@ app.put('/api/v1/stores/:id(\\d+)/features', requireGreenSpotAdmin, (req, res) =
   }
   if (!Object.keys(changes).length) return res.status(400).json({ error: 'Send delivery and/or stateTracking as true or false' });
   st.features = { ...DEFAULT_FEATURES, ...(st.features || {}), ...changes };
-  auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/features`, status: 200, grantId: null, by: 'Green Spot', change: changes });
+  const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+  auditLog.push({ at: new Date().toISOString(), method: 'PUT', path: `/api/v1/stores/${st.id}/features`, status: 200, grantId: null, by: 'Green Spot', change: changes, store: st.name, note });
   res.json(publicStore(st));
 });
 

@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot CS</title>
+<style>
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: #f4f6f5; color: #1d2b24; margin: 0; }
+  main { max-width: 900px; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.4rem; margin: 0 0 .2rem; }
+  h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+  .card { background: #fff; border: 1px solid #dde5e0; border-radius: 10px; padding: 1.1rem 1.2rem; margin-bottom: 1rem; }
+  .muted { color: #5b6b63; font-size: .9rem; }
+  .ok { color: #1f7a4d; font-weight: 600; }
+  .no { color: #9b1c1c; font-weight: 600; }
+  input[type=password], input[type=text], textarea { width: 100%; box-sizing: border-box; padding: .55rem .7rem; border: 1px solid #c8d3cc; border-radius: 8px; font: inherit; }
+  button { background: #2d6a4f; color: #fff; border: 0; border-radius: 8px; padding: .55rem 1rem; font: inherit; cursor: pointer; }
+  button.ghost { background: #fff; color: #2d6a4f; border: 1px solid #2d6a4f; }
+  button:disabled { opacity: .5; cursor: default; }
+  label.feature { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem 0; border-top: 1px solid #eef2ef; }
+  .store { border-top: 1px solid #eef2ef; padding-top: 1rem; margin-top: 1rem; }
+  .store:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .tag { display: inline-block; font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; background: #eef2ef; color: #3e4f46; margin-left: .3rem; }
+  .err { color: #9b1c1c; min-height: 1.2rem; }
+  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  li { margin: .35rem 0; }
+  ul { padding-left: 1.2rem; }
+</style>
+</head>
+<body>
+<main>
+  <div class="card" id="signIn">
+    <h1>Green Spot CS</h1>
+    <p class="muted">For Green Spot's support team only. Enter the Green Spot admin key for this dispensary's system. It stays in this browser tab.</p>
+    <label for="csKey" class="muted">Admin key</label>
+    <input type="password" id="csKey" autocomplete="off">
+    <p class="row" style="margin-top:.8rem;"><button onclick="signIn()">Open</button></p>
+    <div class="err" id="signInErr" role="alert"></div>
+  </div>
+
+  <div id="panel" hidden>
+    <div class="row" style="justify-content:space-between;">
+      <div><h1 id="companyName">Dispensary</h1><div class="muted" id="storageLine"></div></div>
+      <button class="ghost" onclick="signOut()">Close</button>
+    </div>
+
+    <div class="card" style="margin-top:1rem;">
+      <h2>Setup checklist</h2>
+      <p class="muted">Check these before turning on any optional feature for a store.</p>
+      <ul id="checklist" style="list-style:none; padding-left:0;"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Stores and optional features</h2>
+      <p class="muted">Features are off until you turn them on. Owners can see them, but only Green Spot can change them. Add a note so the next person knows why.</p>
+      <div id="stores"></div>
+      <div class="err" id="saveErr" role="alert"></div>
+    </div>
+
+    <div class="card">
+      <h2>Recent changes made by Green Spot</h2>
+      <ul id="changes"></ul>
+    </div>
+  </div>
+</main>
+<script>
+  const KEY = 'gsCsKey';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const FEATURES = [
+    { key: 'delivery', label: 'Delivery', help: 'Customers can choose delivery to an address in the store\'s state. Check the state\'s delivery rules first.' },
+    { key: 'stateTracking', label: 'State tracking', help: 'Sales queue for the state system. Sending is not connected yet, so this only prepares the export.' },
+  ];
+
+  async function call(path, opts = {}) {
+    const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': sessionStorage.getItem(KEY) || '', ...(opts.headers || {}) };
+    const res = await fetch(path, { ...opts, headers });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+  const errText = r => (r.data && r.data.error) || ('Request failed (' + r.status + ')');
+
+  async function signIn() {
+    $('signInErr').textContent = '';
+    sessionStorage.setItem(KEY, $('csKey').value);
+    const r = await call('/api/v1/cs/overview');
+    if (!r.ok) { sessionStorage.removeItem(KEY); $('signInErr').textContent = r.status === 401 ? 'That key is not right.' : errText(r); return; }
+    $('csKey').value = '';
+    show(r.data);
+  }
+  function signOut() { sessionStorage.removeItem(KEY); location.reload(); }
+
+  function show(d) {
+    $('signIn').hidden = true;
+    $('panel').hidden = false;
+    $('companyName').textContent = d.company ? d.company.name : 'Not set up yet';
+    $('storageLine').textContent = (d.storage === 'postgres' ? 'Data is saved to a database.' : 'Data is kept in memory only. Changes are lost on restart.') + (d.supportSwitchedOff ? ' Operator key is switched off for dispensary support.' : '');
+    $('checklist').innerHTML = d.checklist.items.map(i => `<li><span class="${i.ok ? 'ok' : 'no'}">${i.ok ? 'Done' : 'To do'}</span> · ${esc(i.label)}</li>`).join('')
+      + `<li><b>${d.checklist.ready ? 'Ready for features to be turned on.' : 'Not ready. Finish the items above first.'}</b></li>`;
+    $('stores').innerHTML = d.stores.map(st => `
+      <div class="store" data-store="${st.id}">
+        <div><b>${esc(st.name)}</b> <span class="tag">${esc(st.state || 'no state')}</span> <span class="muted">${st.rules.configured ? 'Purchase rules confirmed for this state' : 'Purchase rules NOT confirmed for this state: no online ordering'}</span></div>
+        ${FEATURES.map(f => `
+          <label class="feature">
+            <input type="checkbox" data-feature="${f.key}" ${st.features[f.key] ? 'checked' : ''} style="margin-top:.3rem;">
+            <span><b>${esc(f.label)}</b> ${st.features[f.key] ? '<span class="ok">on</span>' : '<span class="muted">off</span>'}<br><span class="muted">${esc(f.help)}</span></span>
+          </label>`).join('')}
+        <label class="muted" style="display:block; margin-top:.5rem;">Note for the record (optional)
+          <input type="text" data-note="${st.id}" maxlength="300" placeholder="e.g. Owner asked on the 19th; state delivery rules checked">
+        </label>
+        <p class="row" style="margin-top:.6rem;"><button onclick="saveStore(${st.id})">Save changes for ${esc(st.name)}</button></p>
+      </div>`).join('') || '<p class="muted">No stores yet.</p>';
+    $('changes').innerHTML = d.changes.map(c => `<li>${esc(new Date(c.at).toLocaleString())} · ${esc(c.store || '')} · ${esc(Object.entries(c.change || {}).map(([k, v]) => `${k} ${v ? 'on' : 'off'}`).join(', '))}${c.note ? ' · ' + esc(c.note) : ''}</li>`).join('') || '<li class="muted">No changes yet.</li>';
+  }
+
+  async function saveStore(id) {
+    $('saveErr').textContent = '';
+    const box = document.querySelector(`[data-store="${id}"]`);
+    const body = { note: box.querySelector(`[data-note="${id}"]`).value };
+    FEATURES.forEach(f => { body[f.key] = box.querySelector(`[data-feature="${f.key}"]`).checked; });
+    const r = await call(`/api/v1/stores/${id}/features`, { method: 'PUT', body: JSON.stringify(body) });
+    if (!r.ok) { $('saveErr').textContent = errText(r); return; }
+    const again = await call('/api/v1/cs/overview');
+    if (again.ok) show(again.data);
+  }
+
+  (async () => {
+    if (sessionStorage.getItem(KEY)) {
+      const r = await call('/api/v1/cs/overview');
+      if (r.ok) show(r.data); else sessionStorage.removeItem(KEY);
+    }
+  })();
+</script>
+</body>
+</html>

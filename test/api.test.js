@@ -959,3 +959,19 @@ test('the weekly summary goes to the owner\'s recipients only when the scheduler
     delete process.env.REPORT_CRON_TOKEN;
   }
 });
+
+// ---------- Green Spot CS page ----------
+test('the CS overview needs the Green Spot admin key, and shows features with the notes behind them', async () => {
+  const owner = await json('POST', '/api/v1/session/login', { email: 'owner@acme.example', password: 'owner-password-1' });
+  assert.strictEqual((await json('GET', '/api/v1/cs/overview', undefined, bearer(owner.body.token))).status, 401, 'owners cannot open CS');
+  const r = await json('GET', '/api/v1/cs/overview', undefined, admin);
+  assert.strictEqual(r.status, 200);
+  assert.ok(r.body.checklist.items.length >= 6);
+  assert.strictEqual(typeof r.body.checklist.ready, 'boolean');
+  assert.ok(r.body.stores.every(st => 'features' in st && 'rules' in st));
+  const noted = await json('PUT', '/api/v1/stores/1/features', { delivery: true, note: 'Owner asked; state rules checked' }, admin);
+  assert.strictEqual(noted.status, 200);
+  const after = await json('GET', '/api/v1/cs/overview', undefined, admin);
+  assert.ok(after.body.changes.some(c => c.note === 'Owner asked; state rules checked' && c.change.delivery === true));
+  await json('PUT', '/api/v1/stores/1/features', { delivery: false, note: 'Turned back off after the test' }, admin);
+});
