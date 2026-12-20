@@ -8,7 +8,7 @@ const { buildDemoDataset } = require('./lib/demo');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
-const { rulesFor, isStateCode, RESEARCH, salesBlockedReason } = require('./lib/jurisdictions');
+const { rulesFor, isStateCode, RESEARCH, salesBlockedReason, needsSupportReview } = require('./lib/jurisdictions');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -309,7 +309,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -890,6 +890,7 @@ function applyStoreFields(st, body) {
     const next = state ? state.toUpperCase() : null;
     if (next !== st.state) delete st.rulesConfirmed; // new state, new rules to confirm
     st.state = next;
+    if (next && needsSupportReview(next)) st.supportReview = true; else delete st.supportReview; // medical-only: support checks the license
   }
   st.updatedAt = new Date().toISOString();
   return null;
@@ -1089,7 +1090,7 @@ function setupChecklist() {
 app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
   res.json({
     company: company ? { name: company.name } : null,
-    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), confirmed: st.rulesConfirmed || null, suggested: rulesFor(st.state).suggested })),
+    stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, confirmed: st.rulesConfirmed || null, suggested: rulesFor(st.state).suggested })),
     checklist: setupChecklist(),
     supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
     storage: storageStatus().storage,
