@@ -4,9 +4,10 @@ const assert = require('node:assert');
 const { saleStatus, salesBlockedReason, ADULT_USE_STATES } = require('../lib/jurisdictions');
 
 test('adult-use states are open; Wisconsin and medical-only states are locked', () => {
-  assert.strictEqual(ADULT_USE_STATES.length, 24);
+  assert.strictEqual(ADULT_USE_STATES.length, 23);
   for (const code of ['NY', 'MI', 'IL', 'AZ']) assert.strictEqual(salesBlockedReason(code), null, code);
   assert.strictEqual(saleStatus('WI'), 'not-legal');
+  assert.match(salesBlockedReason('VA'), /July 1, 2027/);
   assert.match(salesBlockedReason('WI'), /not legal in Wisconsin/);
   assert.strictEqual(saleStatus('TX'), 'medical-only');
   assert.match(salesBlockedReason('TX'), /medical-only/);
