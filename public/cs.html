@@ -185,6 +185,10 @@
     const copyable = stores.filter(st => st.confirmed && stores.some(o => o.id !== st.id && o.state === st.state));
     $('copyCard').hidden = copyable.length === 0;
 
+    const review = stores.filter(st => st.supportReview && !st.salesOpen);
+    const reviewBanner = review.length
+      ? `<div class="card" style="margin-bottom:.8rem;"><h3>Needs review (${review.length})</h3><p class="muted">Medical-only stores set up by customers. Check the state license, then confirm the rules to open sales.</p><ul>${review.map(st => `<li>${esc(st.name)} (${esc(st.state)})</li>`).join('')}</ul></div>`
+      : '';
     $('stores').innerHTML = stores.map(st => {
       const sug = st.suggested;
       const confirmedLine = st.confirmed
@@ -229,6 +233,7 @@
         </div>
       </div>`;
     }).join('') || '<p class="muted">No stores yet.</p>';
+    $('stores').innerHTML = reviewBanner + $('stores').innerHTML;
   }
 
   const KIND_HELP = { percent: '%', number: 'grams', text: '' };
