@@ -233,7 +233,9 @@
         </div>
       </div>`;
     }).join('') || '<p class="muted">No stores yet.</p>';
-    $('stores').innerHTML = reviewBanner + $('stores').innerHTML;
+    const alerts = (d.ruleAlerts || []).map(a => `<li>${esc(a.message)}</li>`).join('');
+    const alertBanner = alerts ? `<div class="card" style="margin-bottom:.8rem;"><h3>Rules to check</h3><ul>${alerts}</ul></div>` : '';
+    $('stores').innerHTML = alertBanner + reviewBanner + $('stores').innerHTML;
   }
 
   const KIND_HELP = { percent: '%', number: 'grams', text: '' };
