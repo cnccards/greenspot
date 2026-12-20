@@ -9,6 +9,7 @@ const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts')
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
 const { rulesFor, isStateCode, RESEARCH, salesBlockedReason, needsSupportReview } = require('./lib/jurisdictions');
+const { ruleAlerts } = require('./lib/rule-watch');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -1088,11 +1089,13 @@ function setupChecklist() {
 
 // Green Spot's CS overview for this deployment: stores, features, setup checklist, and recent changes.
 app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
+  const ruleAlertList = ruleAlerts();
   res.json({
     company: company ? { name: company.name } : null,
     stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, confirmed: st.rulesConfirmed || null, suggested: rulesFor(st.state).suggested })),
     checklist: setupChecklist(),
     supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
+    ruleAlerts: ruleAlertList,
     storage: storageStatus().storage,
     changes: auditLog.filter(a => a.by === 'Green Spot').slice(-50).reverse(),
   });
