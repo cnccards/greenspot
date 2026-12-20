@@ -14,3 +14,16 @@ test('adult-use states are open; Wisconsin and medical-only states are locked', 
   assert.strictEqual(needsSupportReview('TX'), true);
   assert.strictEqual(needsSupportReview('NY'), false);
 });
+
+test('Nebraska limit is held until the Governor signs off, then it flows in with one switch', () => {
+  const { PENDING_RULES, rulesFor } = require('../lib/jurisdictions');
+  assert.strictEqual(PENDING_RULES.NE.signedOff, false);
+  assert.strictEqual(rulesFor('NE').suggested.onlinePurchaseLimitGrams, undefined);
+  PENDING_RULES.NE.signedOff = true;
+  try {
+    assert.strictEqual(rulesFor('NE').suggested.onlinePurchaseLimitGrams, 141.75);
+  } finally {
+    PENDING_RULES.NE.signedOff = false;
+  }
+  assert.strictEqual(rulesFor('NE').suggested.onlinePurchaseLimitGrams, undefined);
+});
