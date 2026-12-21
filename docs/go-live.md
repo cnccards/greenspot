@@ -3,6 +3,7 @@
 This is the one living list for getting to customers. Update it as items change. Nothing here is a reminder to do work now: items under "Once we have customers" wait until a real store is signed up.
 
 ## Done (built and tested)
+- Pre-launch check: `npm run smoke` loads every page, checks scripts parse, and checks the key routes (29 checks).
 - State rules for all 23 adult-use states and 16 medical-only states, each with a source and date (`lib/jurisdictions.js`).
 - Wisconsin, Virginia (until July 1, 2027), and DC are locked.
 - Medical-only stores can be set up by customers and flagged for CS review. Sales stay closed until CS confirms rules and license.
