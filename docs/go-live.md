@@ -30,6 +30,8 @@ This is the one living list for getting to customers. Update it as items change.
 - CS page shows a notice when email is off.
 - Legal drafts (not for publication) in docs/legal-drafts.md.
 - Positioning notes in docs/positioning.md.
+- Switch page (`/switch.html`): import products, import sales history, run the side-by-side check, and estimate ROI from the owner's own numbers.
+- Sales history import (read-only, never sent to the state). Side-by-side check: unknown products, over-limit sales, tax mismatches against the confirmed rate.
 - Browser check: all four screens load with no script errors. Clicking through each one is still to do.
 
 ## Build next (I do these, no clicks needed)

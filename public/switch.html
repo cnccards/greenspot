@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Switch to Green Spot</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; background: #f7f7f5; color: #222; max-width: 760px; }
+    h1 { font-size: 1.4rem; } h2 { font-size: 1.1rem; margin-top: 0; }
+    .card { background: #fff; border-radius: 12px; padding: 1rem; margin-bottom: .9rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    label { display: block; margin: .5rem 0 .2rem; font-weight: 600; }
+    input[type=number] { width: 100%; padding: .5rem; font-size: 1rem; box-sizing: border-box; }
+    button { background: #2e7d32; color: #fff; border: 0; border-radius: 10px; padding: .7rem 1rem; font-size: 1rem; margin-top: .6rem; }
+    .muted { color: #666; font-size: .9rem; }
+    .err { color: #b00020; } .ok { color: #2e7d32; }
+    table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+    td, th { text-align: left; padding: .3rem; border-bottom: 1px solid #eee; }
+  </style>
+</head>
+<body>
+  <h1>Switch to Green Spot</h1>
+  <p class="muted">Three steps. Your current system keeps running until you decide. Sign in on the staff app first, then open this page in the same tab.</p>
+
+  <div class="card">
+    <h2>1. Your products</h2>
+    <p class="muted">Export your product list as a CSV with columns for SKU, product name, quantity in grams, and price.</p>
+    <input type="file" id="products" accept=".csv,text/csv">
+    <button id="importProducts">Import products</button>
+    <p id="productsMsg" class="muted"></p>
+  </div>
+
+  <div class="card">
+    <h2>2. Your sales history</h2>
+    <p class="muted">Export your sales as a CSV. Needed columns: date, SKU, grams, total. Tax and receipt number help the check.</p>
+    <input type="file" id="sales" accept=".csv,text/csv">
+    <button id="importSales">Import sales history</button>
+    <p id="salesMsg" class="muted"></p>
+  </div>
+
+  <div class="card">
+    <h2>3. Side-by-side check</h2>
+    <button id="runReport">Run the check</button>
+    <div id="report" class="muted"></div>
+  </div>
+
+  <div class="card">
+    <h2>What switching could save you</h2>
+    <p class="muted">Use your own numbers. Nothing is saved here.</p>
+    <label for="hours">Hours a week spent on reports, reconciliation, and tax work</label>
+    <input type="number" id="hours" min="0" step="0.5">
+    <label for="rate">Your hourly cost for that work ($)</label>
+    <input type="number" id="rate" min="0" step="1">
+    <label for="reduction">How much of that time you expect to save (%)</label>
+    <input type="number" id="reduction" min="0" max="100" step="1">
+    <label for="errors">Errors a month (wrong totals, missed sales, count mismatches)</label>
+    <input type="number" id="errors" min="0" step="1">
+    <label for="cost">Average cost of one error ($)</label>
+    <input type="number" id="cost" min="0" step="1">
+    <button id="roi">Estimate</button>
+    <div id="roiOut" class="muted"></div>
+  </div>
+
+  <script>
+    const token = sessionStorage.getItem('gsAdminToken') || '';
+    const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token };
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const readFile = input => new Promise((resolve, reject) => {
+      const f = input.files[0];
+      if (!f) return reject(new Error('Choose a file first'));
+      const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = () => reject(new Error('Could not read the file')); r.readAsText(f);
+    });
+    const post = async (url, body) => {
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+      const data = await res.json().catch(() => ({}));
+      return { ok: res.ok, data };
+    };
+
+    document.getElementById('importProducts').onclick = async () => {
+      const out = document.getElementById('productsMsg');
+      try {
+        const csv = await readFile(document.getElementById('products'));
+        const check = await post('/api/v1/inventory/import/check', { csv });
+        if (!check.ok) { out.className = 'err'; out.textContent = check.data.error || 'Could not read the file'; return; }
+        const s = check.data.summary;
+        if (s.problems && !confirm(`${s.problems} row(s) need a fix. Import the rest?`)) { out.textContent = 'Fix the file and try again.'; return; }
+        const res = await post('/api/v1/inventory/import', { csv, skipProblems: !!s.problems });
+        out.className = res.ok ? 'ok' : 'err';
+        out.textContent = res.ok ? 'Products imported.' : (res.data.error || 'Import failed');
+      } catch (e) { out.className = 'err'; out.textContent = e.message; }
+    };
+
+    document.getElementById('importSales').onclick = async () => {
+      const out = document.getElementById('salesMsg');
+      try {
+        const csv = await readFile(document.getElementById('sales'));
+        const res = await post('/api/v1/shadow/sales', { csv });
+        out.className = res.ok ? 'ok' : 'err';
+        out.textContent = res.ok ? `Imported ${res.data.imported} sales.${res.data.problemCount ? ` ${res.data.problemCount} row(s) were skipped.` : ''}` : (res.data.error || 'Import failed');
+      } catch (e) { out.className = 'err'; out.textContent = e.message; }
+    };
+
+    document.getElementById('runReport').onclick = async () => {
+      const out = document.getElementById('report');
+      const res = await fetch('/api/v1/shadow/report', { headers });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { out.className = 'err'; out.textContent = d.error || 'Could not run the check'; return; }
+      const t = d.totals;
+      out.className = '';
+      out.innerHTML = `<p><b>${t.sales}</b> sales, <b>$${t.revenue.toLocaleString()}</b> revenue, <b>$${t.tax.toLocaleString()}</b> tax from your old system.</p>` +
+        (d.taxCheckRun ? `<p>Tax check: ${d.taxMismatchCount ? `<b>${d.taxMismatchCount}</b> sale(s) differ from the confirmed rate` : 'all sales match the confirmed rate'}.</p>` : '<p class="muted">Tax check runs after the store confirms its tax rate.</p>') +
+        (d.unknownSkus.length ? `<p>Products missing from your product list: ${d.unknownSkus.map(esc).join(', ')}</p>` : '') +
+        (d.overLimit.length ? `<p>${d.overLimit.length} sale(s) are over the confirmed purchase limit.</p>` : '');
+    };
+
+    document.getElementById('roi').onclick = async () => {
+      const out = document.getElementById('roiOut');
+      const body = { hoursPerWeek: hours.value, hourlyCost: rate.value, reductionPercent: reduction.value, errorsPerMonth: errors.value, costPerError: cost.value };
+      const res = await post('/api/v1/roi', body);
+      if (!res.ok) { out.className = 'err'; out.textContent = res.data.error || 'Could not estimate'; return; }
+      out.className = '';
+      out.innerHTML = `<p><b>About $${res.data.annualTotal.toLocaleString()} a year</b> (time $${res.data.annualTimeSavings.toLocaleString()}, errors $${res.data.annualErrorSavings.toLocaleString()}).</p><p class="muted">${esc(res.data.formula)}</p>`;
+    };
+    const hours = document.getElementById('hours'), rate = document.getElementById('rate'), reduction = document.getElementById('reduction'), errors = document.getElementById('errors'), cost = document.getElementById('cost');
+  </script>
+</body>
+</html>

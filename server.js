@@ -12,6 +12,7 @@ const { rulesFor, isStateCode, RESEARCH, salesBlockedReason, needsSupportReview 
 const { ruleAlerts } = require('./lib/rule-watch');
 const { encryptSecret, maskSecret } = require('./lib/secrets');
 const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
+const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -55,7 +56,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues,
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales,
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
@@ -80,6 +81,7 @@ function restore(s) {
   auditLog = s.auditLog || [];
   complianceRecords = s.complianceRecords || [];
   complianceQueue = s.complianceQueue || [];
+  shadowSales = s.shadowSales || [];
   supportIssues = s.supportIssues || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
@@ -271,6 +273,7 @@ let supportGrants = [];                  // owner-granted support access: { id, 
 let auditLog = [];
 let complianceRecords = [];          // append-only compliance record, hash-chained (never trimmed)                       // what support did while signed in: { at, method, path, status, grantId }
 let nextGrantId = 1;
+let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let nextQueueId = 1;
 let supportIssues = [];                  // store questions and problems for Green Spot CS: { id, storeId, subject, status, messages }
@@ -1826,6 +1829,36 @@ app.put('/api/v1/stores/:id(\\d+)/tracking', requireAdmin, requirePerm('stores_m
   st.tracking = { license: b.license.trim(), vendorKey: encryptSecret(b.vendorKey.trim()), userKey: encryptSecret(b.userKey.trim()), connectedAt: new Date().toISOString() };
   auditRecord('tracking_connected', { storeId: st.id, by: who(req), summary: `State tracking connected for ${st.name}`, details: { state: st.state } });
   res.json({ connected: true, state: st.state, license: st.tracking.license, vendorKey: maskSecret(b.vendorKey.trim()) });
+});
+
+// Sales history from the store's old system. Read-only: it is used for the side-by-side check and never sent to the state.
+app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this history is for' });
+  const result = salesFromCsv((req.body || {}).csv);
+  if (result.error) return res.status(400).json({ error: result.error });
+  shadowSales = shadowSales.filter(x => x.storeId !== sid);
+  shadowSales.push({ storeId: sid, importedAt: new Date().toISOString(), sales: result.rows });
+  auditRecord('history_imported', { storeId: sid, by: who(req), summary: `Sales history imported (${result.rows.length} sales)`, details: { rows: result.rows.length, problems: result.problems.length } });
+  res.json({ storeId: sid, imported: result.rows.length, problems: result.problems.slice(0, 50), problemCount: result.problems.length });
+});
+
+// Side-by-side check: the old system's history against the rules Green Spot uses. Nothing is changed.
+app.get('/api/v1/shadow/report', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store to check' });
+  const hist = shadowSales.find(x => x.storeId === sid);
+  if (!hist) return res.status(404).json({ error: 'Import the sales history first' });
+  const st = storeById(sid);
+  const products = inventory.filter(i => i.storeId === sid);
+  res.json({ storeId: sid, importedAt: hist.importedAt, ...shadowReport(hist.sales, { products, confirmed: st && st.rulesConfirmed ? st.rulesConfirmed : null }) });
+});
+
+// Owner's ROI estimate from their own inputs. Nothing is saved.
+app.post('/api/v1/roi', requireAdmin, (req, res) => {
+  const out = roiEstimate(req.body || {});
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.json(out);
 });
 
 // Sends waiting sales to the state tracking system. Failed sales can be sent again after the fix.
