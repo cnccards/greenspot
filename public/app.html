@@ -1911,7 +1911,13 @@
     go(start);
   }
   if (token()) {
-    api('/api/v1/session').then(r => { if (r.ok) showApp(); else sessionStorage.removeItem('gsAdminToken'); });
+    api('/api/v1/session').then(r => { if (r.ok) { showApp(); if (r.data && r.data.demoData) showDemoBanner(); } else sessionStorage.removeItem('gsAdminToken'); });
+    function showDemoBanner() {
+      const b = document.createElement('div');
+      b.textContent = 'Demo data: the sales and stock numbers here are samples. Turn demo data off before you use real records.';
+      b.style.cssText = 'background:#fff3cd;color:#333;padding:.5rem;text-align:center;font-weight:600';
+      document.body.prepend(b);
+    }
   }
   fetch('/api/v1/setup/status').then(r => r.json()).then(s => { if (!s.setUp) location.replace('/setup.html'); }).catch(() => {});
 </script>

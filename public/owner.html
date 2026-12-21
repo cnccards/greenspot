@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Green Spot owner summary</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem; background: #f7f7f5; color: #222; }
+    h1 { font-size: 1.3rem; margin: .2rem 0 1rem; }
+    .card { background: #fff; border-radius: 12px; padding: 1rem; margin-bottom: .8rem; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+    .tile { display: flex; justify-content: space-between; padding: .4rem 0; border-bottom: 1px solid #eee; }
+    .tile:last-child { border-bottom: 0; }
+    .muted { color: #666; font-size: .9rem; }
+    a.btn { display: block; text-align: center; background: #2e7d32; color: #fff; padding: .8rem; border-radius: 10px; text-decoration: none; margin-top: .6rem; }
+  </style>
+</head>
+<body>
+  <h1>Today at a glance</h1>
+  <div id="signin" class="card" hidden>
+    <p>Sign in on the staff app first, then open this page in the same tab.</p>
+    <a class="btn" href="/app.html">Go to sign in</a>
+  </div>
+  <div id="summary" class="card"><p class="muted">Loading…</p></div>
+  <div class="card">
+    <p class="muted">Records for a state inspector</p>
+    <button class="btn" id="pack" style="width:100%;border:0;font-size:1rem;">Download inspector pack</button>
+  </div>
+  <script>
+    const token = sessionStorage.getItem('gsAdminToken') || '';
+    const label = k => k.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
+    async function load() {
+      if (!token) { document.getElementById('signin').hidden = false; document.getElementById('summary').hidden = true; return; }
+      const res = await fetch('/api/v1/reports/summary', { headers: { 'X-Admin-Token': token } });
+      const box = document.getElementById('summary');
+      if (!res.ok) { box.innerHTML = '<p class="muted">Could not load the summary. Sign in on the staff app and try again.</p>'; return; }
+      const d = await res.json();
+      const rows = Object.entries(d.summary || {}).filter(([, v]) => typeof v === 'number' || typeof v === 'string');
+      box.innerHTML = `<p class="muted">${d.period.from} to ${d.period.to}</p>` +
+        rows.map(([k, v]) => `<div class="tile"><span>${label(k)}</span><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('') ||
+        '<p class="muted">No sales yet in this period.</p>';
+    }
+    document.getElementById('pack').addEventListener('click', async () => {
+      const res = await fetch('/api/v1/compliance/inspector-pack', { headers: { 'X-Admin-Token': token } });
+      if (!res.ok) { alert('Could not get the pack. Sign in on the staff app first.'); return; }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a'); a.href = url; a.download = 'inspector-pack.txt'; a.click();
+      URL.revokeObjectURL(url);
+    });
+    load();
+  </script>
+</body>
+</html>

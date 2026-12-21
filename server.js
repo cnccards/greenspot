@@ -448,6 +448,38 @@ app.get('/api/v1/compliance/records', requireAdmin, requirePerm('reports_view'),
   res.json({ count: all.length, items: all.slice(-limit).reverse() });
 });
 
+// Inspector pack: a plain-text summary a state inspector can read. No customer names or birth dates.
+app.get('/api/v1/compliance/inspector-pack', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const brokenAt = recordBreak(complianceRecords);
+  const st = stores[0];
+  const rules = st && st.rulesConfirmed ? st.rulesConfirmed : null;
+  const lines = [
+    'Green Spot inspector pack',
+    `Company: ${company ? company.name : 'Not set up'}`,
+    `Store: ${st ? st.name : ''}`,
+    `State: ${st && st.state ? st.state : 'Not set'}`,
+    `Generated: ${new Date().toISOString()}`,
+    '',
+    'Sales rules confirmed for this store:',
+    rules ? `  Minimum age: ${rules.ageMin}` : '  Not confirmed yet. Sales are closed.',
+    rules ? `  Online purchase limit (g): ${rules.onlinePurchaseLimitGrams}` : null,
+    rules ? `  Tax rate: ${(rules.taxRate * 100).toFixed(2)}%` : null,
+    rules ? `  Source: ${rules.source}` : null,
+    rules ? `  Confirmed: ${rules.at} by ${rules.by}` : null,
+    '',
+    'Compliance record chain:',
+    `  Records: ${complianceRecords.length}`,
+    `  Chain check: ${brokenAt === -1 ? 'PASSED, no record has been changed' : 'FAILED at record ' + complianceRecords[brokenAt].id}`,
+    `  Latest record hash: ${complianceRecords.length ? complianceRecords[complianceRecords.length - 1].hash : 'none'}`,
+    '',
+    'No customer names or birth dates are included in this pack.',
+  ].filter(l => l !== null).join('\n');
+  auditRecord('report_exported', { storeId: storeIdParam(req), by: who(req), summary: 'Inspector pack exported', details: { report: 'inspector-pack' } });
+  res.set('Content-Type', 'text/plain; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="inspector-pack-${new Date().toISOString().slice(0, 10)}.txt"`);
+  res.send(lines);
+});
+
 // Checks the whole chain. Returns counts and the first broken entry, if any. No record contents.
 app.get('/api/v1/compliance/records/verify', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const brokenAt = recordBreak(complianceRecords);
@@ -950,7 +982,7 @@ app.post('/api/v1/session/logout', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
+app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, demoData: process.env.DEMO_DATA !== 'off', supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
 
 // Staff logins and roles (owners and anyone the owner allows)
 const roleOf = id => roles.find(r => r.id === id) || null;
@@ -1088,6 +1120,18 @@ function setupChecklist() {
 }
 
 // Green Spot's CS overview for this deployment: stores, features, setup checklist, and recent changes.
+// Emails the CS team the rules to check. Goes to SUPPORT_EMAIL.
+app.post('/api/v1/cs/rule-alerts/email', requireGreenSpotAdmin, async (req, res) => {
+  const to = process.env.SUPPORT_EMAIL;
+  if (!validEmail(to)) return res.status(400).json({ error: 'Set SUPPORT_EMAIL on the server first' });
+  const alerts = ruleAlerts();
+  if (!alerts.length) return res.json({ ok: true, sent: 0 });
+  const text = ['Green Spot rules to check', '', ...alerts.map(a => `- ${a.message}`)].join('\n');
+  const sent = await sendEmail({ to, subject: `Green Spot: ${alerts.length} rule(s) to check`, text });
+  if (!sent.sent) return res.status(502).json({ error: 'The email could not be sent. Try again in a few minutes.' });
+  res.json({ ok: true, sent: alerts.length });
+});
+
 app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
   const ruleAlertList = ruleAlerts();
   res.json({
