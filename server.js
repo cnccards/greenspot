@@ -14,7 +14,8 @@ const { encryptSecret, maskSecret } = require('./lib/secrets');
 const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
 const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
 const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close');
-const { validDriver, openRuns, deliveryLog, overValueCap } = require('./lib/delivery');
+const { validDriver, openRuns, deliveryLog, overValueCap, vehicleCheckProblem } = require('./lib/delivery');
+const { checkAdultTaxRate } = require('./lib/jurisdictions');
 const { createUptime } = require('./lib/uptime');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
@@ -1182,6 +1183,8 @@ app.put('/api/v1/stores/:id(\\d+)/rules', requireGreenSpotAdmin, (req, res) => {
   if (!Number.isInteger(ageMin) || ageMin < 18 || ageMin > 25) return res.status(400).json({ error: 'Age must be a whole number from 18 to 25' });
   if (!(limit > 0) || limit > 1000) return res.status(400).json({ error: 'Purchase limit must be grams above 0' });
   if (!(taxRate >= 0) || taxRate > 0.5) return res.status(400).json({ error: 'Tax rate must be between 0% and 50%' });
+  const taxProblem = checkAdultTaxRate(st.state, taxRate);
+  if (taxProblem) return res.status(400).json({ error: taxProblem });
   if (typeof body.source !== 'string' || !/^https:\/\//.test(body.source.trim())) return res.status(400).json({ error: 'Give the official source web address (https://)' });
   const confirmed = {
     ageMin, onlinePurchaseLimitGrams: limit, taxRate, source: body.source.trim().slice(0, 300),
@@ -1742,11 +1745,14 @@ app.post('/api/v1/orders/:id(\\d+)/dispatch', requireAdmin, requirePerm('pickup'
   if (!featureOn(o.storeId, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
   const capped = overValueCap((storeById(o.storeId) || {}).state, o.items);
   if (capped) return res.status(409).json({ error: capped.error });
+  const vehicle = vehicleCheckProblem((storeById(o.storeId) || {}).state, req.body);
+  if (vehicle) return res.status(400).json({ error: vehicle });
   const named = validDriver((req.body || {}).driver, (req.body || {}).driverId);
   if (named.error) return res.status(400).json({ error: named.error });
   o.status = 'out_for_delivery';
   o.driver = named.driver;
   o.driverEmployeeId = named.employeeId;
+  o.vehicleChecked = true;
   o.dispatchedAt = new Date().toISOString();
   auditRecord('delivery_dispatched', { storeId: o.storeId, by: who(req), summary: `Order ${o.spotNumber} sent out with ${named.driver} (ID ${named.employeeId})`, details: { spotNumber: o.spotNumber, driver: named.driver, driverEmployeeId: named.employeeId } });
   res.json(o);

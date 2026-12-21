@@ -86,9 +86,22 @@ test('the old fake delivery routes are gone and the live one needs a login', asy
   assert.ok(!JSON.stringify(await admin200.json()).includes('DEMO-MANIFEST'));
 });
 
-const { overValueCap } = require('../lib/delivery');
+const { overValueCap, vehicleCheckProblem } = require('../lib/delivery');
+const { checkAdultTaxRate } = require('../lib/jurisdictions');
 test('Michigan delivery over $3,000 cannot leave the store; other states and smaller orders can', () => {
   assert.ok(overValueCap('MI', [{ price: 2000 }, { price: 1500 }]).error);
   assert.strictEqual(overValueCap('MI', [{ price: 2000 }, { price: 999.99 }]), null);
   assert.strictEqual(overValueCap('NY', [{ price: 9000 }]), null);
+});
+
+test('Michigan delivery needs the vehicle check; other states do not', () => {
+  assert.ok(vehicleCheckProblem('MI', {}));
+  assert.strictEqual(vehicleCheckProblem('MI', { vehicleChecked: true }), null);
+  assert.strictEqual(vehicleCheckProblem('NY', {}), null);
+});
+
+test('Michigan adult-use tax must be the combined 16.6%, not 16%', () => {
+  assert.match(checkAdultTaxRate('MI', 0.16), /16\.6%/);
+  assert.strictEqual(checkAdultTaxRate('MI', 0.166), null);
+  assert.strictEqual(checkAdultTaxRate('NY', 0.13), null);
 });

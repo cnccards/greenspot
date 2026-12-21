@@ -1267,7 +1267,8 @@
     if (!driver) { toast('Enter the driver name to send the order out', true); return; }
     const driverId = (prompt('Driver employee ID (from their delivery badge):') || '').trim();
     if (!driverId) { toast('Enter the driver employee ID to send the order out', true); return; }
-    const r = await api(`/api/v1/orders/${id}/dispatch`, { method: 'POST', body: JSON.stringify({ driver, driverId }) });
+    if (!confirm('Confirm before the order leaves: the vehicle carries no more than $5,000 of product (Michigan rule). Continue?')) return;
+    const r = await api(`/api/v1/orders/${id}/dispatch`, { method: 'POST', body: JSON.stringify({ driver, driverId, vehicleChecked: true }) });
     toast(r.ok ? 'Out for delivery' : errText(r), !r.ok);
     loadQueue();
   }
