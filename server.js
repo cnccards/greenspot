@@ -13,6 +13,7 @@ const { ruleAlerts } = require('./lib/rule-watch');
 const { encryptSecret, maskSecret } = require('./lib/secrets');
 const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
 const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
+const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -56,7 +57,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales,
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses,
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
@@ -82,6 +83,7 @@ function restore(s) {
   complianceRecords = s.complianceRecords || [];
   complianceQueue = s.complianceQueue || [];
   shadowSales = s.shadowSales || [];
+  cashCloses = s.cashCloses || [];
   supportIssues = s.supportIssues || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
@@ -273,6 +275,7 @@ let supportGrants = [];                  // owner-granted support access: { id, 
 let auditLog = [];
 let complianceRecords = [];          // append-only compliance record, hash-chained (never trimmed)                       // what support did while signed in: { at, method, path, status, grantId }
 let nextGrantId = 1;
+let cashCloses = [];                      // end-of-day cash counts: { storeId, date, expected, counted, difference, status, note, by, at }
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let nextQueueId = 1;
@@ -1844,6 +1847,35 @@ app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (re
 });
 
 // Side-by-side check: the old system's history against the rules Green Spot uses. Nothing is changed.
+// End-of-day cash count. GET shows what should be in the drawer; POST saves the count once per store per day.
+app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
+  const date = req.query.date || new Date().toISOString().slice(0, 10);
+  const { expected, salesCount } = expectedCash(orders, sid, date);
+  const done = cashCloses.find(c => c.storeId === sid && c.date === date) || null;
+  res.json({ storeId: sid, date, expected, salesCount, alreadyCounted: !!done, close: done });
+});
+
+app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
+  const body = req.body || {};
+  const date = body.date || new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
+  if (cashCloses.some(c => c.storeId === sid && c.date === date)) return res.status(409).json({ error: 'This day is already counted' });
+  const parsed = parseCount(body.counted);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const { expected, salesCount } = expectedCash(orders, sid, date);
+  const result = varianceResult(expected, parsed.counted);
+  const note = String(body.note || '').trim().slice(0, 500);
+  if (result.needsNote && !note) return res.status(400).json({ error: 'The drawer is off by more than $2. Add a short note saying why.', ...result });
+  const close = { storeId: sid, date, ...result, salesCount, note, by: who(req), at: new Date().toISOString() };
+  cashCloses.push(close);
+  auditRecord('cash_counted', { storeId: sid, by: who(req), summary: `Cash counted for ${date}: ${result.status} by $${Math.abs(result.difference).toFixed(2)}`, details: { date, expected: result.expected, counted: result.counted, difference: result.difference, status: result.status, note } });
+  res.json(close);
+});
+
 app.get('/api/v1/shadow/report', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to check' });
