@@ -12,7 +12,9 @@ This is the one living list for getting to customers. Update it as items change.
 - Staff app shows a demo-data banner when sample data is on.
 - Owner phone page (`/owner.html`) with a 7-day summary and inspector pack download.
 - Tracking vendor access setup item.
-- Tests: 151 passing (`npm test`).
+- Tests: 158 passing (`npm test`).
+- Delivery is real: the driver board shows orders out now, and the daily delivery log shows driver, times, and ID checks (`GET /api/v1/delivery`, `GET /api/v1/delivery/log`). Dispatch needs a driver name, and the fake delivery stub is removed.
+- Public status page (`GET /api/v1/status`): uptime, requests, and server errors since the server last started.
 - End-of-day cash count: staff count the drawer, the system compares it with that day's cash sales, and a difference over $2 needs a note. Saved in the compliance record. Staff use it on the "Count drawer" screen in the staff app.
 
 ## Once we have customers (click these when a real store signs up)
@@ -49,3 +51,5 @@ This is the one living list for getting to customers. Update it as items change.
 - Pricing: the number. Owner: you.
 - Owner rule-change email: who receives it. Owner: you.
 - Nebraska: waiting on the Governor.
+- Uptime history: point an outside monitor (for example a free uptime service) at `/api/v1/status` every 5 minutes. Owner: you. The status page itself only counts since the last restart.
+- Michigan delivery rules: our Michigan entry has no delivery rule yet. The CRA (or a Michigan cannabis attorney) must confirm before any Michigan store turns delivery on. Owner: you.

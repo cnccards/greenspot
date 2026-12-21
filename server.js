@@ -14,6 +14,8 @@ const { encryptSecret, maskSecret } = require('./lib/secrets');
 const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
 const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
 const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close');
+const { validDriver, openRuns, deliveryLog } = require('./lib/delivery');
+const { createUptime } = require('./lib/uptime');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -45,6 +47,10 @@ const port = process.env.PORT || 3000;
 
 app.use(cors());
 app.use(express.json());
+const uptime = createUptime();
+app.use((req, res, next) => { res.on('finish', () => uptime.record(res.statusCode)); next(); });
+// Public health page. Counts reset on restart; see lib/uptime.js.
+app.get('/api/v1/status', (req, res) => res.json(uptime.snapshot({ storage: storageStatus().storage, lastSaveOk: storageStatus().lastSaveError === null })));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ========== SAVING (Postgres) ==========
@@ -760,13 +766,19 @@ app.post('/api/v1/settings/:section/test', requireAdmin, requirePerm('settings_m
 });
 
 // ========== DELIVERY ==========
-// Stub: returns a demo manifest. Not connected to a routing provider yet.
-app.post('/api/v1/delivery', requireAdmin, (req, res) => {
-  const delivery = { id: Date.now(), ...req.body, status: 'scheduled', manifest: 'DEMO-MANIFEST' };
-  res.json(delivery);
+// Real runs: the orders out now for this store, and a daily log with driver, times, and ID checks.
+app.get('/api/v1/delivery', requireAdmin, requirePerm('pickup'), (req, res) => {
+  const sid = resolveStore(req);
+  res.json(openRuns(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId)), sid));
 });
 
-app.get('/api/v1/delivery', (req, res) => res.json([{ id: 1, status: 'in_transit', driver: 'Driver A', eta: '25 min' }]));
+app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store to show' });
+  const date = req.query.date || new Date().toISOString().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
+  res.json({ storeId: sid, ...deliveryLog(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId)), sid, date) });
+});
 
 // ========== OFFLINE SYNC ==========
 // Stub: counts offline orders but does not persist them yet.
@@ -1727,8 +1739,12 @@ app.post('/api/v1/orders/:id(\\d+)/dispatch', requireAdmin, requirePerm('pickup'
   if (!isOpenPickup(o)) return res.status(409).json({ error: 'This order is already closed' });
   if (o.status === 'out_for_delivery') return res.status(409).json({ error: 'This order is already out for delivery' });
   if (!featureOn(o.storeId, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
+  const named = validDriver((req.body || {}).driver);
+  if (named.error) return res.status(400).json({ error: named.error });
   o.status = 'out_for_delivery';
+  o.driver = named.driver;
   o.dispatchedAt = new Date().toISOString();
+  auditRecord('delivery_dispatched', { storeId: o.storeId, by: who(req), summary: `Order ${o.spotNumber} sent out with ${named.driver}`, details: { spotNumber: o.spotNumber, driver: named.driver } });
   res.json(o);
 });
 

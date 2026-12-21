@@ -1263,7 +1263,9 @@
     loadQueue();
   }
   async function dispatch(id) {
-    const r = await api(`/api/v1/orders/${id}/dispatch`, { method: 'POST', body: '{}' });
+    const driver = (prompt('Driver name for this order:') || '').trim();
+    if (!driver) { toast('Enter the driver name to send the order out', true); return; }
+    const r = await api(`/api/v1/orders/${id}/dispatch`, { method: 'POST', body: JSON.stringify({ driver }) });
     toast(r.ok ? 'Out for delivery' : errText(r), !r.ok);
     loadQueue();
   }

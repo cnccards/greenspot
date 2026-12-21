@@ -60,7 +60,11 @@ Sources are public web pages, mostly review sites and competitor blogs. Competit
 6. **Cash and end-of-day count.** Built this round.
 7. **Easy exit.** Full backup download as a promise. Competitors do not advertise this.
 
-## Gaps we still have
+## Gaps we still have (status after Dec 21 build)
+- Uptime: a public status page now exists, but it only counts since the last restart. An outside monitor is still needed for a real record.
+- Delivery: the driver board and daily delivery log now exist. Michigan delivery rules still need the CRA to confirm.
+
+## Gaps we still have (original list)
 - No independent uptime record. Our hosting plan and database need a real test before we make a claim.
 - Delivery is less proven than BLAZE and Meadow.
 - No reviews. We have no customers.
