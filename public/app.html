@@ -221,6 +221,7 @@
         <a href="#overview" data-view="overview"><span class="ico">◎</span>Overview</a>
         <a href="#register" data-view="register"><span class="ico">▣</span>Register</a>
         <a href="#pickup" data-view="pickup"><span class="ico">⌁</span>Spot pickup</a>
+        <a href="#cash" data-view="cash"><span class="ico">$</span>Count drawer</a>
       </nav>
       <div class="nav-title">Stock &amp; sales</div>
       <nav class="nav" aria-label="Stock">
@@ -394,6 +395,29 @@
       </section>
 
       <!-- DISCOUNTS -->
+      <section class="view" id="v-cash" aria-labelledby="cashTitle">
+        <div class="top">
+          <div><h2 id="cashTitle">Count drawer</h2><div class="sub">At the end of the day, count the cash in the drawer and enter it here. Debit and bank payments are not counted.</div></div>
+        </div>
+        <div class="grid cols-2">
+          <div class="card">
+            <h3>Cash sales for the day</h3>
+            <div class="hint">This should match the cash in the drawer, plus any cash you started with.</div>
+            <label style="display:block; margin:.6rem 0;">Day <input type="date" id="cashDate" onchange="loadCash()"></label>
+            <div id="cashExpected"></div>
+          </div>
+          <div class="card">
+            <h3>Your count</h3>
+            <div id="cashForm">
+              <label style="display:block; margin:.6rem 0;">Cash counted ($) <input type="number" id="cashCounted" min="0" step="0.01" inputmode="decimal"></label>
+              <label style="display:block; margin:.6rem 0;">Note <span class="hint">Needed if the drawer is off by more than $2.</span><textarea id="cashNote" rows="3" style="width:100%;"></textarea></label>
+              <button class="btn" onclick="submitCash()">Save count</button>
+            </div>
+            <div id="cashResult"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="view" id="v-discounts" aria-labelledby="dsTitle">
         <div class="top">
           <div><h2 id="dsTitle">Discounts</h2><div class="sub">One discount applies per item. Higher priority wins; at the same priority, the bigger saving wins.</div></div>
@@ -876,7 +900,7 @@
     overview: () => loadOverview(), register: () => loadProducts(), pickup: () => loadQueue(),
     inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(), leadership: () => loadLeadership(),
     customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
-    insights: () => loadInsights(), settings: () => loadSettings(),
+    insights: () => loadInsights(), settings: () => loadSettings(), cash: () => loadCash(),
   };
   function go(view) {
     if (!$('v-' + view)) view = 'overview';
@@ -887,7 +911,7 @@
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     history.replaceState(null, '', '#' + view);
-    document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', leadership: 'Leadership', customers: 'Customers', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
+    document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', cash: 'Count drawer', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', leadership: 'Leadership', customers: 'Customers', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
     LOADERS[view] && LOADERS[view]();
   }
   document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); go(a.dataset.view); }));
@@ -899,6 +923,40 @@
     t.className = 'toast show' + (bad ? ' bad' : '');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  }
+
+  // ---------- end-of-day cash count ----------
+  const CASH_RESULT = {
+    balanced: 'Balanced. The drawer matches the sales.',
+    within_tolerance: 'Off by a little, within the $2 allowance.',
+    short: 'Short. Your note has been saved with the count.',
+    over: 'Over. Your note has been saved with the count.',
+  };
+  function showCashClose(c) {
+    $('cashResult').innerHTML = `<div class="card" style="margin-top:.8rem;"><h3>Saved for ${esc(c.date)}</h3>
+      <div class="value">${money(c.counted)}</div>
+      <div class="foot">Expected ${money(c.expected)} · difference ${money(c.difference)}</div>
+      <p>${esc(CASH_RESULT[c.status] || '')}</p></div>`;
+    $('cashForm').hidden = true;
+  }
+  async function loadCash() {
+    if (!$('cashDate').value) $('cashDate').value = todayISO();
+    $('cashResult').innerHTML = '';
+    $('cashForm').hidden = false;
+    if (!STORE_SCOPE) { $('cashExpected').innerHTML = '<div class="empty">Choose one store first. Count drawer works for one store at a time.</div>'; return; }
+    const date = $('cashDate').value;
+    const r = await api(`/api/v1/cash/close?date=${encodeURIComponent(date)}&storeId=${STORE_SCOPE}`);
+    if (!r.ok) { $('cashExpected').innerHTML = `<div class="empty">${esc(errText(r))}</div>`; return; }
+    const d = r.data;
+    $('cashExpected').innerHTML = `<div class="value">${money(d.expected)}</div><div class="foot">${d.salesCount} cash sale${d.salesCount === 1 ? '' : 's'} on ${esc(date)}</div>`;
+    if (d.close) showCashClose(d.close);
+  }
+  async function submitCash() {
+    const body = { storeId: Number(STORE_SCOPE), date: $('cashDate').value, counted: $('cashCounted').value, note: $('cashNote').value };
+    const r = await api('/api/v1/cash/close', { method: 'POST', body: JSON.stringify(body) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast('Count saved');
+    showCashClose(r.data);
   }
 
   // ---------- overview ----------

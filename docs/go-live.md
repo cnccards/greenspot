@@ -13,7 +13,7 @@ This is the one living list for getting to customers. Update it as items change.
 - Owner phone page (`/owner.html`) with a 7-day summary and inspector pack download.
 - Tracking vendor access setup item.
 - Tests: 151 passing (`npm test`).
-- End-of-day cash count: staff count the drawer, the system compares it with that day's cash sales, and a difference over $2 needs a note. Saved in the compliance record (`GET/POST /api/v1/cash/close`).
+- End-of-day cash count: staff count the drawer, the system compares it with that day's cash sales, and a difference over $2 needs a note. Saved in the compliance record. Staff use it on the "Count drawer" screen in the staff app.
 
 ## Once we have customers (click these when a real store signs up)
 1. **Metrc or BioTrack connection.** Get the vendor sandbox and a license key from the store. Then tell me to start the connection. Michigan is the first state.
