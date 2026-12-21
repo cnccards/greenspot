@@ -13,7 +13,9 @@ This is the one living list for getting to customers. Update it as items change.
 - Staff app shows a demo-data banner when sample data is on.
 - Owner phone page (`/owner.html`) with a 7-day summary and inspector pack download.
 - Tracking vendor access setup item.
-- Tests: 158 passing (`npm test`).
+- Tests: 163 passing (`npm test`).
+- Michigan delivery: approval must be confirmed before delivery turns on, customer consent is saved on each delivery order, and dispatch blocks a Michigan delivery over $3,000 (see `docs/laws-and-facts.md`).
+- Metrc stand-in (`scripts/metrc-stand-in.js`): a local stand-in that checks our request format. It is not Metrc; the state sandbox confirms the real format.
 - Delivery is real: the driver board shows orders out now, and the daily delivery log shows driver, times, and ID checks (`GET /api/v1/delivery`, `GET /api/v1/delivery/log`). Dispatch needs a driver name, and the fake delivery stub is removed.
 - Public status page (`GET /api/v1/status`): uptime, requests, and server errors since the server last started.
 - End-of-day cash count: staff count the drawer, the system compares it with that day's cash sales, and a difference over $2 needs a note. Saved in the compliance record. Staff use it on the "Count drawer" screen in the staff app.
@@ -26,7 +28,6 @@ This is the one living list for getting to customers. Update it as items change.
 5. **Store setup walkthrough.** The owner fills in the setup checklist. CS confirms rules, the license, and the tracking vendor.
 6. **Terms and privacy.** Draft pages exist only after a lawyer reviews them.
 7. **Backup restore test.** Restore a backup to a test database and confirm the data matches.
-8. **Pricing.** Set the paid plan once the first customer is live.
 
 ## Built in this round (ready for the first customer)
 - State tracking sender: sales go to the Michigan receipts endpoint once a store connects its tracking account. Keys are encrypted and never shown again. A sale with a product that has no state package tag is reported, not sent.
@@ -49,7 +50,6 @@ This is the one living list for getting to customers. Update it as items change.
 - Real database test: `TEST_DATABASE_URL`, set in your environment, never in chat. Owner: you.
 - Email on Render: RESEND_API_KEY, EMAIL_FROM, SUPPORT_EMAIL. Owner: you.
 - Terms and privacy: lawyer review. Owner: you.
-- Pricing: the number. Owner: you.
 - Owner rule-change email: who receives it. Owner: you.
 - Nebraska: waiting on the Governor.
 - Uptime history: point an outside monitor (for example a free uptime service) at `/api/v1/status` every 5 minutes. Owner: you. The status page itself only counts since the last restart.

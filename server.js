@@ -14,7 +14,7 @@ const { encryptSecret, maskSecret } = require('./lib/secrets');
 const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
 const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
 const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close');
-const { validDriver, openRuns, deliveryLog } = require('./lib/delivery');
+const { validDriver, openRuns, deliveryLog, overValueCap } = require('./lib/delivery');
 const { createUptime } = require('./lib/uptime');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
@@ -1608,6 +1608,7 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
   let deliveryAddress = null;
   if (fulfilment === 'delivery') {
     if (!featureOn(sid, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
+    if (req.body.deliveryConsent !== true) return res.status(400).json({ error: 'The customer must agree to the delivery before the order is placed' });
     const a = req.body.address || {};
     const line1 = String(a.line1 || '').trim(), city = String(a.city || '').trim(), zip = String(a.zip || '').trim();
     const state = String(a.state || '').trim().toUpperCase();
@@ -1641,7 +1642,7 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
   }));
   const order = {
     id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false, storeId: sid,
-    customerId: req.account.customerId, accountId: req.account.id, source: 'online', fulfilment, deliveryAddress,
+    customerId: req.account.customerId, accountId: req.account.id, source: 'online', fulfilment, deliveryAddress, deliveryConsent: fulfilment === 'delivery' ? new Date().toISOString() : null,
     saleType: medical ? 'medical' : 'adult-use', medical,
     pickupType: fulfilment === 'pickup' && req.body.pickupType === 'curbside' ? 'curbside' : 'inside',
     items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
@@ -1739,6 +1740,8 @@ app.post('/api/v1/orders/:id(\\d+)/dispatch', requireAdmin, requirePerm('pickup'
   if (!isOpenPickup(o)) return res.status(409).json({ error: 'This order is already closed' });
   if (o.status === 'out_for_delivery') return res.status(409).json({ error: 'This order is already out for delivery' });
   if (!featureOn(o.storeId, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
+  const capped = overValueCap((storeById(o.storeId) || {}).state, o.items);
+  if (capped) return res.status(409).json({ error: capped.error });
   const named = validDriver((req.body || {}).driver);
   if (named.error) return res.status(400).json({ error: named.error });
   o.status = 'out_for_delivery';

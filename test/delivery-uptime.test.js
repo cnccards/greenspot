@@ -80,3 +80,10 @@ test('the old fake delivery routes are gone and the live one needs a login', asy
   assert.strictEqual(admin200.status, 200);
   assert.ok(!JSON.stringify(await admin200.json()).includes('DEMO-MANIFEST'));
 });
+
+const { overValueCap } = require('../lib/delivery');
+test('Michigan delivery over $3,000 cannot leave the store; other states and smaller orders can', () => {
+  assert.ok(overValueCap('MI', [{ price: 2000 }, { price: 1500 }]).error);
+  assert.strictEqual(overValueCap('MI', [{ price: 2000 }, { price: 999.99 }]), null);
+  assert.strictEqual(overValueCap('NY', [{ price: 9000 }]), null);
+});

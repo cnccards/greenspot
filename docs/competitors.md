@@ -53,7 +53,7 @@ Sources are public web pages, mostly review sites and competitor blogs. Competit
 
 ## Gaps we can exploit (ranked)
 1. **Switch in one hour.** Already built (import products, sales history, side-by-side check). No competitor in this group is known to promise this. Test it with a real export.
-2. **Honest, public pricing.** Cova is the only one that publishes a price. Publish ours once the owner sets it.
+2. **Price.** Cova is the only one here that publishes a price. Ours is your decision and stays private for now.
 3. **Cross-store reporting that works.** Flowhub and Treez reviewers complain. Our leadership and owner summary pages already cover this. Test it with two stores.
 4. **Compliance you can check.** The tamper-evident record and inspector pack are rare in these reviews. Say so plainly.
 5. **Plain support promise.** Several reviews complain about support. Publish a response time and keep it.
@@ -74,10 +74,9 @@ Sources are public web pages, mostly review sites and competitor blogs. Competit
 ## Improvements to make next
 1. Write a one-page "why switch" for owners that uses only claims we can prove (switch import, backup, compliance record).
 2. Add a "Support response time" line on the CS page and commit to it.
-3. Publish our price once the owner sets it.
+3. Price: left for you to decide; not published.
 4. Test cross-store reporting with two sample stores.
 5. Ask OCM which system NY uses now, and put the answer in `docs/go-live.md`.
 
 ## Open questions for you
 - Which states do we sell first? Michigan is the plan, and New York matters for a different tracking system.
-- Do we pick a price below Cova's $349 to win on price?

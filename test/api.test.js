@@ -382,7 +382,7 @@ const confirmSetup = async (storeId, answers) => {
     if (ok.status !== 200) throw new Error(`confirm ${id}: ${ok.status}`);
   }
 };
-const DELIVERY_SETUP = { delivery_rules: 'Brooklyn, 9am to 9pm, driver checks ID' };
+const DELIVERY_SETUP = { delivery_rules: 'Brooklyn, 9am to 9pm, driver checks ID', delivery_procedure: true };
 const MEDICAL_SETUP = { medical_tax_rate: 3.15, medical_registry_check: 'State verification tool and the certification', medical_min_age: 21, medical_delivery: false };
 const qtyOf = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
 
@@ -894,9 +894,11 @@ test('a delivery needs a full address, and is only handed over at the door after
   assert.strictEqual(off.status, 409, 'delivery is refused while it is turned off');
   await confirmSetup(1, DELIVERY_SETUP);
   await json('PUT', '/api/v1/stores/1/features', { delivery: true }, admin);
-  const noAddress = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '12', state: 'NY' }, storeId: 1 }, t);
+  const noAddress = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '12', state: 'NY' }, storeId: 1, deliveryConsent: true }, t);
   assert.strictEqual(noAddress.status, 400);
-  const placed = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' }, storeId: 1 }, t);
+  const noConsent = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' }, storeId: 1 }, t);
+  assert.strictEqual(noConsent.status, 400, 'the customer must agree to delivery');
+  const placed = await json('POST', '/api/account/orders', { items: ['OG-002'], fulfilment: 'delivery', address: { line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' }, storeId: 1, deliveryConsent: true }, t);
   assert.strictEqual(placed.status, 201, JSON.stringify(placed.body));
   assert.strictEqual(placed.body.fulfilment, 'delivery');
   const early = await json('POST', `/api/v1/orders/${placed.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD }, admin);
@@ -1163,10 +1165,10 @@ test('medical online orders: pickup needs the medical tax and the registry; deli
     assert.strictEqual(pick.status, 201, JSON.stringify(pick.body));
     assert.strictEqual(pick.body.saleType, 'medical');
     const addr = { line1: '1 Main Street', city: 'Brooklyn', zip: '11201', state: 'NY' };
-    const deliv = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id }, h);
+    const deliv = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical, storeId: made.id, deliveryConsent: true }, h);
     assert.strictEqual(deliv.status, 409, 'medical delivery is blocked until CS confirms it');
     await confirmSetup(made.id, { medical_delivery: true });
-    const deliv2 = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical: medicalChecked, storeId: made.id }, h);
+    const deliv2 = await json('POST', '/api/account/orders', { items: [{ sku: 'MOL-1', qty: 1 }], fulfilment: 'delivery', address: addr, medical: medicalChecked, storeId: made.id, deliveryConsent: true }, h);
     assert.strictEqual(deliv2.status, 201, JSON.stringify(deliv2.body));
     const opts = await json('GET', `/api/account/options?storeId=${made.id}`, undefined, {});
     assert.strictEqual(opts.body.medical, true);
