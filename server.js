@@ -16,6 +16,7 @@ const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
 const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close');
 const { validDriver, openRuns, deliveryLog, overValueCap, vehicleCheckProblem } = require('./lib/delivery');
 const { checkAdultTaxRate } = require('./lib/jurisdictions');
+const { PLATFORM_ITEMS, platformFor, platformStatus, storeQueues } = require('./lib/open-items');
 const { createUptime } = require('./lib/uptime');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
@@ -64,7 +65,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses,
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms,
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
 }
@@ -91,6 +92,7 @@ function restore(s) {
   complianceQueue = s.complianceQueue || [];
   shadowSales = s.shadowSales || [];
   cashCloses = s.cashCloses || [];
+  platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
@@ -282,6 +284,7 @@ let supportGrants = [];                  // owner-granted support access: { id, 
 let auditLog = [];
 let complianceRecords = [];          // append-only compliance record, hash-chained (never trimmed)                       // what support did while signed in: { at, method, path, status, grantId }
 let nextGrantId = 1;
+let platformConfirms = {};                 // CS confirmations of platform open items: { [itemId]: { at, by, note, source } }
 let cashCloses = [];                      // end-of-day cash counts: { storeId, date, expected, counted, difference, status, note, by, at }
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
@@ -1266,7 +1269,7 @@ const setupView = st => SETUP_ITEMS.map(i => {
 app.get('/api/v1/store-setup/:id(\\d+)', requireAdmin, requirePerm('settings_manage'), (req, res) => {
   const st = storeById(req.params.id);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
-  res.json({ storeId: st.id, storeName: st.name, state: st.state, items: setupView(st) });
+  res.json({ storeId: st.id, storeName: st.name, state: st.state, items: setupView(st), openItems: storeQueues(setupQueueInput(st)) });
 });
 app.put('/api/v1/store-setup/:id(\\d+)/:item', requireAdmin, requirePerm('settings_manage'), (req, res) => {
   const st = storeById(req.params.id);
@@ -1284,6 +1287,36 @@ app.put('/api/v1/store-setup/:id(\\d+)/:item', requireAdmin, requirePerm('settin
   st.updatedAt = now;
   res.json({ storeId: st.id, items: setupView(st) });
 });
+// What is still open, for CS: platform items, and each store's answers still needed.
+const setupQueueInput = st => SETUP_ITEMS.map(i => {
+  const a = (st.setup || {})[i.id] || null;
+  return { id: i.id, label: i.label, answered: !!a, confirmed: !!(a && a.confirmedAt) };
+});
+app.get('/api/v1/cs/open-items', requireGreenSpotAdmin, (req, res) => {
+  const platform = PLATFORM_ITEMS.map(i => ({ ...i, done: !!platformConfirms[i.id], confirmation: platformConfirms[i.id] || null }));
+  res.json({
+    platform,
+    stores: stores.map(st => ({ storeId: st.id, storeName: st.name, state: st.state, ...storeQueues(setupQueueInput(st)), platform: platformStatus(st.state, platformConfirms) })),
+  });
+});
+app.put('/api/v1/cs/open-items/:id', requireGreenSpotAdmin, (req, res) => {
+  const item = PLATFORM_ITEMS.find(i => i.id === req.params.id);
+  if (!item) return res.status(404).json({ error: 'Unknown open item' });
+  const body = req.body || {};
+  if (body.done === false) {
+    delete platformConfirms[item.id];
+    auditRecord('open_item_reopened', { by: 'Green Spot CS', summary: `Open item reopened: ${item.text}`, details: { item: item.id } });
+    return res.json({ id: item.id, done: false });
+  }
+  const note = String(body.note || '').trim().slice(0, 500);
+  const source = String(body.source || '').trim().slice(0, 300);
+  if (note.length < 3) return res.status(400).json({ error: 'Add what you checked and the result' });
+  if (source.length < 3) return res.status(400).json({ error: 'Add where you checked it (a state page, a sandbox run, or a letter)' });
+  platformConfirms[item.id] = { at: new Date().toISOString(), by: 'Green Spot CS', note, source };
+  auditRecord('open_item_closed', { by: 'Green Spot CS', summary: `Open item closed: ${item.text}`, details: { item: item.id, note, source } });
+  res.json({ id: item.id, done: true, confirmation: platformConfirms[item.id] });
+});
+
 app.get('/api/v1/cs/setup', requireGreenSpotAdmin, (req, res) => {
   res.json(stores.map(st => ({ storeId: st.id, storeName: st.name, state: st.state, items: setupView(st) })));
 });

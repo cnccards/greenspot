@@ -64,6 +64,7 @@
     <nav class="tabs" role="tablist">
       <button data-tab="stores" class="on">Stores</button>
       <button data-tab="issues">Customer and store issues <span id="openCount"></span></button>
+      <button data-tab="open">Open items</button>
       <button data-tab="changes">Changes</button>
     </nav>
 
@@ -86,6 +87,17 @@
         <h2>Open issues</h2>
         <p class="muted">Questions and problems that dispensaries send to Green Spot. Reply here, and set the status to waiting when you need the store, or resolved when it's done.</p>
         <div id="issues"></div>
+      </div>
+    </section>
+
+    <section id="tab-open" hidden>
+      <div class="card">
+        <h2>Open items</h2>
+        <p class="muted">Two kinds. Green Spot checks the platform items. Each store's customer admin answers its questions, then Green Spot confirms each answer.</p>
+        <h3>Platform checks (Green Spot)</h3>
+        <div id="openPlatform"></div>
+        <h3>Stores</h3>
+        <div id="openStores"></div>
       </div>
     </section>
 
@@ -134,17 +146,58 @@
     if (r.ok) overview = r.data;
     await loadSetup();
     await loadIssues();
+    await loadOpenItems();
     render();
   }
   async function loadAll() {
     await loadSetup();
     await loadIssues();
+    await loadOpenItems();
     render();
   }
   async function loadSetup() {
     const r = await call('/api/v1/cs/setup');
     setupCache = {};
     if (r.ok) r.data.forEach(x => { setupCache[x.storeId] = x.items; });
+  }
+  async function loadOpenItems() {
+    const r = await call('/api/v1/cs/open-items');
+    if (!r.ok) { $('openPlatform').innerHTML = '<p class="muted">Could not load open items.</p>'; return; }
+    $('openPlatform').innerHTML = r.data.platform.map(i => `
+      <div class="card" style="margin:.6rem 0;">
+        <strong>${esc(i.text)}</strong> <span class="muted">(${esc((i.states || []).join(', ') || 'all states')})</span>
+        <p class="muted">${esc(i.why)}</p>
+        ${i.done
+          ? `<p>Done ${esc(i.confirmation.at.slice(0, 10))}: ${esc(i.confirmation.note)} <span class="muted">Source: ${esc(i.confirmation.source)}</span></p>
+             <button class="ghost" onclick="reopenItem('${esc(i.id)}')">Reopen</button>`
+          : `<button onclick="closeItem('${esc(i.id)}')">Mark done</button>`}
+      </div>`).join('');
+    $('openStores').innerHTML = r.data.stores.map(st => {
+      const answer = st.toAnswer.map(x => `<li>${esc(x.label)} <span class="muted">(customer admin to answer)</span></li>`).join('');
+      const confirm = st.toConfirm.map(x => `<li>${esc(x.label)} <button class="ghost" onclick="confirmSetup(${st.storeId}, '${esc(x.id)}')">Confirm answer</button></li>`).join('');
+      return `<div class="card" style="margin:.6rem 0;"><strong>${esc(st.storeName)}</strong> <span class="muted">${esc(st.state || 'no state')} · ${st.count} open</span>
+        ${st.count ? `<ul class="plain">${answer}${confirm}</ul>` : '<p class="muted">Nothing open for this store.</p>'}</div>`;
+    }).join('') || '<p class="muted">No stores yet.</p>';
+  }
+  async function closeItem(id) {
+    const note = (prompt('What did you check, and what was the result?') || '').trim();
+    if (note.length < 3) return;
+    const source = (prompt('Where did you check it? (state page, sandbox run, or letter)') || '').trim();
+    if (source.length < 3) return;
+    const r = await call('/api/v1/cs/open-items/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ done: true, note, source }) });
+    if (!r.ok) { alert((r.data && r.data.error) || 'Could not save'); return; }
+    loadOpenItems();
+  }
+  async function reopenItem(id) {
+    await call('/api/v1/cs/open-items/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ done: false }) });
+    loadOpenItems();
+  }
+  async function confirmSetup(storeId, itemId) {
+    const note = (prompt('Note for the confirmation (what you checked):') || '').trim();
+    if (note.length < 3) return;
+    const r = await call(`/api/v1/cs/setup/${storeId}/${encodeURIComponent(itemId)}/confirm`, { method: 'PUT', body: JSON.stringify({ confirmed: true, note }) });
+    if (!r.ok) { alert((r.data && r.data.error) || 'Could not confirm'); return; }
+    loadOpenItems();
   }
   async function loadIssues() {
     const r = await call('/api/v1/cs/issues');
@@ -325,7 +378,7 @@
 
   function showTab(name) {
     document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-    ['stores', 'issues', 'changes'].forEach(n => { $('tab-' + n).hidden = n !== name; });
+    ['stores', 'issues', 'open', 'changes'].forEach(n => { $('tab-' + n).hidden = n !== name; });
   }
 
   async function saveRules(id, card) {

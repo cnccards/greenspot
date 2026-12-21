@@ -38,6 +38,9 @@ What it is not: legal advice. No attorney has reviewed it. Where a rule comes fr
 - Medical sales and medical delivery stay closed until CS confirms the registry check and the delivery answer.
 - Nebraska's proposed medical limit stays off until the Governor signs.
 
+## Open items: now tracked in the CS page ("Open items" tab)
+Each item has an owner. Platform checks are closed by Green Spot CS with a note and a source. Store answers are answered by the customer admin, then confirmed by CS. Items are listed in `lib/open-items.js`.
+
 ## Open, owned by the store or the state
 1. Confirm the Metrc field names and login in the Michigan sandbox (the public docs do not show them).
 2. Michigan medical tax rate: the store confirms it with the state, since medical sales are not covered by the excise.
