@@ -17,6 +17,7 @@ const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close')
 const { validDriver, openRuns, deliveryLog, overValueCap, vehicleCheckProblem } = require('./lib/delivery');
 const { checkAdultTaxRate } = require('./lib/jurisdictions');
 const { PLATFORM_ITEMS, platformFor, platformStatus, storeQueues } = require('./lib/open-items');
+const { PROMISE_HOURS, supportTimes } = require('./lib/support-time');
 const { createUptime } = require('./lib/uptime');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
@@ -52,6 +53,7 @@ app.use(express.json());
 const uptime = createUptime();
 app.use((req, res, next) => { res.on('finish', () => uptime.record(res.statusCode)); next(); });
 // Public health page. Counts reset on restart; see lib/uptime.js.
+app.get('/api/v1/support-promise', (req, res) => res.json({ promiseHours: PROMISE_HOURS, text: `We reply to every store question within ${PROMISE_HOURS} hours.` }));
 app.get('/api/v1/status', (req, res) => res.json(uptime.snapshot({ storage: storageStatus().storage, lastSaveOk: storageStatus().lastSaveError === null })));
 app.use(express.static(path.join(__dirname, 'public')));
 
@@ -1165,6 +1167,7 @@ app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
     supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
     emailReady: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
     ruleAlerts: ruleAlertList,
+    supportTimes: supportTimes(supportIssues),
     storage: storageStatus().storage,
     changes: auditLog.filter(a => a.by === 'Green Spot').slice(-50).reverse(),
   });

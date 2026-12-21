@@ -86,6 +86,7 @@
       <div class="card">
         <h2>Open issues</h2>
         <p class="muted">Questions and problems that dispensaries send to Green Spot. Reply here, and set the status to waiting when you need the store, or resolved when it's done.</p>
+        <p id="supportTimes" class="muted"></p>
         <div id="issues"></div>
       </div>
     </section>
@@ -143,7 +144,7 @@
 
   async function refresh() {
     const r = await call('/api/v1/cs/overview');
-    if (r.ok) overview = r.data;
+    if (r.ok) { overview = r.data; renderSupportTimes(r.data.supportTimes); }
     await loadSetup();
     await loadIssues();
     await loadOpenItems();
@@ -159,6 +160,12 @@
     const r = await call('/api/v1/cs/setup');
     setupCache = {};
     if (r.ok) r.data.forEach(x => { setupCache[x.storeId] = x.items; });
+  }
+  function renderSupportTimes(t) {
+    if (!t) return;
+    const avg = t.averageFirstReplyHours === null ? 'no replies yet' : `${t.averageFirstReplyHours} hours on average`;
+    const late = t.waitingPastPromise ? ` · ${t.waitingPastPromise} waiting past the ${t.promiseHours}-hour promise` : '';
+    $('supportTimes').textContent = `Promise: ${t.promiseText} First reply: ${avg}.${late}`;
   }
   async function loadOpenItems() {
     const r = await call('/api/v1/cs/open-items');

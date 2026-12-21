@@ -73,9 +73,9 @@ Sources are public web pages, mostly review sites and competitor blogs. Competit
 
 ## Improvements to make next
 1. Write a one-page "why switch" for owners that uses only claims we can prove (switch import, backup, compliance record).
-2. Add a "Support response time" line on the CS page and commit to it.
+2. Support response time: built. The promise is 24 hours and the CS page measures it.
 3. Price: left for you to decide; not published.
-4. Test cross-store reporting with two sample stores.
+4. Cross-store reporting: tested with two stores; the store rows add up to the totals.
 5. Ask OCM which system NY uses now, and put the answer in `docs/go-live.md`.
 
 ## Open questions for you
