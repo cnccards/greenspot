@@ -36,6 +36,7 @@
       <label class="muted">Store <select id="storePick"></select></label>
       <span class="muted" id="progress"></span>
     </div>
+    <div id="stillOpen" style="margin-top:.6rem;"></div>
     <div id="items" style="margin-top:.6rem;"></div>
     <div class="err" id="err" role="alert"></div>
   </div>
@@ -73,7 +74,16 @@
     current = r.data;
     const open = current.items.filter(i => i.status !== 'confirmed').length;
     $('progress').textContent = open ? `${open} still to answer or confirm` : 'All answered and confirmed';
+    renderStillOpen(current.openItems);
     $('items').innerHTML = current.items.map(item).join('');
+  }
+
+  // Plain list of what this store still owes: answers from you, and answers waiting for Green Spot to confirm.
+  function renderStillOpen(open) {
+    if (!open || !open.count) { $('stillOpen').innerHTML = ''; return; }
+    const mine = open.toAnswer.map(x => `<li>${esc(x.label)}: <span class="muted">answer below</span></li>`).join('');
+    const cs = open.toConfirm.map(x => `<li>${esc(x.label)}: <span class="muted">answered, waiting for Green Spot to confirm</span></li>`).join('');
+    $('stillOpen').innerHTML = `<div class="card"><h3>Still to do for this store</h3><ul class="plain">${mine}${cs}</ul></div>`;
   }
 
   function field(i) {
