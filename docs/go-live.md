@@ -38,7 +38,6 @@ This is the one living list for getting to customers. Update it as items change.
 - Product state package tags: product import reads a Metrc tag column and refuses bad tags.
 - Backup restore check: a backup downloads and passes the completeness check (test).
 - Switch page loads with no script errors. Clicking through it is still to do by you.
-- Owner email when a rule changes: not built. Needs a decision on who the owner email goes to (see below).
 
 ## Still open (outside the build)
 - Metrc Michigan sandbox: confirm field names and login with a real sandbox account. Owner: store and vendor.
