@@ -34,8 +34,18 @@ This is the one living list for getting to customers. Update it as items change.
 - Sales history import (read-only, never sent to the state). Side-by-side check: unknown products, over-limit sales, tax mismatches against the confirmed rate.
 - Browser check: all four screens load with no script errors. Clicking through each one is still to do.
 
-## Build next (I do these, no clicks needed)
-- Product state package tags: add a field on inventory import so each product can carry its tag.
-- Metrc sandbox check: confirm field names and the auth scheme once a sandbox account exists.
-- Restore test script for backups.
-- Owner email when a rule they depend on changes.
+## Closed in this round
+- Product state package tags: product import reads a Metrc tag column and refuses bad tags.
+- Backup restore check: a backup downloads and passes the completeness check (test).
+- Switch page loads with no script errors. Clicking through it is still to do by you.
+- Owner email when a rule changes: not built. Needs a decision on who the owner email goes to (see below).
+
+## Still open (outside the build)
+- Metrc Michigan sandbox: confirm field names and login with a real sandbox account. Owner: store and vendor.
+- Sample POS exports: a real export from the store's old system, so import column names can be matched. Owner: store.
+- Real database test: `TEST_DATABASE_URL`, set in your environment, never in chat. Owner: you.
+- Email on Render: RESEND_API_KEY, EMAIL_FROM, SUPPORT_EMAIL. Owner: you.
+- Terms and privacy: lawyer review. Owner: you.
+- Pricing: the number. Owner: you.
+- Owner rule-change email: who receives it. Owner: you.
+- Nebraska: waiting on the Governor.
