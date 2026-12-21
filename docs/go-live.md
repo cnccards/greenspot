@@ -14,7 +14,7 @@ This is the one living list for getting to customers. Update it as items change.
 - Owner phone page (`/owner.html`) with a 7-day summary and inspector pack download.
 - Tracking vendor access setup item.
 - Tests: 163 passing (`npm test`).
-- Michigan delivery: approval must be confirmed before delivery turns on, customer consent is saved on each delivery order, and dispatch blocks a Michigan delivery over $3,000 (see `docs/laws-and-facts.md`).
+- Michigan delivery: driver name and employee ID are required at dispatch. Approval must be confirmed before delivery turns on, customer consent is saved on each delivery order, and dispatch blocks a Michigan delivery over $3,000 (see `docs/laws-and-facts.md`).
 - Metrc stand-in (`scripts/metrc-stand-in.js`): a local stand-in that checks our request format. It is not Metrc; the state sandbox confirms the real format.
 - Delivery is real: the driver board shows orders out now, and the daily delivery log shows driver, times, and ID checks (`GET /api/v1/delivery`, `GET /api/v1/delivery/log`). Dispatch needs a driver name, and the fake delivery stub is removed.
 - Public status page (`GET /api/v1/status`): uptime, requests, and server errors since the server last started.

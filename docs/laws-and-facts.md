@@ -11,7 +11,7 @@ What it is not: legal advice. No attorney has reviewed it. Where a rule comes fr
 | The approval checklist includes verifying the sale and documenting the customer's consent to delivery | CRA "Marijuana Sales Locations Delivery Procedures Checklist", michigan.gov | Read from the checklist | Yes. Every online delivery order needs the customer's agreement, saved with a time |
 | Value received and processed before the delivery employee leaves cannot exceed $3,000 | CRA checklist, michigan.gov | Read from the checklist | Yes. Dispatch refuses a Michigan delivery over $3,000 |
 | A delivery vehicle cannot carry more than $5,000 of product at any time | Mich. Admin. Code R 420.207(7)(d), law.cornell.edu | Read from the rule text | No. This is a driver rule. Staff must follow it; the system does not track vehicle stock |
-| Each delivery employee carries an employee identification number, and copies of delivery requests are kept for the agency | Mich. Admin. Code R 420.207(7)(a) and the request-copy rule, law.cornell.edu | Read from the rule text | Partly. The driver's name is recorded at dispatch. There is no employee ID field yet |
+| Each delivery employee carries an employee identification number, and copies of delivery requests are kept for the agency | Mich. Admin. Code R 420.207(7)(a) and the request-copy rule, law.cornell.edu | Read from the rule text | Yes for the ID. Dispatch needs the driver's name and employee ID, and both are kept on the delivery log. Copies of delivery requests are kept on the order record |
 | Delivery procedure rules were being rewritten (public hearing July 23, 2026) | CRA notice, michigan.gov | Rule may change | Rule alerts flag stale rules every 90 days |
 
 ## Michigan tracking (Metrc)
@@ -28,7 +28,7 @@ What it is not: legal advice. No attorney has reviewed it. Where a rule comes fr
 
 | Fact | Source | Status | Enforced in Green Spot |
 |---|---|---|---|
-| Adult-use purchase limit: 2.5 oz (70 g) per transaction; concentrate 15 g | Covasoftware Michigan guide (secondary) | Secondary; the store confirms with the CRA | Yes, as the store's confirmed limit. Not yet checked against the CRA's own page |
+| Adult-use sale limit: no more than 2.5 oz per transaction, and no more than 15 g of concentrate | Mich. Admin. Code R 420.506(3), law.cornell.edu (rule text) | Read from the rule text | Yes. The Michigan limit is 70 g per online order, and concentrate is capped at 15 g |
 | Adult-use buyers must be 21 or older | Michigan adult-use law (secondary summaries) | Secondary | Yes. Age is checked at every handover |
 | THCA counts toward the THC definition when above 0.3% | CRA press release, Dec 15, 2026 | Read from the CRA | No. Open for product setup |
 
@@ -39,7 +39,6 @@ What it is not: legal advice. No attorney has reviewed it. Where a rule comes fr
 
 ## Open, owned by the store or the state
 1. Confirm the Metrc field names and login in the Michigan sandbox.
-2. Add a driver employee ID field, as the delivery rule requires.
-3. Confirm the Michigan purchase limits and taxes on the CRA's own pages.
+2. Confirm the Michigan taxes on the state's own pages (the purchase limit is now confirmed from the rule text).
 4. Confirm Michigan medical rules, if the store sells medical.
 5. Confirm New York's tracking system with the state (not selling there now).

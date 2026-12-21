@@ -905,7 +905,7 @@ test('a delivery needs a full address, and is only handed over at the door after
   assert.strictEqual(early.status, 409, 'not handed over before it is dispatched');
   const noDriver = await json('POST', `/api/v1/orders/${placed.body.id}/dispatch`, {}, admin);
   assert.strictEqual(noDriver.status, 400, 'a driver name is needed to send it out');
-  const dispatch = await json('POST', `/api/v1/orders/${placed.body.id}/dispatch`, { driver: 'Dana R' }, admin);
+  const dispatch = await json('POST', `/api/v1/orders/${placed.body.id}/dispatch`, { driver: 'Dana R', driverId: 'EMP-42' }, admin);
   assert.strictEqual(dispatch.status, 200);
   assert.strictEqual(dispatch.body.status, 'out_for_delivery');
   assert.strictEqual((await json('POST', '/api/account/orders/' + placed.body.id + '/cancel', undefined, t)).status, 409, 'cannot cancel once it is on its way');

@@ -18,23 +18,28 @@ after(() => new Promise(resolve => server.close(resolve)));
 const admin = { 'X-Admin-Token': 'test-admin-token' };
 
 const runs = [
-  { id: 1, spotNumber: 101, storeId: 1, fulfilment: 'delivery', status: 'out_for_delivery', driver: 'Dana R', dispatchedAt: '2026-12-21T15:00:00.000Z', deliveryAddress: { line1: '12 Main St', city: 'Detroit', zip: '48201' } },
+  { id: 1, spotNumber: 101, storeId: 1, fulfilment: 'delivery', status: 'out_for_delivery', driver: 'Dana R', driverEmployeeId: 'EMP-42', dispatchedAt: '2026-12-21T15:00:00.000Z', deliveryAddress: { line1: '12 Main St', city: 'Detroit', zip: '48201' } },
   { id: 2, spotNumber: 102, storeId: 1, fulfilment: 'delivery', status: 'completed', driver: 'Dana R', dispatchedAt: '2026-12-21T15:10:00.000Z', completedAt: '2026-12-21T15:30:00.000Z', idCheck: { ok: true }, deliveryAddress: { line1: '9 Oak', city: 'Detroit', zip: '48202' } },
   { id: 3, spotNumber: 103, storeId: 1, fulfilment: 'delivery', status: 'completed', driver: 'Sam T', dispatchedAt: '2026-12-21T16:00:00.000Z', completedAt: '2026-12-21T16:50:00.000Z', idCheck: { ok: true } },
   { id: 4, spotNumber: 104, storeId: 1, fulfilment: 'pickup', status: 'completed', completedAt: '2026-12-21T16:00:00.000Z' },
   { id: 5, spotNumber: 105, storeId: 2, fulfilment: 'delivery', status: 'out_for_delivery', driver: 'Lee', dispatchedAt: '2026-12-21T15:00:00.000Z' },
 ];
 
-test('a driver name is required and trimmed', () => {
-  assert.strictEqual(validDriver('  Dana   R ').driver, 'Dana R');
-  assert.ok(validDriver('').error);
-  assert.ok(validDriver('A').error);
-  assert.ok(validDriver('x'.repeat(61)).error);
+test('a driver name and employee ID are both required', () => {
+  const ok = validDriver('  Dana   R ', ' emp-42 ');
+  assert.strictEqual(ok.driver, 'Dana R');
+  assert.strictEqual(ok.employeeId, 'EMP-42');
+  assert.ok(validDriver('', 'EMP42').error);
+  assert.ok(validDriver('A', 'EMP42').error);
+  assert.ok(validDriver('x'.repeat(61), 'EMP42').error);
+  assert.ok(validDriver('Dana R', '').error, 'an employee ID is required');
+  assert.ok(validDriver('Dana R', 'EMP 42!').error, 'letters and numbers only');
 });
 
 test('open runs show only this store\'s deliveries that are out now', () => {
   const rows = openRuns(runs, 1);
   assert.deepStrictEqual(rows.map(r => r.spotNumber), [101]);
+  assert.strictEqual(rows[0].employeeId, 'EMP-42');
   assert.strictEqual(rows[0].address, '12 Main St, Detroit, 48201');
 });
 

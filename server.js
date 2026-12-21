@@ -1742,12 +1742,13 @@ app.post('/api/v1/orders/:id(\\d+)/dispatch', requireAdmin, requirePerm('pickup'
   if (!featureOn(o.storeId, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
   const capped = overValueCap((storeById(o.storeId) || {}).state, o.items);
   if (capped) return res.status(409).json({ error: capped.error });
-  const named = validDriver((req.body || {}).driver);
+  const named = validDriver((req.body || {}).driver, (req.body || {}).driverId);
   if (named.error) return res.status(400).json({ error: named.error });
   o.status = 'out_for_delivery';
   o.driver = named.driver;
+  o.driverEmployeeId = named.employeeId;
   o.dispatchedAt = new Date().toISOString();
-  auditRecord('delivery_dispatched', { storeId: o.storeId, by: who(req), summary: `Order ${o.spotNumber} sent out with ${named.driver}`, details: { spotNumber: o.spotNumber, driver: named.driver } });
+  auditRecord('delivery_dispatched', { storeId: o.storeId, by: who(req), summary: `Order ${o.spotNumber} sent out with ${named.driver} (ID ${named.employeeId})`, details: { spotNumber: o.spotNumber, driver: named.driver, driverEmployeeId: named.employeeId } });
   res.json(o);
 });
 
