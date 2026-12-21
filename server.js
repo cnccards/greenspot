@@ -10,6 +10,8 @@ const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
 const { rulesFor, isStateCode, RESEARCH, salesBlockedReason, needsSupportReview } = require('./lib/jurisdictions');
 const { ruleAlerts } = require('./lib/rule-watch');
+const { encryptSecret, maskSecret } = require('./lib/secrets');
+const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -1139,6 +1141,7 @@ app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
     stores: stores.map(st => ({ id: st.id, name: st.name, state: st.state, features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, confirmed: st.rulesConfirmed || null, suggested: rulesFor(st.state).suggested })),
     checklist: setupChecklist(),
     supportSwitchedOff: process.env.SUPPORT_ACCESS === 'off',
+    emailReady: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
     ruleAlerts: ruleAlertList,
     storage: storageStatus().storage,
     changes: auditLog.filter(a => a.by === 'Green Spot').slice(-50).reverse(),
@@ -1811,6 +1814,37 @@ app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('reports_vie
   res.json({ ok: true, to: address });
 });
 
+// Connects a store's state tracking account. Keys are encrypted at rest and never returned.
+app.put('/api/v1/stores/:id(\\d+)/tracking', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  if (!st.state) return res.status(400).json({ error: 'Set the store state first' });
+  const b = req.body || {};
+  if (typeof b.license !== 'string' || b.license.trim().length < 3) return res.status(400).json({ error: 'Enter the state license number' });
+  if (typeof b.vendorKey !== 'string' || b.vendorKey.trim().length < 8) return res.status(400).json({ error: 'Enter the vendor API key' });
+  if (typeof b.userKey !== 'string' || b.userKey.trim().length < 8) return res.status(400).json({ error: 'Enter the user API key' });
+  st.tracking = { license: b.license.trim(), vendorKey: encryptSecret(b.vendorKey.trim()), userKey: encryptSecret(b.userKey.trim()), connectedAt: new Date().toISOString() };
+  auditRecord('tracking_connected', { storeId: st.id, by: who(req), summary: `State tracking connected for ${st.name}`, details: { state: st.state } });
+  res.json({ connected: true, state: st.state, license: st.tracking.license, vendorKey: maskSecret(b.vendorKey.trim()) });
+});
+
+// Sends waiting sales to the state tracking system. Failed sales can be sent again after the fix.
+app.post('/api/v1/compliance/send', requireAdmin, requirePerm('stores_manage'), async (req, res) => {
+  const results = { sent: 0, failed: 0, notConfigured: 0 };
+  for (const item of complianceQueue.filter(q => inScope(req, q.storeId) && q.status !== 'sent')) {
+    const st = storeById(item.storeId);
+    const cfg = trackingConfig(st, st && st.state);
+    const tagFor = sku => { const lot = inventory.find(i => i.sku === sku && i.storeId === item.storeId); return lot && lot.metrcTag ? lot.metrcTag : null; };
+    const out = await sendQueueItem(item, cfg ? { ...cfg, tagFor } : null);
+    item.attempts = (item.attempts || 0) + 1;
+    if (out.status === 'sent') { item.status = 'sent'; item.lastError = null; results.sent++; }
+    else if (out.status === 'not_configured') { results.notConfigured++; item.lastError = out.error; }
+    else { item.status = 'failed'; item.lastError = out.error; results.failed++; }
+  }
+  auditRecord('state_tracking_sent', { storeId: null, by: who(req), summary: `State tracking send: ${results.sent} sent, ${results.failed} failed`, details: results });
+  res.json(results);
+});
+
 // State tracking. Sales queue here as they happen. Sending needs a connected Metrc or BioTrack account, which is
 // not switched on yet, so until then the queue can be exported and entered by hand.
 const COMPLIANCE_LABEL = { waiting: 'Waiting to send', sent: 'Sent', failed: 'Failed' };
@@ -1819,7 +1853,7 @@ app.get('/api/v1/compliance/queue', requireAdmin, requirePerm('reports_view'), (
   const count = s => mine.filter(q => q.status === s).length;
   res.json({
     waiting: count('waiting'), sent: count('sent'), failed: count('failed'),
-    sending: 'not_connected',
+    sending: stores.some(st => st.tracking) ? 'connected' : 'not_connected',
     items: mine.slice(-100).reverse().map(q => ({ id: q.id, orderId: q.orderId, storeId: q.storeId, status: q.status, label: COMPLIANCE_LABEL[q.status], date: q.sale.date, total: q.sale.total, lines: q.sale.lines.length, createdAt: q.createdAt })),
   });
 });

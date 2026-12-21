@@ -233,9 +233,10 @@
         </div>
       </div>`;
     }).join('') || '<p class="muted">No stores yet.</p>';
+    const emailNotice = d.emailReady === false ? '<div class="card" style="margin-bottom:.8rem;"><p class="muted">Email is off on this server. Password resets and rule emails will not send.</p></div>' : '';
     const alerts = (d.ruleAlerts || []).map(a => `<li>${esc(a.message)}</li>`).join('');
     const alertBanner = alerts ? `<div class="card" style="margin-bottom:.8rem;"><h3>Rules to check</h3><ul>${alerts}</ul></div>` : '';
-    $('stores').innerHTML = alertBanner + reviewBanner + $('stores').innerHTML;
+    $('stores').innerHTML = emailNotice + alertBanner + reviewBanner + $('stores').innerHTML;
   }
 
   const KIND_HELP = { percent: '%', number: 'grams', text: '' };

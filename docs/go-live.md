@@ -24,5 +24,16 @@ This is the one living list for getting to customers. Update it as items change.
 7. **Backup restore test.** Restore a backup to a test database and confirm the data matches.
 8. **Pricing.** Set the paid plan once the first customer is live.
 
+## Built in this round (ready for the first customer)
+- State tracking sender: sales go to the Michigan receipts endpoint once a store connects its tracking account. Keys are encrypted and never shown again. A sale with a product that has no state package tag is reported, not sent.
+- Store tracking connect and send endpoints. Tracking status shows on the compliance queue.
+- CS page shows a notice when email is off.
+- Legal drafts (not for publication) in docs/legal-drafts.md.
+- Positioning notes in docs/positioning.md.
+- Browser check: all four screens load with no script errors. Clicking through each one is still to do.
+
 ## Build next (I do these, no clicks needed)
-- Nothing blocked. Items are added here as we finish them.
+- Product state package tags: add a field on inventory import so each product can carry its tag.
+- Metrc sandbox check: confirm field names and the auth scheme once a sandbox account exists.
+- Restore test script for backups.
+- Owner email when a rule they depend on changes.

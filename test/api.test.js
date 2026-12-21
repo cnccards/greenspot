@@ -920,7 +920,9 @@ test('every completed sale joins the state tracking queue, with no names', async
   assert.strictEqual(csv.status, 200);
   const text = await csv.text();
   assert.match(text, /^Date,Sale #,Store,SKU,Product,Grams,Price,Discount,Payment/);
-  assert.strictEqual((await json('POST', '/api/v1/compliance/send', {}, admin)).status, 409, 'sending is not connected yet');
+  const send = await json('POST', '/api/v1/compliance/send', {}, admin);
+  assert.strictEqual(send.status, 200);
+  assert.ok(send.body.notConfigured > 0 && send.body.sent === 0, 'nothing is sent until a store connects its tracking account');
 });
 
 test('the console can show the support contact', async () => {
