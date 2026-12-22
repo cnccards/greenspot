@@ -8,70 +8,104 @@
   body { margin: 0; font-family: system-ui, sans-serif; background: #f3f6f4; color: #14201a; padding: 1rem; }
   h1 { font-size: 1.4rem; margin: .3rem 0 .4rem; }
   .muted { color: #5d7266; font-size: .95rem; }
-  .step { background: #fff; border-radius: 14px; padding: 1rem; margin: 1rem 0; box-shadow: 0 8px 24px rgba(0,0,0,.06); }
-  .step h2 { font-size: 1.05rem; margin: 0 0 .3rem; }
-  .step a { display: inline-block; margin-top: .5rem; color: #1f6b47; font-weight: 600; }
-  .notice { background: #fff7e6; border-radius: 14px; padding: 1rem; margin-top: 1rem; }
+  .card { background: #fff; border-radius: 16px; padding: 1.2rem; margin: 1rem 0; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
+  .tag { display: inline-block; font-size: .75rem; letter-spacing: .05em; text-transform: uppercase; background: #e7eee9; color: #1f6b47; border-radius: 999px; padding: .2rem .6rem; margin-right: .3rem; }
+  .big { font-size: 1.15rem; font-weight: 600; margin: .6rem 0 .3rem; }
+  .btn { padding: .7rem 1rem; font-size: 1rem; border: 0; border-radius: 10px; background: #1f6b47; color: #fff; margin-right: .4rem; }
+  .btn.alt { background: #e7eee9; color: #14201a; }
+  .btn:disabled { opacity: .4; }
+  .bar { height: 6px; background: #e3ebe6; border-radius: 4px; margin-top: .8rem; }
+  .bar > div { height: 6px; background: #1f6b47; border-radius: 4px; }
+  .stopped { color: #a33; font-weight: 600; }
+  a { color: #1f6b47; font-weight: 600; }
 </style>
 </head>
 <body>
   <h1>How Green Spot works, start to finish</h1>
-  <p class="muted">Sample data only. Follow the steps in order.</p>
+  <p class="muted">Sample data only. Nothing is sent or saved.</p>
 
-  <div class="step">
-    <h2>1. A grower posts a lot</h2>
-    <p>The grower enters the strain, grams, and lab status. The lot is waiting for the store.</p>
-    <a href="/grower.html">Open the lot form</a>
+  <div class="card" id="start">
+    <p>Press start to run one order through every screen. You'll move through it one step at a time.</p>
+    <button class="btn" id="go">Start the order</button>
+    <div id="status" class="muted" style="margin-top:.6rem;"></div>
   </div>
 
-  <div class="step">
-    <h2>2. The store accepts the lot</h2>
-    <p>The store taps Accept. The lot stays off the menu until the lab says pass.</p>
-    <a href="/app.html">Open the staff app</a>
+  <div class="card" id="player" hidden>
+    <div><span class="tag" id="who"></span><span class="tag" id="where"></span></div>
+    <div class="big" id="title"></div>
+    <p id="detail" class="muted"></p>
+    <p><a id="screen" href="#" target="_blank">Open this screen</a></p>
+    <div class="bar"><div id="progress" style="width:0%"></div></div>
+    <p class="muted" id="count"></p>
+    <div style="margin-top:.8rem;">
+      <button class="btn alt" id="back">Back</button>
+      <button class="btn" id="next">Next</button>
+    </div>
   </div>
 
-  <div class="step">
-    <h2>3. A sale at the counter</h2>
-    <p>Staff ring the sale in the staff app. Discounts and the receipt are included.</p>
-    <a href="/app.html">Open the staff app</a>
+  <div class="card" id="done" hidden>
+    <p class="big">The order went from start to finish.</p>
+    <p class="muted">Nothing was sent or saved.</p>
+    <button class="btn" id="again">Run it again</button>
   </div>
 
-  <div class="step">
-    <h2>4. At the car</h2>
-    <p>Staff see one stall number, scan the ID, and walk the order out.</p>
-    <a href="/here.html">Open the stall page</a>
-  </div>
-
-  <div class="step">
-    <h2>5. The thank-you note</h2>
-    <p>After the visit the customer gets a note that names what they picked up.</p>
-    <a href="/note.html">Open the note</a>
-  </div>
-
-  <div class="step">
-    <h2>Run the whole order now</h2>
-    <p>This runs every step above in order on sample data, using the real screens' logic.</p>
-    <button id="run" style="padding:.7rem 1rem;font-size:1rem;border:0;border-radius:10px;background:#1f6b47;color:#fff;">Run the order</button>
-    <div id="results" class="muted" style="margin-top:.8rem;"></div>
-  </div>
-
-  <div class="notice">
-    <p><b>What this demo does not do:</b></p>
-    <p>It does not send email. It does not file anything with the state. Nothing is saved when the demo restarts.</p>
-  </div>
   <script>
+    const SCREENS = [
+      { who: 'Grower', where: 'Grower form', screen: '/grower.html', text: 'The grower posts the lot for the store to review.' },
+      { who: 'Store', where: 'Staff app', screen: '/app.html', text: 'Staff accept the lot. It goes on the stock list.' },
+      { who: 'Store', where: 'Lab results', screen: '/app.html', text: 'The lab result comes back. Only a Pass lot can be sold.' },
+      { who: 'Green Spot CS', where: 'Store setup', screen: '/store-setup.html', text: 'Green Spot confirms the store rules, so online orders are open.' },
+      { who: 'Customer', where: 'Account', screen: '/order.html', text: 'The customer creates an account and confirms their age.' },
+      { who: 'Customer', where: 'Order page', screen: '/order.html', text: 'The customer orders for curbside pickup.' },
+      { who: 'Customer', where: 'Phone at the lot', screen: '/here.html', text: 'The customer parks and taps their spot number.' },
+      { who: 'Staff', where: 'At the car', screen: '/app.html', text: 'Staff see the spot, check the ID, and hand the order over.' },
+      { who: 'Customer', where: 'Thank-you note', screen: '/note.html', text: 'The customer gets a note that names what they picked up.' },
+    ];
     const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    document.getElementById('run').addEventListener('click', async () => {
-      const box = document.getElementById('results');
-      box.textContent = 'Running…';
+    let steps = [], i = 0;
+
+    function show() {
+      const s = steps[i], meta = SCREENS[i] || { who: '', where: '', screen: '/', text: '' };
+      document.getElementById('who').textContent = meta.who;
+      document.getElementById('where').textContent = meta.where;
+      document.getElementById('title').textContent = `Step ${i + 1} of ${steps.length}: ${s.name}`;
+      document.getElementById('detail').innerHTML = (s.ok ? '' : '<span class="stopped">Stopped. </span>') + esc(meta.text) + '<br><br>Result: ' + esc(s.detail).replace(/\n/g, '<br>');
+      document.getElementById('screen').href = meta.screen;
+      document.getElementById('progress').style.width = `${((i + 1) / steps.length) * 100}%`;
+      document.getElementById('count').textContent = `Step ${i + 1} of ${steps.length}`;
+      document.getElementById('back').disabled = i === 0;
+      document.getElementById('next').textContent = i === steps.length - 1 ? 'Finish' : 'Next';
+    }
+
+    document.getElementById('go').addEventListener('click', async () => {
+      document.getElementById('status').textContent = 'Running the order…';
+      document.getElementById('go').disabled = true;
       try {
         const res = await fetch('/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
         const data = await res.json();
-        const rows = (data.steps || []).map(s => `<li style="margin:.4rem 0;"><b style="color:${s.ok ? '#1f6b47' : '#a33'}">${s.ok ? 'Done' : 'Stopped'}</b> ${esc(s.name)}<br><span class="muted">${esc(s.detail)}</span></li>`).join('');
-        box.innerHTML = `<ol style="padding-left:1.2rem;">${rows}</ol>` + (data.ok ? '<p><b>The order went from start to finish.</b> Nothing was sent or saved.</p>' : '<p><b>The run stopped.</b> Tell Green Spot which step stopped.</p>');
+        steps = data.steps || [];
+        if (!steps.length) throw new Error('no steps');
+        i = 0;
+        document.getElementById('start').hidden = true;
+        document.getElementById('player').hidden = false;
+        show();
+        if (!data.ok) document.getElementById('next').textContent = 'Stop here';
       } catch (e) {
-        box.textContent = 'Could not run the order. Try again.';
+        document.getElementById('status').textContent = 'Could not run the order. Try again.';
+        document.getElementById('go').disabled = false;
       }
+    });
+    document.getElementById('back').addEventListener('click', () => { if (i > 0) { i--; show(); } });
+    document.getElementById('next').addEventListener('click', () => {
+      if (i < steps.length - 1) { i++; show(); return; }
+      document.getElementById('player').hidden = true;
+      document.getElementById('done').hidden = false;
+    });
+    document.getElementById('again').addEventListener('click', () => {
+      document.getElementById('done').hidden = true;
+      document.getElementById('start').hidden = false;
+      document.getElementById('go').disabled = false;
+      document.getElementById('status').textContent = '';
     });
   </script>
 </body>
