@@ -361,10 +361,18 @@
         </div>
         <div class="spots" id="queue"></div>
         <details class="card" style="margin-top:1rem;">
-          <summary>Thank-you email</summary>
-          <p class="hint">One line, added after thanks. A next-visit discount goes here. Leave it blank and they only get the thanks.</p>
-          <input class="input" id="thanksLine" maxlength="160" placeholder="Next eighth of the same thing is $5 off.">
-          <button class="btn" style="margin-top:.6rem;" onclick="saveThanks()">Save</button>
+          <summary>Email after they leave</summary>
+          <p class="hint">Thank you, a discount, both, or your own words. Nothing sends until your domain is connected. You can write it now.</p>
+          <div class="seg" id="afterSeg" style="margin:.6rem 0;">
+            <button type="button" data-after="thanks" onclick="setAfter('thanks')">Thank you</button>
+            <button type="button" data-after="discount" onclick="setAfter('discount')">Discount</button>
+            <button type="button" data-after="both" onclick="setAfter('both')">Both</button>
+            <button type="button" data-after="custom" onclick="setAfter('custom')">My own</button>
+          </div>
+          <textarea class="input" id="thanksLine" maxlength="500" rows="3" placeholder="Next eighth of the same thing is $5 off." oninput="showAfter()"></textarea>
+          <p class="hint" id="afterHint">Write ITEM where their purchase should go.</p>
+          <pre id="afterPreview" style="white-space:pre-wrap; font:inherit; background:#f4f7f5; border-radius:12px; padding:.8rem; margin:.6rem 0;"></pre>
+          <button class="btn" type="button" onclick="saveThanks()">Save</button>
         </details>
       </section>
 
@@ -1309,11 +1317,44 @@
       return `<article class="spot-card">${num}${label}<p class="spot-order">${esc(what)}</p>${button}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
     const thanks = await api('/api/v1/store');
-    if (thanks.ok && document.activeElement !== $('thanksLine')) $('thanksLine').value = (thanks.data.profile && thanks.data.profile.thanksLine) || '';
+    if (thanks.ok && !thanksReady) {
+      thanksReady = true;
+      const profile = thanks.data.profile || {};
+      setAfter(profile.afterVisit || 'thanks');
+      $('thanksLine').value = profile.afterVisit === 'custom' ? (profile.afterVisitCustom || '') : (profile.thanksLine || '');
+      showAfter();
+    }
+  }
+  let thanksReady = false;
+  let afterKind = 'thanks';
+  function setAfter(kind) {
+    afterKind = kind;
+    document.querySelectorAll('#afterSeg button').forEach(b => b.classList.toggle('on', b.dataset.after === kind));
+    const box = $('thanksLine');
+    const hint = $('afterHint');
+    if (kind === 'custom') { box.placeholder = 'ITEM is $5 off next time you come in.'; hint.textContent = 'Write ITEM where their purchase should go.'; }
+    else if (kind === 'thanks') { box.placeholder = 'Optional. One extra line, or leave it blank.'; hint.textContent = 'A thank you. The extra line is optional.'; }
+    else { box.placeholder = 'Next eighth of the same thing is $5 off.'; hint.textContent = 'This is the discount. One line.'; }
+    showAfter();
+  }
+  function showAfter() {
+    const line = $('thanksLine').value.trim();
+    const item = 'Gelato';
+    let text = '';
+    if (afterKind === 'custom') text = (line || 'Write the note.').split('ITEM').join(item);
+    else if ((afterKind === 'discount' || afterKind === 'both') && !line) text = 'Write the discount in one line.';
+    else if (afterKind === 'discount') text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nNext time: ${line}`;
+    else if (afterKind === 'both') text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nIf it goes on special, we'll tell you.\n\nNext time: ${line}`;
+    else text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nIf it goes on special, we'll tell you.${line ? '\n\n' + line : ''}`;
+    $('afterPreview').textContent = text;
   }
   async function saveThanks() {
-    const r = await api('/api/v1/store', { method: 'PUT', body: JSON.stringify({ thanksLine: $('thanksLine').value }) });
-    toast(r.ok ? 'Saved. It goes on the thank-you email.' : 'Ask the owner to save that.', !r.ok);
+    const line = $('thanksLine').value;
+    const body = afterKind === 'custom'
+      ? { afterVisit: 'custom', afterVisitCustom: line, thanksLine: '' }
+      : { afterVisit: afterKind, thanksLine: line, afterVisitCustom: '' };
+    const r = await api('/api/v1/store', { method: 'PUT', body: JSON.stringify(body) });
+    toast(r.ok ? 'Saved. It will send once your domain is connected.' : (errText(r) || 'Ask the owner to save that.'), !r.ok);
   }
   async function fulfil(id) {
     // The scanner types the ID in and presses Enter. The ID is checked before the order is handed over.

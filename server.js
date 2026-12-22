@@ -27,7 +27,7 @@ const { sendEmail } = require('./lib/mailer');
 const { createThrottle, createRateLimit } = require('./lib/throttle');
 const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
-const { matchBuyers, dealsReport } = require('./lib/deals');
+const { afterVisit } = require('./lib/after-visit');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
@@ -337,7 +337,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -1038,6 +1038,18 @@ function applyStoreFields(st, body) {
     if (line.length > 160) return 'The thank-you line must be 160 characters or less';
     st.thanksLine = line;
   }
+  if (body.afterVisit !== undefined) {
+    if (!['thanks', 'discount', 'both', 'custom'].includes(body.afterVisit)) return 'Pick thank you, a discount, both, or your own note.';
+    st.afterVisit = body.afterVisit;
+  }
+  if (typeof body.afterVisitCustom === 'string') {
+    const custom = body.afterVisitCustom.trim();
+    if (custom.length > 500) return 'Keep the note under 500 characters.';
+    st.afterVisitCustom = custom;
+  }
+  const chosen = st.afterVisit || 'thanks';
+  if ((chosen === 'discount' || chosen === 'both') && !st.thanksLine) return 'Write the discount in one line.';
+  if (chosen === 'custom' && !st.afterVisitCustom) return 'Write the note they should get.';
   if (state !== undefined) {
     const next = state ? state.toUpperCase() : null;
     if (next !== st.state) delete st.rulesConfirmed; // new state, new rules to confirm
@@ -1897,12 +1909,8 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const account = accounts.find(a => a.id === o.accountId);
   if (account && account.email) {
     const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'your order';
-    const extra = st.thanksLine ? `\n\n${st.thanksLine}` : '';
-    await sendEmail({
-      to: account.email,
-      subject: 'Thanks for coming by',
-      text: `Thanks for coming by.\n\nYou picked up ${what}.\n\nIf it goes on special, we'll tell you.${extra}`,
-    });
+    const note = afterVisit({ kind: st.afterVisit || 'thanks', line: st.thanksLine || '', custom: st.afterVisitCustom || '', item: what, store: st.name || 'the shop' });
+    if (!note.error) await sendEmail({ to: account.email, subject: note.subject, text: note.text });
   }
   res.json(o);
 });
