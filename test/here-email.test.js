@@ -3,23 +3,28 @@ const assert = require('node:assert');
 const crypto = require('crypto');
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
+process.env.DEMO_PASSWORD = 'test-demo-password-not-real';
 process.env.SETTINGS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
 delete process.env.SALES_RULES_CHECK;
 
 const { app } = require('../server');
 const { setTransport } = require('../lib/mailer');
 
-let server, base, sent;
+let server, base, sent, demoCookie = '';
 const admin = { 'X-Admin-Token': 'test-admin-token' };
 const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSMITH\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
 
-before(() => new Promise(resolve => {
-  server = app.listen(0, () => { base = `http://127.0.0.1:${server.address().port}`; resolve(); });
-}));
+before(async () => {
+  await new Promise(resolve => {
+    server = app.listen(0, () => { base = `http://127.0.0.1:${server.address().port}`; resolve(); });
+  });
+  const r = await fetch(base + '/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-demo-password-not-real' }) });
+  demoCookie = r.headers.get('set-cookie').split(';')[0];
+});
 after(() => { setTransport(null); return new Promise(resolve => server.close(resolve)); });
 
 const json = (method, path, body, headers = {}) => fetch(base + path, {
-  method, headers: { 'Content-Type': 'application/json', ...headers },
+  method, headers: { 'Content-Type': 'application/json', Cookie: demoCookie, ...headers },
   body: body === undefined ? undefined : JSON.stringify(body),
 }).then(async r => ({ status: r.status, body: await r.json() }));
 

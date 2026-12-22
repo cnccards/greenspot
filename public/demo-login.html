@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot demo</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #e7eee9; font-family: system-ui, sans-serif; color: #14201a; }
+  form { width: min(360px, calc(100% - 2rem)); background: #fff; border-radius: 18px; padding: 1.4rem; box-shadow: 0 20px 50px rgba(0,0,0,.12); }
+  h1 { font-size: 1.25rem; margin: 0 0 1rem; }
+  input { width: 100%; box-sizing: border-box; padding: .7rem; font-size: 1rem; border: 1px solid #b9c7bf; border-radius: 10px; }
+  button { margin-top: .8rem; width: 100%; padding: .7rem; font-size: 1rem; border: 0; border-radius: 10px; background: #1f6b47; color: #fff; }
+  #msg { color: #a33; min-height: 1.2rem; margin-top: .6rem; font-size: .9rem; }
+</style>
+</head>
+<body>
+<form id="f">
+  <h1>Green Spot demo</h1>
+  <input id="pw" type="password" placeholder="Demo password" autocomplete="current-password" required>
+  <button type="submit">Open demo</button>
+  <div id="msg"></div>
+</form>
+<script>
+  const next = new URLSearchParams(location.search).get('next') || '/note.html';
+  document.getElementById('f').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
+    if (res.ok) { location.href = next.startsWith('/') ? next : '/note.html'; return; }
+    document.getElementById('msg').textContent = 'Wrong password, or the demo is not set up yet.';
+  });
+</script>
+</body>
+</html>

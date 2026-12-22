@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { listSettings, saveSection, testSection } = require('./lib/settings');
 const { buildDemoDataset } = require('./lib/demo');
+const { createDemoGate } = require('./lib/demo-gate');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
@@ -62,6 +63,9 @@ app.use((req, res, next) => { res.on('finish', () => uptime.record(res.statusCod
 // Public health page. Counts reset on restart; see lib/uptime.js.
 app.get('/api/v1/support-promise', (req, res) => res.json({ promiseHours: PROMISE_HOURS, text: `We reply to every store question within ${PROMISE_HOURS} hours.` }));
 app.get('/api/v1/status', (req, res) => res.json(uptime.snapshot({ storage: storageStatus().storage, lastSaveOk: storageStatus().lastSaveError === null })));
+// Demo pages need the demo password (DEMO_PASSWORD on the server). See lib/demo-gate.js.
+const demoGate = createDemoGate();
+app.use(demoGate.middleware);
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ========== SAVING (Postgres) ==========
