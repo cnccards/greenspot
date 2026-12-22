@@ -153,7 +153,8 @@ test('compliance and marketing responses are labelled as placeholders', async ()
   const c = await json('POST', '/api/v1/compliance/check', { customerId: 1, items: ['a'] }, admin);
   assert.strictEqual(c.body.placeholder, true);
   const m = await json('GET', '/api/marketing/insights', undefined, admin);
-  assert.ok(m.body.estimatedMonthlyLift.includes('placeholder'));
+  assert.strictEqual(typeof m.body.reached, 'number');
+  assert.ok(m.body.message);
 });
 
 // ---------- lab status blocks sales and hides lots from the public list ----------

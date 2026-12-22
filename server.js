@@ -27,6 +27,7 @@ const { sendEmail } = require('./lib/mailer');
 const { createThrottle, createRateLimit } = require('./lib/throttle');
 const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
+const { matchBuyers, dealsReport } = require('./lib/deals');
 const { parseId } = require('./lib/idscan');
 const { toCsv: toCsvRows } = require('./lib/reports');
 
@@ -822,7 +823,23 @@ app.get('/api/segments', requireAdmin, (req, res) => {
 });
 
 app.post('/api/campaigns', requireAdmin, (req, res) => {
-  const camp = { id: campaigns.length + 1, ...req.body, sentAt: new Date().toISOString(), estimatedLift: 'not calculated (placeholder)' };
+  const storeId = resolveStore(req) || defaultStoreId();
+  const strain = String(req.body.strain || '').trim();
+  const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
+  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const reached = strain ? matchBuyers(strain, people, audience) : [];
+  const camp = {
+    id: campaigns.length + 1,
+    kind: 'history-special',
+    storeId,
+    strain,
+    audience,
+    price: Number(req.body.price) || null,
+    was: Number(req.body.was) || null,
+    reached,
+    redeemed: [],
+    sentAt: new Date().toISOString(),
+  };
   campaigns.push(camp);
   res.json(camp);
 });
@@ -830,11 +847,66 @@ app.post('/api/campaigns', requireAdmin, (req, res) => {
 app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns));
 
 app.get('/api/marketing/insights', requireAdmin, (req, res) => {
+  const storeId = resolveStore(req) || defaultStoreId();
+  const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
+  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const ranked = stock.map(i => ({ strain: i.strain, buyers: matchBuyers(i.strain, people, 'strain').length }))
+    .sort((a, b) => b.buyers - a.buyers);
+  const top = ranked.find(r => r.buyers > 0) || null;
+  const report = dealsReport(stock, campaigns.filter(c => c.storeId === storeId));
   res.json({
-    message: 'Customers who bought Blue Dream return more often when it is on special.',
-    topOpportunity: 'Target past Blue Dream buyers with current specials.',
-    estimatedMonthlyLift: 'not calculated (placeholder)'
+    message: top ? `${top.buyers} people already bought ${top.strain}.` : 'No past buyers match a cleared lot yet.',
+    topOpportunity: top ? top.strain : null,
+    reached: report.reached,
+    revenue: report.revenue,
+    sitting: report.sitting.length,
   });
+});
+
+app.get('/api/v1/deals', requireAdmin, (req, res) => {
+  const storeId = resolveStore(req) || defaultStoreId();
+  const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
+  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const strain = typeof req.query.strain === 'string' ? req.query.strain : '';
+  const audience = ['strain', 'lapsed', 'flower'].includes(req.query.audience) ? req.query.audience : 'strain';
+  const lot = stock.find(i => i.strain === strain);
+  res.json({
+    lots: stock.map(i => ({ id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes || '' })),
+    matches: strain ? matchBuyers(strain, people, audience) : [],
+    draftPrice: lot ? lot.price : null,
+    report: dealsReport(stock, campaigns.filter(c => c.storeId === storeId)),
+  });
+});
+
+app.post('/api/v1/deals/specials', requireAdmin, (req, res) => {
+  const storeId = resolveStore(req) || defaultStoreId();
+  const strain = String(req.body.strain || '').trim();
+  if (!strain) return res.status(400).json({ error: 'Name the strain.' });
+  const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
+  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const reached = matchBuyers(strain, people, audience);
+  const camp = {
+    id: campaigns.length + 1,
+    kind: 'history-special',
+    storeId,
+    strain,
+    audience,
+    price: Number(req.body.price) || null,
+    was: Number(req.body.was) || null,
+    reached,
+    redeemed: [],
+    sentAt: new Date().toISOString(),
+  };
+  campaigns.push(camp);
+  res.status(201).json(camp);
+});
+
+app.post('/api/v1/deals/redeem', requireAdmin, (req, res) => {
+  const camp = campaigns.find(c => c.id === Number(req.body.campaignId) && c.kind === 'history-special');
+  if (!camp) return res.status(404).json({ error: 'No special with that id.' });
+  const id = req.body.customerId;
+  if (!camp.redeemed.some(r => r.id === id)) camp.redeemed.push({ id, name: req.body.name || '' });
+  res.json(camp);
 });
 
 app.post('/api/orders', (req, res) => {

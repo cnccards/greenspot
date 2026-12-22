@@ -227,6 +227,7 @@
       <nav class="nav" aria-label="Stock">
         <a href="#inventory" data-view="inventory"><span class="ico">▤</span>Inventory</a>
         <a href="#discounts" data-view="discounts"><span class="ico">％</span>Discounts</a>
+        <a href="#deals" data-view="deals"><span class="ico">✶</span>Deals</a>
         <a href="#leadership" data-view="leadership"><span class="ico">◈</span>Leadership</a>
         <a href="#reports" data-view="reports"><span class="ico">↓</span>Reports</a>
       </nav>
@@ -593,6 +594,31 @@
       </section>
 
       <!-- LOYALTY -->
+      <section class="view" id="v-deals" aria-labelledby="dealTitle">
+        <div class="top">
+          <div><h2 id="dealTitle">Deals from what they already bought</h2><div class="sub">A cleared lot, the people who bought that strain, and the note to send.</div></div>
+        </div>
+        <div class="grid cols-2">
+          <div class="card">
+            <h3>Cleared lots</h3>
+            <ul class="list" id="dealLots"></ul>
+          </div>
+          <div class="card">
+            <h3>Past buyers</h3>
+            <div id="dealMatches" class="hint">Pick a lot.</div>
+            <div class="row" style="gap:.5rem; margin-top:.8rem; flex-wrap:wrap;">
+              <input class="input" id="dealPrice" inputmode="decimal" placeholder="Special price" style="max-width:140px;">
+              <button class="btn" id="dealSend" type="button" disabled>Send to past buyers</button>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:1rem;">
+          <h3>Report</h3>
+          <div id="dealReport" class="hint"></div>
+          <ul class="list" id="dealSitting"></ul>
+        </div>
+      </section>
+
       <section class="view" id="v-loyalty" aria-labelledby="loTitle">
         <div class="top">
           <div><h2 id="loTitle">Loyalty</h2><div class="sub">What a customer usually buys, and which specials match.</div></div>
@@ -899,7 +925,7 @@
   const LOADERS = {
     overview: () => loadOverview(), register: () => loadProducts(), pickup: () => loadQueue(),
     inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(), leadership: () => loadLeadership(),
-    customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
+    customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), deals: () => loadDeals(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
     insights: () => loadInsights(), settings: () => loadSettings(), cash: () => loadCash(),
   };
   function go(view) {
@@ -911,7 +937,7 @@
       if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     history.replaceState(null, '', '#' + view);
-    document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', cash: 'Count drawer', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', leadership: 'Leadership', customers: 'Customers', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
+    document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', cash: 'Count drawer', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', leadership: 'Leadership', customers: 'Customers', deals: 'Deals', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
     LOADERS[view] && LOADERS[view]();
   }
   document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); go(a.dataset.view); }));
@@ -1225,6 +1251,35 @@
 
   // ---------- pickup ----------
   const isOpenPickup = o => !!o.spotNumber && !['completed', 'fulfilled', 'cancelled'].includes(o.status);
+
+  let dealStrain = '';
+  async function loadDeals() {
+    const r = await api('/api/v1/deals');
+    if (!r.ok) { toast(errText(r), true); return; }
+    const d = r.data;
+    $('dealLots').innerHTML = d.lots.length ? d.lots.map(l => `<li><b>${esc(l.strain)}</b> <span class="hint">${esc(l.sku)} · ${l.quantity}g · $${Number(l.price).toFixed(2)}</span> <button class="btn ghost sm" type="button" onclick="previewDeal(${JSON.stringify(l.strain)}, ${Number(l.price)})">Who bought it</button></li>`).join('') : '<li>No cleared lots.</li>';
+    const rep = d.report || { reached: 0, revenue: 0, specials: [], sitting: [] };
+    $('dealReport').textContent = `${rep.specials.length} specials sent · ${rep.reached} people reached · $${Number(rep.revenue).toFixed(0)} back from those offers.`;
+    $('dealSitting').innerHTML = (rep.sitting || []).map(l => `<li>${esc(l.strain)} · ${l.grams}g still has no special</li>`).join('') || '<li>Every cleared lot has a special.</li>';
+  }
+  async function previewDeal(strain, price) {
+    dealStrain = strain;
+    $('dealPrice').value = price ? String(Math.max(1, Math.round(price - 4))) : '';
+    const r = await api('/api/v1/deals?strain=' + encodeURIComponent(strain) + '&audience=strain');
+    if (!r.ok) { toast(errText(r), true); return; }
+    const hits = r.data.matches || [];
+    $('dealSend').disabled = hits.length === 0;
+    $('dealMatches').innerHTML = hits.length ? hits.map(h => `<p><b>${esc(h.name)}</b><br><span class="hint">${esc(h.line)}</span></p>`).join('') : '<p>Nobody in this shop has bought that yet.</p>';
+  }
+  async function sendDeal() {
+    if (!dealStrain) return;
+    const r = await api('/api/v1/deals/specials', { method: 'POST', body: JSON.stringify({ strain: dealStrain, audience: 'strain', price: Number($('dealPrice').value) || null, was: null }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(`Sent to ${(r.data.reached || []).length} past buyers`);
+    loadDeals();
+  }
+  document.addEventListener('click', e => { if (e.target && e.target.id === 'dealSend') sendDeal(); });
+
   async function loadQueue() {
     const r = await api('/api/v1/orders');
     const all = r.ok ? r.data : [];
