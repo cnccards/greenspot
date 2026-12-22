@@ -345,13 +345,19 @@
     await loadMenu();
     await loadOrders();
     $('confirmCard').classList.remove('hidden');
-    $('confirmSpot').textContent = r.data.spotNumber;
+    $('confirmSpot').textContent = '';
+    $('confirmSpot').style.display = 'none';
     window.LAST_ORDER = r.data.id;
-    const curbside = document.querySelector('input[name="pickupType"]:checked').value === 'curbside';
-    $('parkedBtn').classList.toggle('hidden', delivery || !curbside);
-    $('confirmNote').textContent = r.data.note || (delivery
-      ? 'Have your photo ID ready when it arrives.'
-      : 'Park. Then tap the button.');
+    $('parkedBtn').classList.add('hidden');
+    if (delivery) {
+      $('confirmNote').textContent = 'Your order is in. Have your photo ID ready when it arrives.';
+    } else if (r.data.hereUrl && r.data.email !== 'sent') {
+      $('confirmNote').innerHTML = 'Email is not on yet. When you park, open this and tap the stall.<br><a href="' + r.data.hereUrl + '">I\'m here</a>';
+    } else {
+      $('confirmNote').textContent = r.data.note
+        ? r.data.note + ' Check your email. When you park, tap I\'m here.'
+        : 'Check your email. When you park, tap I\'m here.';
+    }
     $('confirmCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

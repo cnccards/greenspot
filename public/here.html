@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I'm here</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #0f1f17; color: #f3f7f4; min-height: 100vh; }
+  main { max-width: 520px; margin: 0 auto; padding: 1.5rem 1.1rem 2rem; }
+  h1 { font-size: 2rem; margin: 0 0 .4rem; }
+  p { color: #b7c9be; }
+  .spots { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: 1.2rem; }
+  button { font: inherit; border: 0; border-radius: 18px; background: #8ee36b; color: #102214; min-height: 110px; font-size: 3rem; font-weight: 800; }
+  button:disabled { opacity: .5; }
+  .done { font-size: 4.5rem; font-weight: 800; line-height: .9; color: #8ee36b; margin: 1rem 0; }
+  .err { color: #ffb4b4; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="title">What spot are you in?</h1>
+  <p id="help">Tap the number on the stall.</p>
+  <div class="spots" id="spots">
+    <button type="button" onclick="send(1)">1</button>
+    <button type="button" onclick="send(2)">2</button>
+    <button type="button" onclick="send(3)">3</button>
+    <button type="button" onclick="send(4)">4</button>
+  </div>
+  <p class="err" id="err"></p>
+</main>
+<script>
+  const token = new URLSearchParams(location.search).get('t') || '';
+  async function send(spot) {
+    document.querySelectorAll('button').forEach(b => b.disabled = true);
+    document.getElementById('err').textContent = '';
+    let data = {};
+    try {
+      const res = await fetch('/api/here', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, spot }) });
+      data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Try the link in your email again.');
+    } catch (e) {
+      document.getElementById('err').textContent = e.message;
+      document.querySelectorAll('button').forEach(b => b.disabled = false);
+      return;
+    }
+    document.getElementById('title').textContent = "They're coming out.";
+    document.getElementById('help').textContent = 'Have your ID ready.';
+    document.getElementById('spots').outerHTML = '<div class="done">' + spot + '</div>';
+  }
+  if (!token) {
+    document.getElementById('help').textContent = 'Open the link in your order email.';
+    document.querySelectorAll('button').forEach(b => b.disabled = true);
+  }
+</script>
+</body>
+</html>

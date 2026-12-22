@@ -337,7 +337,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -1033,6 +1033,11 @@ function applyStoreFields(st, body) {
   if (state !== undefined && state !== null && !isStateCode(state)) return 'Enter a two-letter US state code, such as NY';
   if (state) { const blocked = salesBlockedReason(state); if (blocked) return blocked; }
   if (name !== undefined) st.name = name.trim();
+  if (typeof body.thanksLine === 'string') {
+    const line = body.thanksLine.trim();
+    if (line.length > 160) return 'The thank-you line must be 160 characters or less';
+    st.thanksLine = line;
+  }
   if (state !== undefined) {
     const next = state ? state.toUpperCase() : null;
     if (next !== st.state) delete st.rulesConfirmed; // new state, new rules to confirm
@@ -1693,7 +1698,7 @@ app.get('/api/account/me', requireAccount, (req, res) => {
 const publicOrder = o => ({
   id: o.id, spotNumber: o.spotNumber, status: o.status, arrived: !!o.arrived,
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
-  subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside',
+  subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
 });
 
 app.get('/api/account/orders', requireAccount, (req, res) => {
@@ -1710,7 +1715,7 @@ app.get('/api/account/options', (req, res) => {
   res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null, medical: medicalOn, medicalDelivery: medicalOn && storeRules(st).medicalDelivery && featureOn(sid, 'delivery') });
 });
 
-app.post('/api/account/orders', requireAccount, (req, res) => {
+app.post('/api/account/orders', requireAccount, async (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose the store you will pick up from' });
   if (!salesOpen(storeById(sid))) return res.status(409).json({ error: 'Online ordering is not open at this store yet' });
@@ -1776,9 +1781,38 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     createdAt: new Date().toISOString(),
   };
   orders.push(order);
+  let hereUrl = null;
+  let email = null;
+  if (order.pickupType === 'curbside') {
+    const hereToken = crypto.randomBytes(16).toString('hex');
+    order.hereTokenHash = tokenHash(hereToken);
+    const origin = process.env.PUBLIC_ORIGIN || `${req.protocol}://${req.get('host')}`;
+    hereUrl = `${origin}/here.html?t=${hereToken}`;
+    const sent = await sendEmail({
+      to: req.account.email,
+      subject: 'Your order is in',
+      text: `Your order is in.\n\nPark, open this, and tap the spot number:\n${hereUrl}\n\nHave your ID ready.`,
+    });
+    email = sent.sent ? 'sent' : sent.reason;
+  }
   const buyer = customers.find(c => c.id === order.customerId);
   const note = noteFor(buyer, inventory.filter(i => i.storeId === sid));
-  res.status(201).json({ ...publicOrder(order), note });
+  res.status(201).json({ ...publicOrder(order), note, hereUrl, email });
+});
+
+// From the email. No sign-in. They tap the stall they parked in.
+app.post('/api/here', (req, res) => {
+  const token = String((req.body && req.body.token) || '');
+  const spot = Number(req.body && req.body.spot);
+  if (!/^[a-f0-9]{32}$/.test(token)) return res.status(400).json({ error: 'Open the link from your email.' });
+  if (!Number.isInteger(spot) || spot < 1 || spot > 20) return res.status(400).json({ error: 'Tap the spot you parked in.' });
+  const o = orders.find(x => x.hereTokenHash === tokenHash(token));
+  if (!o || o.pickupType !== 'curbside') return res.status(404).json({ error: 'That link does not match an open order.' });
+  if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'We already have your spot.' });
+  o.arrived = true;
+  o.status = 'arrived';
+  o.parkingSpot = spot;
+  res.json({ ok: true, spot });
 });
 
 // Curbside: the customer taps I am here when they park. Staff then bring the order out.
@@ -1821,7 +1855,7 @@ app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
 });
 
 // Staff: completes an online pickup. Applies discounts and tax, then counts it as a sale.
-app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'), (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'), async (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (!isOpenPickup(o)) return res.status(409).json({ error: 'This pickup is already closed' });
@@ -1860,6 +1894,16 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   });
   queueSale(o);
   recordSale(o, who(req), o.fulfilment === 'delivery' ? 'delivery' : 'pickup');
+  const account = accounts.find(a => a.id === o.accountId);
+  if (account && account.email) {
+    const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'your order';
+    const extra = st.thanksLine ? `\n\n${st.thanksLine}` : '';
+    await sendEmail({
+      to: account.email,
+      subject: 'Thanks for coming by',
+      text: `Thanks for coming by.\n\nYou picked up ${what}.\n\nIf it goes on special, we'll tell you.${extra}`,
+    });
+  }
   res.json(o);
 });
 

@@ -360,6 +360,12 @@
           <button class="btn ghost" onclick="newSpot()">Walk-up</button>
         </div>
         <div class="spots" id="queue"></div>
+        <details class="card" style="margin-top:1rem;">
+          <summary>Thank-you email</summary>
+          <p class="hint">One line, added after thanks. A next-visit discount goes here. Leave it blank and they only get the thanks.</p>
+          <input class="input" id="thanksLine" maxlength="160" placeholder="Next eighth of the same thing is $5 off.">
+          <button class="btn" style="margin-top:.6rem;" onclick="saveThanks()">Save</button>
+        </details>
       </section>
 
       <!-- INVENTORY -->
@@ -1292,13 +1298,22 @@
     const all = r.ok ? r.data : [];
     const waiting = all.filter(isOpenPickup).sort((a, b) => a.spotNumber - b.spotNumber);
     $('queue').innerHTML = waiting.length ? waiting.map(o => {
+      const stall = o.parkingSpot;
+      const num = stall ? `<div class="spot-num">${stall}</div>` : '';
       const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'Walk-up';
       let button = '';
       if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') button = `<button class="btn huge" onclick="dispatch(${o.id})">Send it out</button>`;
       else if (!o.arrived && o.fulfilment !== 'delivery') button = `<button class="btn huge" onclick="markArrived(${o.spotNumber})">They're here</button>`;
       else if (o.items && o.items.length) button = `<button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
-      return `<article class="spot-card"><div class="spot-num">${o.spotNumber}</div><p class="spot-order">${esc(what)}</p>${button}</article>`;
+      const label = stall ? '' : '<p class="spot-order">On the way</p>';
+      return `<article class="spot-card">${num}${label}<p class="spot-order">${esc(what)}</p>${button}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
+    const thanks = await api('/api/v1/store');
+    if (thanks.ok && document.activeElement !== $('thanksLine')) $('thanksLine').value = (thanks.data.profile && thanks.data.profile.thanksLine) || '';
+  }
+  async function saveThanks() {
+    const r = await api('/api/v1/store', { method: 'PUT', body: JSON.stringify({ thanksLine: $('thanksLine').value }) });
+    toast(r.ok ? 'Saved. It goes on the thank-you email.' : 'Ask the owner to save that.', !r.ok);
   }
   async function fulfil(id) {
     // The scanner types the ID in and presses Enter. The ID is checked before the order is handed over.
