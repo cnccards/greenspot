@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uptime and leaving check</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f3f6f4; color: #14201a; padding: 1rem; }
+  h1 { font-size: 1.4rem; margin: .3rem 0 1rem; }
+  .card { background: #fff; border-radius: 14px; padding: 1rem; margin-bottom: 1rem; box-shadow: 0 8px 24px rgba(0,0,0,.06); }
+  .muted { color: #5d7266; font-size: .9rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .95rem; }
+  td, th { text-align: left; padding: .4rem .3rem; border-bottom: 1px solid #e3ebe6; }
+  .yes { color: #1f6b47; font-weight: 600; }
+  .no { color: #a33; font-weight: 600; }
+  .pass { font-size: 1.1rem; margin-bottom: .5rem; }
+  a { color: #1f6b47; }
+</style>
+</head>
+<body>
+  <h1>Uptime and leaving check</h1>
+  <p class="muted"><a href="/owner.html">Back to today</a></p>
+  <div id="signin" class="card" hidden>
+    <p>Sign in on the staff app first, then open this page in the same tab.</p>
+    <a href="/app.html">Go to sign in</a>
+  </div>
+  <div class="card">
+    <h2 style="font-size:1.1rem;margin:0 0 .5rem;">Uptime, last 30 days</h2>
+    <p class="muted" id="uptimeNote">Loading…</p>
+    <table id="uptime"></table>
+  </div>
+  <div class="card">
+    <h2 style="font-size:1.1rem;margin:0 0 .5rem;">Can you leave?</h2>
+    <div id="leave" class="muted">Loading…</div>
+  </div>
+  <script>
+    const token = sessionStorage.getItem('gsAdminToken') || '';
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    if (!token) document.getElementById('signin').hidden = false;
+
+    async function loadUptime() {
+      const res = await fetch('/api/v1/status');
+      const s = await res.json();
+      document.getElementById('uptimeNote').textContent = s.note + ' The table counts minutes this server was running. A sleep or outage shows as lower uptime.';
+      const rows = (s.last30Days || []).map(d => `<tr><td>${esc(d.date)}</td><td>${esc(d.uptimePercent)}%</td><td>${esc(d.requests)}</td><td>${esc(d.serverErrors)}</td></tr>`).join('');
+      document.getElementById('uptime').innerHTML = `<tr><th>Day</th><th>Uptime</th><th>Requests</th><th>Server errors</th></tr>${rows}`;
+    }
+
+    async function loadLeave() {
+      const el = document.getElementById('leave');
+      if (!token) { el.textContent = 'Sign in first.'; return; }
+      const res = await fetch('/api/v1/switch-check', { headers: { 'X-Admin-Token': token } });
+      if (!res.ok) { el.textContent = 'Only the owner can run this check.'; return; }
+      const r = await res.json();
+      const head = r.passed ? '<p class="pass yes">Yes. Everything is in your export.</p>' : '<p class="pass no">Not yet. Something is missing from your export.</p>';
+      const rows = r.areas.map(a => `<tr><td>${esc(a.label)}</td><td>${esc(a.exported ?? 'missing')}</td><td class="${a.included ? 'yes' : 'no'}">${a.included ? 'Included' : 'Missing'}</td></tr>`).join('');
+      el.innerHTML = `${head}<table><tr><th>Area</th><th>Items in export</th><th></th></tr>${rows}</table>`;
+    }
+
+    loadUptime().catch(() => { document.getElementById('uptimeNote').textContent = 'Could not load uptime.'; });
+    loadLeave().catch(() => { document.getElementById('leave').textContent = 'Could not run the check.'; });
+  </script>
+</body>
+</html>
