@@ -3,17 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Green Spot · Spot pickup and grower lots</title>
-  <meta name="description" content="Green Spot prototype: spot-number pickup and grower lots for licensed dispensaries.">
+  <title>Green Spot · They park. You walk it out.</title>
+  <meta name="description" content="Green Spot is spot pickup for dispensaries. They tap the stall, you walk it out, then one note brings them back.">
   <style>
     :root { --bg: #0c1d15; --panel: #143026; --panel-2: #1b4332; --ink: #e8f5ec; --muted: #9dbfa9; --accent: #8ee36b; --accent-ink: #0f2b19; --line: #24503c; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
-    body { font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); min-height: 100vh; }
+    html { scroll-behavior: smooth; }
+    body { font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--ink); min-height: 100vh; }
     a { color: var(--accent); }
     button { font: inherit; cursor: pointer; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2rem); }
 
-    /* age gate */
     .gate { position: fixed; inset: 0; background: rgba(4,12,8,.92); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 1rem; backdrop-filter: blur(4px); }
     .gate-card { background: #fff; color: #14201a; border-radius: 18px; padding: 2rem; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
     .gate-card h2 { color: var(--panel-2); font-size: 1.4rem; margin-bottom: .5rem; }
@@ -25,60 +26,70 @@
     .gate-msg { margin-top: 1rem; color: #9a3412; font-size: .9rem; min-height: 1.2em; }
     .gate-fine { margin-top: .9rem; font-size: .75rem; color: #6b7a72; }
 
-    /* header */
-    header { display: flex; align-items: center; justify-content: space-between; padding: 1rem clamp(1rem, 4vw, 2.5rem); border-bottom: 1px solid var(--line); }
-    .logo { display: flex; align-items: center; gap: .6rem; font-weight: 800; font-size: 1.15rem; }
+    header { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem clamp(1rem, 4vw, 2rem); background: rgba(12,29,21,.92); border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); }
+    .logo { display: flex; align-items: center; gap: .6rem; font-weight: 800; font-size: 1.15rem; color: var(--ink); text-decoration: none; }
     .logo i { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-style: normal; }
-    nav a { color: var(--muted); text-decoration: none; margin-left: 1.25rem; font-size: .92rem; }
+    nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .2rem 1.1rem; }
+    nav a { color: var(--muted); text-decoration: none; font-size: .92rem; }
     nav a:hover { color: var(--ink); }
 
-    .preview { background: #3b2f0b; color: #f8e7a6; text-align: center; font-size: .82rem; padding: .5rem 1rem; }
+    .preview { background: #3b2f0b; color: #f8e7a6; text-align: center; font-size: .82rem; padding: .45rem 1rem; }
 
-    /* hero */
-    .hero { max-width: 760px; margin: 0 auto; padding: clamp(2rem, 5vw, 3.2rem) clamp(1rem, 4vw, 2.5rem) 1.25rem; }
-    .eyebrow { color: var(--accent); font-weight: 700; font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; margin-bottom: .75rem; }
-    .hero h1 { font-size: clamp(2.2rem, 5vw, 3.6rem); line-height: 1.04; letter-spacing: -.03em; margin-bottom: 1rem; }
-    .hero p { color: var(--muted); font-size: 1.05rem; max-width: 38rem; margin-bottom: 1.6rem; }
+    .hero { padding: clamp(2.4rem, 6vw, 4.2rem) 0 1.4rem; }
+    .eyebrow { color: var(--accent); font-weight: 700; font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; margin-bottom: .8rem; }
+    .hero h1 { font-size: clamp(2.6rem, 6vw, 4.6rem); line-height: .98; letter-spacing: -.04em; max-width: 14ch; margin-bottom: 1rem; }
+    .hero p { color: var(--muted); font-size: 1.15rem; max-width: 38rem; margin-bottom: 1.5rem; }
     .btns { display: flex; gap: .7rem; flex-wrap: wrap; }
-    .btn { display: inline-block; padding: .8rem 1.35rem; border-radius: 999px; text-decoration: none; font-weight: 700; border: 1px solid transparent; }
+    .btn { display: inline-block; padding: .85rem 1.35rem; border-radius: 999px; text-decoration: none; font-weight: 700; border: 1px solid transparent; }
     .btn.primary { background: var(--accent); color: var(--accent-ink); }
     .btn.ghost { border-color: var(--line); color: var(--ink); }
 
-    .scene { margin: 0 0 1.5rem; }
-    .scene img { width: 100%; height: auto; display: block; -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%); }
+    .scene { padding-bottom: 2.5rem; }
+    .scene img { width: 100%; height: auto; display: block; border-radius: 22px; border: 1px solid var(--line); }
 
-    /* value props */
-    .values { max-width: 1180px; margin: 0 auto; padding: 1rem clamp(1rem, 4vw, 2.5rem) 2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
-    .value { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1.25rem; }
-    .value h3 { font-size: 1rem; margin-bottom: .35rem; }
-    .value p { color: var(--muted); font-size: .92rem; }
+    .block { padding: clamp(2.5rem, 6vw, 4.5rem) 0; border-top: 1px solid var(--line); }
+    .block h2 { font-size: clamp(1.8rem, 3.5vw, 2.6rem); letter-spacing: -.03em; line-height: 1.1; margin: .35rem 0 .6rem; max-width: 18ch; }
+    .lead { color: var(--muted); max-width: 38rem; margin-bottom: 1.4rem; font-size: 1.05rem; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(1.2rem, 3vw, 2.5rem); align-items: start; }
+    .steps { display: grid; gap: .7rem; }
+    .step { display: grid; grid-template-columns: auto 1fr; gap: .8rem; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: .85rem 1rem; }
+    .step b { width: 42px; height: 42px; border-radius: 12px; background: rgba(142,227,107,.16); color: var(--accent); display: grid; place-items: center; font-size: 1.15rem; }
+    .step span { color: var(--muted); display: block; font-size: .9rem; }
+    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+    .choice { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.05rem; }
+    .choice strong { display: block; margin-bottom: .25rem; }
+    .choice p { color: var(--muted); font-size: .92rem; }
+    .path { display: grid; gap: .55rem; margin-top: .4rem; }
+    .path li { list-style: none; padding-left: 1.1rem; position: relative; color: var(--muted); }
+    .path li::before { content: ""; position: absolute; left: 0; top: .55rem; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
-    /* menu */
-    .menu { max-width: 1180px; margin: 0 auto; padding: 1.5rem clamp(1rem, 4vw, 2.5rem) 3rem; }
     .menu-head { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
-    .menu-head h2 { font-size: 1.5rem; letter-spacing: -.01em; }
-    .menu-head p { color: var(--muted); font-size: .9rem; }
+    .menu-head h2 { font-size: clamp(1.8rem, 3vw, 2.4rem); letter-spacing: -.03em; max-width: none; }
+    .menu-head p { color: var(--muted); font-size: .95rem; }
     .lots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .9rem; }
     .lot { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
-    .lot .art { height: 96px; background: radial-gradient(circle at 30% 30%, #2d6a4f, #143026 70%); display: grid; place-items: center; font-size: 2rem; font-weight: 800; color: rgba(142,227,107,.55); }
+    .lot .art { height: 84px; background: radial-gradient(circle at 30% 30%, #2d6a4f, #143026 70%); display: grid; place-items: center; font-size: 2rem; font-weight: 800; color: rgba(142,227,107,.55); }
     .lot .body { padding: .9rem 1rem 1rem; display: grid; gap: .35rem; }
     .lot .name { font-weight: 700; }
     .lot .price { font-size: 1.15rem; font-weight: 800; }
     .lot .price small { color: var(--muted); font-weight: 500; font-size: .78rem; }
     .tag { display: inline-block; font-size: .7rem; font-weight: 700; padding: .15rem .5rem; border-radius: 999px; background: rgba(142,227,107,.16); color: var(--accent); width: max-content; }
     .lot .meta { color: var(--muted); font-size: .8rem; }
-    .empty { color: var(--muted); padding: 1rem 0; }
-    .note { color: var(--muted); font-size: .82rem; margin-top: 1.25rem; }
+    .empty, .fine { color: var(--muted); }
+    .fine { font-size: .85rem; margin-top: 1rem; }
 
-    footer { border-top: 1px solid var(--line); padding: 1.5rem clamp(1rem, 4vw, 2.5rem); color: var(--muted); font-size: .85rem; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .close { padding: clamp(2.5rem, 6vw, 4rem) 0 3.5rem; }
+    .close h2 { font-size: clamp(1.8rem, 3.5vw, 2.6rem); letter-spacing: -.03em; margin-bottom: 1rem; }
 
-    .hero-photo { display: none; }
-    @media (max-width: 820px) { nav a { margin-left: .8rem; font-size: .85rem; } }
+    footer { border-top: 1px solid var(--line); padding: 1.4rem clamp(1rem, 4vw, 2rem); color: var(--muted); font-size: .85rem; display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    @media (max-width: 800px) {
+      .split, .choices { grid-template-columns: 1fr; }
+      nav a { font-size: .85rem; }
+    }
   </style>
 </head>
 <body>
 
-  <!-- Age gate. "No" does not let the visitor in. -->
   <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" hidden>
     <div class="gate-card">
       <h2 id="gateTitle">Are you 21 or older?</h2>
@@ -93,56 +104,114 @@
   </div>
 
   <header>
-    <div class="logo"><i>G</i>Green Spot</div>
+    <a class="logo" href="/"><i>G</i>Green Spot</a>
     <nav>
-      <a href="/order.html">Try the demo</a>
-      <a href="/app.html">Staff floor</a>
-      <a href="/grower.html">Post a lot</a>
+      <a href="#stall">The stall</a>
+      <a href="#note">The note</a>
+      <a href="#lots">Grower lots</a>
+      <a href="/order.html">Try the visit</a>
     </nav>
   </header>
 
   <div class="preview">Prototype preview. Prices and stock below are sample data, not a live store.</div>
 
   <section class="hero">
-    <div>
-      <div class="eyebrow">Park. Tap the stall. We walk it out.</div>
-      <h1>Order ahead. Tell us the spot. We come to the car.</h1>
-      <p>They get an email, park in 1, 2, 3, or 4, and tap I'm here. Staff see that number. After they leave, the store sends a thank you, a discount, or its own note.</p>
+    <div class="wrap">
+      <div class="eyebrow">For the person at the desk</div>
+      <h1>They park. They tap the stall. You walk it out.</h1>
+      <p>One screen. One button. Then a note that brings them back: a thank you, a discount, or a special from the lot that just came in.</p>
       <div class="btns">
-        <a class="btn primary" href="/order.html">Try the customer visit</a>
-        <a class="btn ghost" href="/app.html">Open the staff floor</a>
+        <a class="btn primary" href="#stall">See what it does</a>
+        <a class="btn ghost" href="/order.html">Try the customer visit</a>
       </div>
     </div>
   </section>
 
   <figure class="scene">
-    <img src="/office-floor.jpg" alt="The back office desk. Laptop on, a jar beside it, and the sales floor through the window.">
+    <div class="wrap">
+      <img src="/office-floor.jpg" alt="The back office desk. Laptop on, a jar beside it, and the sales floor through the window.">
+    </div>
   </figure>
 
-  <section class="values" id="how">
-    <div class="value">
-      <h3>Spot-number pickup</h3>
-      <p>Customers check in once. Staff see who has arrived, in order, on one screen.</p>
-    </div>
-    <div class="value">
-      <h3>Grower lots, listed clearly</h3>
-      <p>Growers submit lots with strain, quantity and price. Dispensaries decide what to feature.</p>
-    </div>
-    <div class="value">
-      <h3>Built to connect to compliance systems</h3>
-      <p>Traceability, payments and delivery are configured per store. Live connections are added once each vendor is validated.</p>
+  <section class="block" id="stall">
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow">The stall</div>
+        <h2>The number on the stall is the whole job.</h2>
+        <p class="lead">They already ordered. They park in 1, 2, 3, or 4, open the email, and tap the stall. You see that number, scan the ID on the card, and walk it out.</p>
+        <div class="btns">
+          <a class="btn primary" href="/order.html">Try it as the customer</a>
+          <a class="btn ghost" href="/app.html">Open the staff floor</a>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="step"><b>1</b><div>They order<div><span>The email says I'm here.</span></div></div></div>
+        <div class="step"><b>2</b><div>They park<div><span>They tap 1, 2, 3, or 4.</span></div></div></div>
+        <div class="step"><b>3</b><div>You see the number<div><span>Scan the ID in the box on the card.</span></div></div></div>
+        <div class="step"><b>4</b><div>Walk it out<div><span>One button. Cash at the car.</span></div></div></div>
+      </div>
     </div>
   </section>
 
-  <section class="menu" id="menu">
-    <div class="menu-head">
+  <section class="block" id="note">
+    <div class="wrap split">
       <div>
-        <h2>Current lots</h2>
-        <p>Sample lots for the preview. Prices are per sale unit of 3.5 g.</p>
+        <div class="eyebrow">After they leave</div>
+        <h2>One note. You choose what it says.</h2>
+        <p class="lead">It names what they picked up. You pick the rest. Nothing else goes out, and nothing sends until your domain is connected. You can read it on a phone now.</p>
+        <a class="btn primary" href="/note.html">Read the note</a>
+      </div>
+      <div class="choices">
+        <article class="choice"><strong>Thank you</strong><p>Thanks, and the name of what they picked up. No discount.</p></article>
+        <article class="choice"><strong>Discount</strong><p>Thanks, plus the one line the store wrote.</p></article>
+        <article class="choice"><strong>Both</strong><p>The thank you and the discount.</p></article>
+        <article class="choice"><strong>Your own words</strong><p>Write ITEM where their purchase should go.</p></article>
       </div>
     </div>
-    <div class="lots" id="lots"><div class="empty">Loading lots…</div></div>
-    <p class="note">Prices and availability change in store. Ask staff for final pricing at pickup.</p>
+  </section>
+
+  <section class="block" id="lots">
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow">The grower lot</div>
+        <h2>A lot comes in. The people who already bought it hear about it.</h2>
+        <p class="lead">A grower posts the strain, the grams, and the price. The store taps Accept. It stays off the menu until the lab says pass. When it is a special, it goes to the people who bought that strain before.</p>
+        <div class="btns">
+          <a class="btn primary" href="/grower.html">Post a lot</a>
+          <a class="btn ghost" href="#menu">See sample lots</a>
+        </div>
+      </div>
+      <ol class="path">
+        <li>The grower sends the lot.</li>
+        <li>The store taps Accept.</li>
+        <li>The lab has to say pass before it is on the menu.</li>
+        <li>The special reaches people who already bought that strain.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="block" id="menu">
+    <div class="wrap">
+      <div class="menu-head">
+        <div>
+          <div class="eyebrow">On the menu</div>
+          <h2>Sample lots</h2>
+        </div>
+        <p>Prices are per 3.5 g. This is sample stock, not a live store.</p>
+      </div>
+      <div class="lots" id="lots-grid"><div class="empty">Loading lots…</div></div>
+      <p class="fine">Prices change in the store. Ask staff before you pay.</p>
+    </div>
+  </section>
+
+  <section class="close">
+    <div class="wrap">
+      <h2>Walk one order out.</h2>
+      <div class="btns">
+        <a class="btn primary" href="/order.html">Try the customer visit</a>
+        <a class="btn ghost" href="/app.html">Open the staff floor</a>
+      </div>
+    </div>
   </section>
 
   <footer>
@@ -151,8 +220,6 @@
   </footer>
 
   <script>
-    // ----- age gate -----
-    // Accepted for this browser session only. Refusing keeps the gate up and offers no way past it.
     function showGate() { document.getElementById('gate').hidden = false; }
     function confirmAge() {
       sessionStorage.setItem('gsAge', 'ok');
@@ -163,10 +230,9 @@
     }
     if (sessionStorage.getItem('gsAge') !== 'ok') showGate();
 
-    // ----- lots -----
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&','<':'<','>':'>','"':'"',"'":'&#39;' }[c]));
     async function loadLots() {
-      const el = document.getElementById('lots');
+      const el = document.getElementById('lots-grid');
       try {
         const res = await fetch('/api/grower/lots');
         const lots = await res.json();
