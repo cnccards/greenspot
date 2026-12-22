@@ -56,9 +56,23 @@
     .step b { width: 42px; height: 42px; border-radius: 12px; background: rgba(142,227,107,.16); color: var(--accent); display: grid; place-items: center; font-size: 1.15rem; }
     .step span { color: var(--muted); display: block; font-size: .9rem; }
     .choices { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
-    .choice { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.05rem; }
+    .choice { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.05rem; color: inherit; text-align: left; width: 100%; }
+    .choice.on { border-color: var(--accent); }
     .choice strong { display: block; margin-bottom: .25rem; }
     .choice p { color: var(--muted); font-size: .92rem; }
+    .letter { background: #f4f7f5; color: #14201a; border-radius: 18px; padding: 1.2rem 1.15rem 1.3rem; }
+    .letter .k { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: #5d7266; }
+    .letter h3 { font-size: 1.15rem; margin: .3rem 0 .7rem; letter-spacing: 0; max-width: none; }
+    .letter pre { white-space: pre-wrap; font: inherit; line-height: 1.5; margin: 0 0 .9rem; }
+    .day { display: grid; gap: 0; }
+    .day li { list-style: none; display: grid; grid-template-columns: 2.2rem 1fr; gap: .7rem; padding: .7rem 0; border-top: 1px solid var(--line); color: var(--ink); }
+    .day li:first-child { border-top: 0; }
+    .day b { color: var(--accent); font-size: .95rem; }
+    .staff-card { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 1.2rem 1.2rem 1.1rem; max-width: 360px; }
+    .staff-card .n { font-size: 6.2rem; font-weight: 800; letter-spacing: -.05em; line-height: .85; }
+    .staff-card .what { color: var(--muted); margin: .45rem 0 .8rem; font-size: 1.05rem; }
+    .staff-card .scan { background: #0c1d15; color: var(--muted); border-radius: 12px; padding: .75rem .85rem; }
+    .staff-card .go { margin-top: .55rem; background: var(--accent); color: var(--accent-ink); text-align: center; border-radius: 12px; padding: .8rem; font-weight: 800; }
     .path { display: grid; gap: .55rem; margin-top: .4rem; }
     .path li { list-style: none; padding-left: 1.1rem; position: relative; color: var(--muted); }
     .path li::before { content: ""; position: absolute; left: 0; top: .55rem; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
@@ -131,6 +145,23 @@
     <img src="/office-floor.jpg" alt="The back office desk. Laptop on, a jar beside it, and the sales floor through the window.">
   </figure>
 
+  <section class="block" id="day">
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow">One day</div>
+        <h2>From the lot to the car, then the note.</h2>
+        <p class="lead">Five steps. Nothing else happens in between.</p>
+      </div>
+      <ol class="day">
+        <li><b>1</b><span>A grower posts the lot.</span></li>
+        <li><b>2</b><span>The store taps Accept.</span></li>
+        <li><b>3</b><span>The people who bought that strain get the special.</span></li>
+        <li><b>4</b><span>They park and tap the stall.</span></li>
+        <li><b>5</b><span>The note goes out.</span></li>
+      </ol>
+    </div>
+  </section>
+
   <section class="block" id="lots">
     <div class="wrap split">
       <div>
@@ -156,14 +187,27 @@
       <div>
         <div class="eyebrow">After they leave</div>
         <h2>One note. You choose what it says.</h2>
-        <p class="lead">It names what they picked up. You pick the rest. Nothing else goes out, and nothing sends until your domain is connected. You can read it on a phone now.</p>
-        <a class="btn primary" href="/note.html">Read the note</a>
+        <p class="lead">It names what they picked up. Pick one. This is the message they get.</p>
+        <div class="choices">
+          <button type="button" class="choice on" data-note="both" onclick="setNote('both')"><strong>Both</strong><p>The thank you and the discount.</p></button>
+          <button type="button" class="choice" data-note="thanks" onclick="setNote('thanks')"><strong>Thank you</strong><p>Thanks, and the name of what they picked up. No discount.</p></button>
+          <button type="button" class="choice" data-note="discount" onclick="setNote('discount')"><strong>Discount</strong><p>Thanks, plus the one line the store wrote.</p></button>
+          <button type="button" class="choice" data-note="custom" onclick="setNote('custom')"><strong>Your own words</strong><p>Write ITEM where their purchase should go.</p></button>
+        </div>
       </div>
-      <div class="choices">
-        <article class="choice"><strong>Thank you</strong><p>Thanks, and the name of what they picked up. No discount.</p></article>
-        <article class="choice"><strong>Discount</strong><p>Thanks, plus the one line the store wrote.</p></article>
-        <article class="choice"><strong>Both</strong><p>The thank you and the discount.</p></article>
-        <article class="choice"><strong>Your own words</strong><p>Write ITEM where their purchase should go.</p></article>
+      <div>
+        <article class="letter">
+          <div class="k">What they get</div>
+          <h3 id="noteSubject">Thanks for coming by</h3>
+          <pre id="noteBody">Thanks for coming by.
+
+You picked up Gelato.
+
+If it goes on special, we'll tell you.
+
+Next time: Next eighth of the same thing is $5 off.</pre>
+          <a class="btn primary" href="/note.html">Open it on your phone</a>
+        </article>
       </div>
     </div>
   </section>
@@ -179,12 +223,12 @@
           <a class="btn ghost" href="/app.html">Open the staff floor</a>
         </div>
       </div>
-      <div class="steps">
-        <div class="step"><b>1</b><div>They order<div><span>The email says I'm here.</span></div></div></div>
-        <div class="step"><b>2</b><div>They park<div><span>They tap 1, 2, 3, or 4.</span></div></div></div>
-        <div class="step"><b>3</b><div>You see the number<div><span>Scan the ID in the box on the card.</span></div></div></div>
-        <div class="step"><b>4</b><div>Walk it out<div><span>One button. Cash at the car.</span></div></div></div>
-      </div>
+      <article class="staff-card" aria-hidden="true">
+        <div class="n">2</div>
+        <div class="what">Gelato</div>
+        <div class="scan">Scan ID</div>
+        <div class="go">Walk it out</div>
+      </article>
     </div>
   </section>
 
@@ -227,6 +271,19 @@
       document.getElementById('gateMsg').textContent = 'Sorry, you need to be 21 or older, or a registered medical patient, to browse Green Spot.';
     }
     if (sessionStorage.getItem('gsAge') !== 'ok') showGate();
+
+    const NOTES = {
+      both: ['Thanks for coming by', 'Thanks for coming by.\n\nYou picked up Gelato.\n\nIf it goes on special, we\'ll tell you.\n\nNext time: Next eighth of the same thing is $5 off.'],
+      thanks: ['Thanks for coming by', 'Thanks for coming by.\n\nYou picked up Gelato.\n\nIf it goes on special, we\'ll tell you.'],
+      discount: ['A note from the shop', 'Thanks for coming by.\n\nYou picked up Gelato.\n\nNext time: Next eighth of the same thing is $5 off.'],
+      custom: ['A note from the shop', 'Gelato is $5 off next time you come in.']
+    };
+    function setNote(kind) {
+      const note = NOTES[kind] || NOTES.both;
+      document.getElementById('noteSubject').textContent = note[0];
+      document.getElementById('noteBody').textContent = note[1];
+      document.querySelectorAll('.choice').forEach(b => b.classList.toggle('on', b.dataset.note === kind));
+    }
 
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&','<':'<','>':'>','"':'"',"'":'&#39;' }[c]));
     async function loadLots() {
