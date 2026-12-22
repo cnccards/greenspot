@@ -28,6 +28,7 @@ const { createThrottle, createRateLimit } = require('./lib/throttle');
 const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
 const { afterVisit } = require('./lib/after-visit');
+const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
@@ -46,6 +47,7 @@ function signInLocked(req, res, email) {
   return true;
 }
 const { createStore } = require('./lib/store');
+const { createFileStore } = require('./lib/file-store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 
 const round2 = n => Math.round(n * 100) / 100;
@@ -64,16 +66,18 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ========== SAVING (Postgres) ==========
 // Every successful write saves a full snapshot. Saves run one at a time, in order.
-// Without DATABASE_URL, nothing is saved and data resets when the server restarts.
+// Postgres when DATABASE_URL is set. Otherwise one file, so a restart keeps the day.
+// FILE_STORE=off leaves it in memory (used by tests that must not write).
 let store = null;
+let storageKind = 'memory';
 let saveChain = Promise.resolve();
 let lastSaveError = null;
 
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms,
-    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers,
+    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
   };
 }
 
@@ -102,6 +106,7 @@ function restore(s) {
   cashCloses = s.cashCloses || [];
   platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
+  growerOffers = s.growerOffers || [];
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
@@ -116,6 +121,7 @@ function restore(s) {
   nextInventoryId = c.nextInventoryId || 1;
   nextCustomerId = c.nextCustomerId || 1;
   nextDiscountId = c.nextDiscountId || 1;
+  nextGrowerOfferId = c.nextGrowerOfferId || (Math.max(0, ...growerOffers.map(x => x.id)) + 1);
 }
 
 // Captures the state now, then queues the write. Returns a promise for the write.
@@ -133,7 +139,7 @@ function persist() {
 function flushSaves() { return saveChain; }
 
 function storageStatus() {
-  return { storage: store ? 'postgres' : 'memory', lastSaveError };
+  return { storage: storageKind, lastSaveError };
 }
 
 // ========== COMPLIANCE RECORD ==========
@@ -297,6 +303,8 @@ let platformConfirms = {};                 // CS confirmations of platform open 
 let cashCloses = [];                      // end-of-day cash counts: { storeId, date, expected, counted, difference, status, note, by, at }
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
+let growerOffers = [];
+let nextGrowerOfferId = 1;
 let nextQueueId = 1;
 let supportIssues = [];                  // store questions and problems for Green Spot CS: { id, storeId, subject, status, messages }
 let nextIssueId = 1;
@@ -382,7 +390,7 @@ function dataStatus() {
 // ========== OPEN API ==========
 app.get('/api/v1/health', (req, res) => res.json({
   status: 'ok', product: 'Green Spot', version: '1.0',
-  storage: store ? 'postgres' : 'memory',
+  storage: storageKind,
 }));
 
 app.get('/api/v1/inventory', (req, res) => res.json(scopeStore(req) ? inventory.filter(i => i.storeId === scopeStore(req)) : inventory));
@@ -613,6 +621,21 @@ function queueSale(o) {
   });
 }
 
+async function sendOne(item) {
+  const st = storeById(item.storeId);
+  const cfg = trackingConfig(st, st && st.state);
+  const tagFor = sku => {
+    const lot = inventory.find(i => i.sku === sku && i.storeId === item.storeId);
+    return lot && lot.metrcTag ? lot.metrcTag : null;
+  };
+  const out = await sendQueueItem(item, cfg ? { ...cfg, tagFor } : null);
+  item.attempts = (item.attempts || 0) + 1;
+  if (out.status === 'sent') { item.status = 'sent'; item.lastError = null; }
+  else if (out.status !== 'not_configured') { item.status = 'failed'; item.lastError = out.error; }
+  else item.lastError = out.error;
+  return out;
+}
+
 app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const { items, customerId, paymentMethod } = req.body || {};
   const sid = resolveStore(req);
@@ -825,6 +848,53 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
   const item = { id: nextInventoryId++, storeId: resolveStore(req) || defaultStoreId(), sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
   res.json(item);
+});
+
+const offerPosts = createRateLimit({ max: 20, windowMs: 60 * 60 * 1000 });
+app.post('/api/grower/offers', (req, res) => {
+  if (!offerPosts.allow(req.ip || 'local')) return res.status(429).json({ error: 'Too many lots. Try again later.' });
+  const b = req.body || {};
+  const strain = String(b.strain || '').trim();
+  const grower = String(b.grower || '').trim();
+  const qty = Number(b.quantity);
+  const price = Number(b.price);
+  const sid = Number(b.storeId) || defaultStoreId();
+  if (!storeById(sid)) return res.status(400).json({ error: 'That store is not on Green Spot.' });
+  if (grower.length < 2 || grower.length > 80) return res.status(400).json({ error: 'Enter the grower name.' });
+  if (strain.length < 2 || strain.length > 80) return res.status(400).json({ error: 'Enter the strain.' });
+  if (!(qty > 0) || qty > 100000) return res.status(400).json({ error: 'Enter the grams.' });
+  if (!(price >= 0) || price > 10000) return res.status(400).json({ error: 'Enter a price.' });
+  const offer = { id: nextGrowerOfferId++, storeId: sid, grower, strain, quantity: qty, price, status: 'waiting', createdAt: new Date().toISOString() };
+  growerOffers.push(offer);
+  res.status(201).json({ id: offer.id, status: 'waiting' });
+});
+
+app.get('/api/v1/grower/offers', requireAdmin, (req, res) => {
+  res.json(growerOffers.filter(o => o.status === 'waiting' && canSeeStore(req, o.storeId)));
+});
+
+app.post('/api/v1/grower/offers/:id(\\d+)/accept', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const offer = growerOffers.find(o => o.id == req.params.id && canSeeStore(req, o.storeId));
+  if (!offer || offer.status !== 'waiting') return res.status(404).json({ error: 'That lot is not waiting.' });
+  offer.status = 'accepted';
+  const tag = String((req.body || {}).metrcTag || '').trim();
+  const item = {
+    id: nextInventoryId++, storeId: offer.storeId, sku: 'GROW-' + offer.id, strain: offer.strain,
+    quantity: offer.quantity, price: offer.price, notes: 'From ' + offer.grower, thc: null,
+    labResult: 'Pending', category: 'Flower', grower: offer.grower, metrcTag: tag || null,
+  };
+  inventory.push(item);
+  res.json({ offerId: offer.id, lot: { id: item.id, sku: item.sku, strain: item.strain, labResult: item.labResult } });
+});
+
+app.get('/api/note', (req, res) => {
+  const st = stores[0] || { name: 'the shop' };
+  const note = afterVisit({ kind: st.afterVisit || 'thanks', line: st.thanksLine || '', custom: st.afterVisitCustom || '', item: 'Gelato', store: st.name || 'the shop' });
+  res.json({
+    subject: note.subject || 'Thanks for coming by',
+    text: note.text || 'Thanks for coming by.',
+    sends: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
+  });
 });
 
 app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
@@ -1906,13 +1976,14 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   });
   queueSale(o);
   recordSale(o, who(req), o.fulfilment === 'delivery' ? 'delivery' : 'pickup');
+  const tracking = await sendOne(complianceQueue[complianceQueue.length - 1]);
   const account = accounts.find(a => a.id === o.accountId);
   if (account && account.email) {
     const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'your order';
     const note = afterVisit({ kind: st.afterVisit || 'thanks', line: st.thanksLine || '', custom: st.afterVisitCustom || '', item: what, store: st.name || 'the shop' });
     if (!note.error) await sendEmail({ to: account.email, subject: note.subject, text: note.text });
   }
-  res.json(o);
+  res.json({ ...o, tracking: { status: tracking.status, error: tracking.error } });
 });
 
 // Delivery: the driver takes the order out. Handover still needs the ID scan at the door.
@@ -2112,14 +2183,10 @@ app.post('/api/v1/roi', requireAdmin, (req, res) => {
 app.post('/api/v1/compliance/send', requireAdmin, requirePerm('stores_manage'), async (req, res) => {
   const results = { sent: 0, failed: 0, notConfigured: 0 };
   for (const item of complianceQueue.filter(q => inScope(req, q.storeId) && q.status !== 'sent')) {
-    const st = storeById(item.storeId);
-    const cfg = trackingConfig(st, st && st.state);
-    const tagFor = sku => { const lot = inventory.find(i => i.sku === sku && i.storeId === item.storeId); return lot && lot.metrcTag ? lot.metrcTag : null; };
-    const out = await sendQueueItem(item, cfg ? { ...cfg, tagFor } : null);
-    item.attempts = (item.attempts || 0) + 1;
-    if (out.status === 'sent') { item.status = 'sent'; item.lastError = null; results.sent++; }
-    else if (out.status === 'not_configured') { results.notConfigured++; item.lastError = out.error; }
-    else { item.status = 'failed'; item.lastError = out.error; results.failed++; }
+    const out = await sendOne(item);
+    if (out.status === 'sent') results.sent++;
+    else if (out.status === 'not_configured') results.notConfigured++;
+    else results.failed++;
   }
   auditRecord('state_tracking_sent', { storeId: null, by: who(req), summary: `State tracking send: ${results.sent} sent, ${results.failed} failed`, details: results });
   res.json(results);
@@ -2262,13 +2329,21 @@ app.get('/api/v1/reports/leadership', requireAdmin, requirePerm('reports_view'),
 // Connects to Postgres if DATABASE_URL is set. Saved data is loaded if it exists.
 // If nothing is saved yet, the current state (sample data or empty) is saved as the first snapshot.
 async function initStorage(url = process.env.DATABASE_URL) {
-  if (!url) return { storage: 'memory' };
-  store = createStore(url);
+  if (url) {
+    store = createStore(url);
+    storageKind = 'postgres';
+  } else if (process.env.FILE_STORE === 'off') {
+    return { storage: 'memory' };
+  } else {
+    const file = process.env.STATE_FILE || path.join(__dirname, 'data', 'state.json');
+    store = createFileStore(file);
+    storageKind = 'file';
+  }
   await store.init();
   const saved = await store.load();
   if (saved) restore(saved);
   else await persist();
-  return { storage: 'postgres' };
+  return { storage: storageKind };
 }
 
 // Closes the database connection, after any queued saves finish.

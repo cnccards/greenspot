@@ -89,6 +89,7 @@
 
     .spot-card { background: var(--panel); border-radius: 22px; padding: 1.3rem 1.3rem 1.15rem; box-shadow: var(--shadow); }
     .spot-num { font-size: clamp(4.2rem, 12vw, 6.5rem); font-weight: 800; letter-spacing: -.05em; line-height: .9; }
+    .id-scan { width: 100%; margin: .7rem 0 .4rem; font: inherit; font-size: 1.2rem; padding: .85rem .9rem; border-radius: 14px; border: 2px solid #24503c; background: #fff; }
     .spot-order { font-size: 1.35rem; margin: .55rem 0 1rem; }
     .btn.huge { width: 100%; min-height: 72px; font-size: 1.35rem; border-radius: 16px; }
     .spots { display: grid; gap: 1rem; }
@@ -356,7 +357,7 @@
       <!-- SPOT PICKUP -->
       <section class="view" id="v-pickup" aria-labelledby="pkTitle">
         <div class="top">
-          <div><h2 id="pkTitle">Spots</h2><div class="sub">Look at the number. Tap the one button.</div></div>
+          <div><h2 id="pkTitle">Spots</h2><div class="sub">Look at the number. Scan the ID in the box. Tap the one button.</div><div class="sub" id="saveState"></div></div>
           <button class="btn ghost" onclick="newSpot()">Walk-up</button>
         </div>
         <div class="spots" id="queue"></div>
@@ -373,6 +374,7 @@
           <p class="hint" id="afterHint">Write ITEM where their purchase should go.</p>
           <pre id="afterPreview" style="white-space:pre-wrap; font:inherit; background:#f4f7f5; border-radius:12px; padding:.8rem; margin:.6rem 0;"></pre>
           <button class="btn" type="button" onclick="saveThanks()">Save</button>
+          <a class="btn ghost" href="/note.html" style="margin-left:.5rem;">Open it on your phone</a>
         </details>
       </section>
 
@@ -389,6 +391,12 @@
           <div class="hint">Lots without a category count as concentrate toward the per-sale concentrate limit. Choose flower or concentrate for each lot, then save. Every change is recorded.</div>
           <div id="tagList" style="margin-top:.6rem;"></div>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveTags()">Save categories</button></div>
+        </div>
+        <div class="card" style="margin-bottom:1rem;" id="offerCard">
+          <h3 style="margin-top:0;">From growers</h3>
+          <p class="hint">A grower posted a lot. One tap puts it on the shelf list. It stays off the menu until the lab says pass.</p>
+          <div id="offerList"><p class="hint">None waiting.</p></div>
+          <p class="hint"><a href="/grower.html">Grower page</a></p>
         </div>
         <div class="card" style="margin-bottom:1rem;">
           <div class="between"><h3>Import current stock</h3><a class="btn ghost sm" href="/stock-template.csv" download>Download template</a></div>
@@ -1312,10 +1320,15 @@
       let button = '';
       if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') button = `<button class="btn huge" onclick="dispatch(${o.id})">Send it out</button>`;
       else if (!o.arrived && o.fulfilment !== 'delivery') button = `<button class="btn huge" onclick="markArrived(${o.spotNumber})">They're here</button>`;
-      else if (o.items && o.items.length) button = `<button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
+      else if (o.items && o.items.length) button = `<input class="id-scan" id="id-${o.id}" placeholder="Scan ID" autocomplete="off" onkeydown="if(event.key==='Enter')fulfil(${o.id})"><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
       const label = stall ? '' : '<p class="spot-order">On the way</p>';
       return `<article class="spot-card">${num}${label}<p class="spot-order">${esc(what)}</p>${button}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
+    const health = await api('/api/v1/health');
+    if (health.ok && $('saveState')) {
+      const s = health.data.storage;
+      $('saveState').textContent = s === 'postgres' ? 'Saved in the database.' : s === 'file' ? 'Saved on this server. Connect a database before a real store, or a new deploy can wipe it.' : 'This screen forgets everything if it restarts.';
+    }
     const thanks = await api('/api/v1/store');
     if (thanks.ok && !thanksReady) {
       thanksReady = true;
@@ -1357,9 +1370,9 @@
     toast(r.ok ? 'Saved. It will send once your domain is connected.' : (errText(r) || 'Ask the owner to save that.'), !r.ok);
   }
   async function fulfil(id) {
-    // The scanner types the ID in and presses Enter. The ID is checked before the order is handed over.
-    const idScan = window.prompt('Scan their ID.');
-    if (!idScan) { toast('Scan their ID first.', true); return; }
+    const box = $('id-' + id);
+    const idScan = box ? box.value.trim() : '';
+    if (!idScan) { toast('Scan their ID in the box on the card.', true); if (box) box.focus(); return; }
     const body = { paymentMethod: 'cash', idScan };
     // Medical orders: check the registry ID in the state's dispensing system, then confirm here.
     const all = await api('/api/v1/orders');
@@ -1373,7 +1386,11 @@
       body.verifiedInSystem = true;
     }
     const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
-    toast(r.ok ? 'Done. ' + money(r.data.total) : errText(r), !r.ok);
+    let extra = '';
+    if (r.ok && r.data.tracking) {
+      extra = r.data.tracking.status === 'sent' ? ' Sent to the state.' : r.data.tracking.status === 'failed' ? ' Not sent to the state. ' + (r.data.tracking.error || '') : ' Saved here. Metrc is not connected yet.';
+    }
+    toast(r.ok ? 'Done. ' + money(r.data.total) + extra : errText(r), !r.ok);
     loadQueue();
   }
   async function dispatch(id) {
@@ -1441,6 +1458,7 @@
     PRODUCTS = inv.ok ? inv.data : [];
     renderInventory();
     loadTagging();
+    loadOffers();
     const rows = re.ok ? re.data : [];
     const tagFor = { reorder_now: ['bad', 'Reorder now'], hold: ['pending', 'On hold'], no_sales: ['neutral', 'No sales'], ok: ['ok', 'Covered'] };
     $('reorderBody').innerHTML = rows.length ? rows.map(x => `
@@ -1452,6 +1470,20 @@
         <td class="num">${x.suggestedGrams ? '<b>' + x.suggestedGrams + ' g</b>' : '—'}</td>
         <td><span class="tag ${tagFor[x.status][0]}">${tagFor[x.status][1]}</span></td>
       </tr>`).join('') : '<tr><td colspan="6"><div class="empty">No data yet.</div></td></tr>';
+  }
+  async function loadOffers() {
+    const r = await api('/api/v1/grower/offers');
+    const rows = r.ok ? r.data : [];
+    $('offerList').innerHTML = rows.length ? rows.map(o => `
+      <div class="between" style="gap:.6rem; margin-top:.6rem;">
+        <div><b>${esc(o.strain)}</b><div class="unit">${esc(o.grower)} · ${o.quantity} g · ${money(o.price)}</div></div>
+        <button class="btn" onclick="acceptOffer(${o.id})">Accept</button>
+      </div>`).join('') : '<p class="hint">None waiting.</p>';
+  }
+  async function acceptOffer(id) {
+    const r = await api('/api/v1/grower/offers/' + id + '/accept', { method: 'POST', body: '{}' });
+    toast(r.ok ? 'On the shelf list. Off the menu until the lab says pass.' : errText(r), !r.ok);
+    loadInventory();
   }
   function labTag(l) {
     const k = (l || '').toLowerCase();

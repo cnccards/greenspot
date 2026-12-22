@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The note</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #e7eee9; font-family: system-ui, sans-serif; color: #14201a; }
+  article { width: min(420px, calc(100% - 2rem)); background: #fff; border-radius: 18px; padding: 1.4rem 1.3rem 1.6rem; box-shadow: 0 20px 50px rgba(0,0,0,.12); }
+  .k { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: #5d7266; }
+  h1 { font-size: 1.35rem; margin: .35rem 0 .8rem; }
+  pre { white-space: pre-wrap; font: inherit; margin: 0; line-height: 1.5; }
+  p { color: #5d7266; font-size: .9rem; }
+</style>
+</head>
+<body>
+<article>
+  <div class="k">What they get after they leave</div>
+  <h1 id="subject">Loading</h1>
+  <pre id="text"></pre>
+  <p id="foot"></p>
+</article>
+<script>
+  fetch('/api/note').then(r => r.json()).then(n => {
+    document.getElementById('subject').textContent = n.subject;
+    document.getElementById('text').textContent = n.text;
+    document.getElementById('foot').textContent = n.sends ? 'This is sending from your domain.' : 'Nothing sends yet. This is the note, so you can read it on your phone. It sends once the domain is connected.';
+  });
+</script>
+</body>
+</html>
