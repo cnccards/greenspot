@@ -1,4 +1,5 @@
 require('dotenv').config();
+const fs = require('fs');
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -6,6 +7,7 @@ const crypto = require('crypto');
 const { listSettings, saveSection, testSection } = require('./lib/settings');
 const { buildDemoDataset } = require('./lib/demo');
 const { createDemoGate } = require('./lib/demo-gate');
+const { isDemoMode, DEMO_BANNER } = require('./lib/demo-mode');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
@@ -76,8 +78,20 @@ app.get('/api/v1/switch-check', requireAdmin, requirePerm('roles_manage'), (req,
   res.json(leavingCheck(exported, live));
 });
 // Demo pages need the demo password (DEMO_PASSWORD on the server). See lib/demo-gate.js.
-const demoGate = createDemoGate();
+const demoGate = createDemoGate(undefined, { all: isDemoMode() });
 app.use(demoGate.middleware);
+// Demo site: every page gets a banner saying it is a demo.
+app.use((req, res, next) => {
+  if (!isDemoMode() || req.method !== 'GET') return next();
+  const name = req.path === '/' ? 'index.html' : req.path.replace(/^\//, '');
+  if (!name.endsWith('.html')) return next();
+  const file = path.normalize(path.join(__dirname, 'public', name));
+  if (!file.startsWith(path.join(__dirname, 'public') + path.sep)) return next();
+  fs.readFile(file, 'utf8', (err, html) => {
+    if (err) return next();
+    res.type('html').send(html.replace(/<body([^>]*)>/i, `<body$1>${DEMO_BANNER}`));
+  });
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ========== SAVING (Postgres) ==========
@@ -1200,7 +1214,7 @@ app.post('/api/v1/session/logout', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, demoData: process.env.DEMO_DATA !== 'off', supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
+app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, demoData: isDemoMode() || process.env.DEMO_DATA !== 'off', demoMode: isDemoMode(), supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
 
 // Staff logins and roles (owners and anyone the owner allows)
 const roleOf = id => roles.find(r => r.id === id) || null;
@@ -2346,6 +2360,8 @@ app.get('/api/v1/reports/leadership', requireAdmin, requirePerm('reports_view'),
 // Connects to Postgres if DATABASE_URL is set. Saved data is loaded if it exists.
 // If nothing is saved yet, the current state (sample data or empty) is saved as the first snapshot.
 async function initStorage(url = process.env.DATABASE_URL) {
+  // Demo site: nothing is saved to a database or a file, so a restart resets it.
+  if (isDemoMode()) return { storage: 'memory' };
   if (url) {
     store = createStore(url);
     storageKind = 'postgres';
@@ -2371,7 +2387,7 @@ async function closeStorage() {
 
 // Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
 // Loaded in memory first; initStorage() replaces it with saved data if any exists.
-if (process.env.DEMO_DATA !== 'off') loadDemoRecords();
+if (isDemoMode() || process.env.DEMO_DATA !== 'off') loadDemoRecords();
 
 // Export for tests. Only listen when run directly.
 module.exports = {
