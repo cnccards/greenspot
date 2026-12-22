@@ -44,6 +44,20 @@
   </div>
 
   <div class="card">
+    <h2>Time a sample import</h2>
+    <p class="muted">This uses the sample files that ship with Green Spot. It is not a customer store, and nothing is saved.</p>
+    <button id="timeSample">Time the sample</button>
+    <p id="timeMsg" class="muted"></p>
+  </div>
+
+  <div class="card">
+    <h2>Michigan receipt check</h2>
+    <p class="muted">Checks that a receipt has the fields Metrc publishes. This is not the state sandbox. A real send still needs the store's Metrc keys.</p>
+    <button id="sandbox">Run the check</button>
+    <p id="sandboxMsg" class="muted"></p>
+  </div>
+
+  <div class="card">
     <h2>What switching could save you</h2>
     <p class="muted">Use your own numbers. Nothing is saved here.</p>
     <label for="hours">Hours a week spent on reports, reconciliation, and tax work</label>
@@ -73,6 +87,23 @@
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
       return { ok: res.ok, data };
+    };
+
+    document.getElementById('timeSample').onclick = async () => {
+      const out = document.getElementById('timeMsg');
+      const res = await post('/api/v1/switch/time', {});
+      out.className = res.ok ? 'ok' : 'err';
+      out.textContent = res.ok
+        ? `Sample only. ${res.data.products.valid} products and ${res.data.sales.imported} sales checked in ${res.data.ms} ms. Not a customer store.`
+        : (res.data.error || 'Could not time the sample');
+    };
+    document.getElementById('sandbox').onclick = async () => {
+      const out = document.getElementById('sandboxMsg');
+      const res = await post('/api/v1/compliance/sandbox', {});
+      out.className = res.ok && res.data.accepted ? 'ok' : 'err';
+      out.textContent = res.ok
+        ? (res.data.accepted ? `Receipt ${res.data.receipt} accepted by the format check in ${res.data.ms} ms. ${res.data.note}` : res.data.note)
+        : (res.data.error || 'Could not run the check');
     };
 
     document.getElementById('importProducts').onclick = async () => {

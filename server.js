@@ -29,6 +29,9 @@ const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
 const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
+const { charge } = require('./lib/pay');
+const { runFormatCheck } = require('./lib/metrc-sandbox');
+const { timeSample } = require('./lib/switch-time');
 const { parseId } = require('./lib/idscan');
 const { toCsv: toCsvRows } = require('./lib/reports');
 
@@ -623,6 +626,8 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (!PAYMENT_METHODS.includes(method)) {
     return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
   }
+  const paid = charge({ method, payment: (req.body || {}).payment });
+  if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
   const checked = verifyIdScan(req.body.idScan, store, !!(req.body && req.body.medical));
@@ -695,6 +700,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     taxRateVerified: rules.verified,
     jurisdiction: rules.state,
     paymentMethod: method,
+    payment: { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 },
     status: 'completed',
     createdAt: new Date().toISOString(),
     saleType: medical ? 'medical' : 'adult-use',
@@ -1822,6 +1828,8 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (!o.items || !o.items.length) return res.status(400).json({ error: 'This spot has no items. Ring it up in the register instead.' });
   const method = (req.body && req.body.paymentMethod) || 'cash';
   if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  const paid = charge({ method, payment: (req.body || {}).payment });
+  if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before you hand over the order." });
@@ -1846,7 +1854,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   Object.assign(o, {
-    status: 'completed', paymentMethod: method, subtotal, discount, tax,
+    status: 'completed', paymentMethod: method, payment: { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 }, subtotal, discount, tax,
     total: round2(netSubtotal + tax), taxRate: rate, taxRateVerified: rules.verified, jurisdiction: rules.state,
     completedAt: new Date().toISOString(), idCheck: checked.idCheck,
   });
@@ -2033,6 +2041,15 @@ app.get('/api/v1/shadow/report', requireAdmin, requirePerm('reports_view'), (req
 });
 
 // Owner's ROI estimate from their own inputs. Nothing is saved.
+app.post('/api/v1/switch/time', requireAdmin, (req, res) => {
+  res.json(timeSample());
+});
+
+app.post('/api/v1/compliance/sandbox', requireAdmin, async (req, res) => {
+  const result = await runFormatCheck();
+  res.json(result);
+});
+
 app.post('/api/v1/roi', requireAdmin, (req, res) => {
   const out = roiEstimate(req.body || {});
   if (out.error) return res.status(400).json({ error: out.error });
