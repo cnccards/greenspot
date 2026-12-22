@@ -48,9 +48,31 @@
     <a href="/note.html">Open the note</a>
   </div>
 
+  <div class="step">
+    <h2>Run the whole order now</h2>
+    <p>This runs every step above in order on sample data, using the real screens' logic.</p>
+    <button id="run" style="padding:.7rem 1rem;font-size:1rem;border:0;border-radius:10px;background:#1f6b47;color:#fff;">Run the order</button>
+    <div id="results" class="muted" style="margin-top:.8rem;"></div>
+  </div>
+
   <div class="notice">
     <p><b>What this demo does not do:</b></p>
     <p>It does not send email. It does not file anything with the state. Nothing is saved when the demo restarts.</p>
   </div>
+  <script>
+    const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    document.getElementById('run').addEventListener('click', async () => {
+      const box = document.getElementById('results');
+      box.textContent = 'Running…';
+      try {
+        const res = await fetch('/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+        const data = await res.json();
+        const rows = (data.steps || []).map(s => `<li style="margin:.4rem 0;"><b style="color:${s.ok ? '#1f6b47' : '#a33'}">${s.ok ? 'Done' : 'Stopped'}</b> ${esc(s.name)}<br><span class="muted">${esc(s.detail)}</span></li>`).join('');
+        box.innerHTML = `<ol style="padding-left:1.2rem;">${rows}</ol>` + (data.ok ? '<p><b>The order went from start to finish.</b> Nothing was sent or saved.</p>' : '<p><b>The run stopped.</b> Tell Green Spot which step stopped.</p>');
+      } catch (e) {
+        box.textContent = 'Could not run the order. Try again.';
+      }
+    });
+  </script>
 </body>
 </html>

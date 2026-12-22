@@ -904,6 +904,19 @@ app.get('/api/v1/grower/offers', requireAdmin, (req, res) => {
   res.json(growerOffers.filter(o => o.status === 'waiting' && canSeeStore(req, o.storeId)));
 });
 
+// Records the lab result for a lot. Only a 'Pass' lot can be sold or listed on the menu.
+app.put('/api/v1/inventory/:id(\\d+)/lab', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const lot = inventory.find(i => i.id == req.params.id && canSeeStore(req, i.storeId));
+  if (!lot) return res.status(404).json({ error: 'Lot not found' });
+  const result = String((req.body || {}).result || '');
+  if (!['Pass', 'Fail', 'Pending'].includes(result)) return res.status(400).json({ error: 'Lab result must be Pass, Fail, or Pending' });
+  const before = lot.labResult || null;
+  lot.labResult = result;
+  auditRecord('lab_result', { storeId: lot.storeId, by: who(req), summary: `${lot.sku || 'Lot'} lab result ${before || 'none'} -> ${result}`, details: { sku: lot.sku || null, from: before, to: result } });
+  persist();
+  res.json({ id: lot.id, sku: lot.sku, labResult: lot.labResult });
+});
+
 app.post('/api/v1/grower/offers/:id(\\d+)/accept', requireAdmin, requirePerm('stock_edit'), (req, res) => {
   const offer = growerOffers.find(o => o.id == req.params.id && canSeeStore(req, o.storeId));
   if (!offer || offer.status !== 'waiting') return res.status(404).json({ error: 'That lot is not waiting.' });
@@ -2388,6 +2401,77 @@ async function closeStorage() {
 // Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
 // Loaded in memory first; initStorage() replaces it with saved data if any exists.
 if (isDemoMode() || process.env.DEMO_DATA !== 'off') loadDemoRecords();
+
+// Demo site only: runs one order from start to finish through the real routes, on sample data.
+// The staff token is read on the server and never sent to the browser.
+if (isDemoMode()) {
+  app.post('/api/demo/run', async (req, res) => {
+    const steps = [];
+    const call = async (method, path, body, opts = {}) => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (req.headers.cookie) headers.cookie = req.headers.cookie;
+      if (opts.admin) headers['X-Admin-Token'] = process.env.ADMIN_TOKEN;
+      if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+      const r = await fetch(`http://127.0.0.1:${req.socket.localPort}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      let data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      return { status: r.status, data };
+    };
+    const failed = (name, r) => {
+      steps.push({ name, ok: false, detail: (r.data && r.data.error) || `Status ${r.status}` });
+      return res.json({ ok: false, steps, sends: false });
+    };
+    const passed = (name, detail) => steps.push({ name, ok: true, detail });
+
+    try {
+    const offer = await call('POST', '/api/grower/offers', { grower: 'Sample Farm', strain: 'Gelato', quantity: 500, price: 12, storeId: defaultStoreId() });
+    if (offer.status !== 201) return failed('A grower posts 500 g of Gelato', offer);
+    passed('A grower posts 500 g of Gelato', 'Waiting for the store to accept');
+
+    const acc = await call('POST', `/api/v1/grower/offers/${offer.data.id}/accept`, {}, { admin: true });
+    if (acc.status !== 200) return failed('The store accepts the lot', acc);
+    passed('The store accepts the lot', `Lot ${acc.data.lot.sku} is on the stock list, lab result pending`);
+    const lotId = acc.data.lot.id;
+    const sku = acc.data.lot.sku;
+
+    const lab = await call('PUT', `/api/v1/inventory/${lotId}/lab`, { result: 'Pass' }, { admin: true });
+    if (lab.status !== 200) return failed('The lab result comes back Pass', lab);
+    passed('The lab result comes back Pass', 'The lot can now be sold');
+
+    const setState = await call('PUT', `/api/v1/stores/${defaultStoreId()}`, { state: 'MI' }, { admin: true });
+    if (setState.status !== 200) return failed('The sample store is set to Michigan', setState);
+    const rules = await call('PUT', `/api/v1/stores/${defaultStoreId()}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 70, taxRate: 0.166, source: 'https://www.michigan.gov/cra', note: 'Demo store, sample rules' }, { admin: true });
+    if (rules.status !== 200) return failed('The store is set up for online orders', rules);
+    passed('The store is set up for online orders', 'Sample store rules are confirmed (demo only)');
+
+    const email = `demo-${Date.now()}@example.com`;
+    const reg = await call('POST', '/api/account/register', { name: 'Demo Customer', email, phone: '', password: 'demo-password-1', ageConfirmed: true });
+    if (reg.status !== 201) return failed('A customer creates an account and confirms their age', reg);
+    passed('A customer creates an account and confirms their age', 'Account created');
+
+    const ord = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'curbside', deliveryConsent: true }, { token: reg.data.token });
+    if (ord.status !== 201) return failed('The customer orders 3.5 g for curbside pickup', ord);
+    passed('The customer orders 3.5 g for curbside pickup', `Order ${ord.data.id} is in`);
+    const hereToken = ((ord.data.hereUrl || '').match(/[?&]t=([a-f0-9]{32})/) || [])[1];
+
+    const here = await call('POST', '/api/here', { token: hereToken, spot: 4 });
+    if (here.status !== 200) return failed('The customer taps parking spot 4', here);
+    passed('The customer taps parking spot 4', 'Staff see spot 4');
+
+    const SAMPLE_ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+    const ful = await call('POST', `/api/v1/orders/${ord.data.id}/fulfil`, { paymentMethod: 'cash', idScan: SAMPLE_ID }, { admin: true });
+    if (ful.status !== 200) return failed('Staff walk the order out and take cash', ful);
+    passed('Staff walk the order out and take cash', 'Order fulfilled and recorded');
+
+    const note = await call('GET', '/api/note');
+    passed('The thank-you note is ready', note.data ? note.data.text : '');
+    res.json({ ok: true, steps, sends: false });
+    } catch (err) {
+      steps.push({ name: 'The run hit an error', ok: false, detail: err.message });
+      res.status(500).json({ ok: false, steps, sends: false });
+    }
+  });
+}
 
 // Export for tests. Only listen when run directly.
 module.exports = {

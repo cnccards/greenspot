@@ -52,3 +52,13 @@ test('after the password, pages show the demo banner', async () => {
 test('the demo reports that it is not using a database', () => {
   assert.strictEqual(storageStatus().storage, 'memory');
 });
+
+test('the demo runs one whole order from start to finish', async () => {
+  const res = await fetch(base + '/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-demo-password-not-real' }) });
+  const cookie = res.headers.get('set-cookie').split(';')[0];
+  const run = await fetch(base + '/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie } });
+  const body = await run.json();
+  assert.strictEqual(body.ok, true, JSON.stringify(body.steps.filter(s => !s.ok)));
+  assert.strictEqual(body.steps.length, 9);
+  assert.strictEqual(body.sends, false);
+});
