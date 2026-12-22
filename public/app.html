@@ -87,7 +87,13 @@
     .kpi .value { font-size: 1.9rem; font-weight: 800; letter-spacing: -.03em; margin: .3rem 0 .1rem; font-variant-numeric: tabular-nums; }
     .kpi .foot { font-size: .78rem; color: var(--muted); }
 
-    .hello { font-size: 1.55rem; letter-spacing: -.02em; }
+    .spot-card { background: var(--panel); border-radius: 22px; padding: 1.3rem 1.3rem 1.15rem; box-shadow: var(--shadow); }
+    .spot-num { font-size: clamp(4.2rem, 12vw, 6.5rem); font-weight: 800; letter-spacing: -.05em; line-height: .9; }
+    .spot-order { font-size: 1.35rem; margin: .55rem 0 1rem; }
+    .btn.huge { width: 100%; min-height: 72px; font-size: 1.35rem; border-radius: 16px; }
+    .spots { display: grid; gap: 1rem; }
+    .owner-nav { margin-top: .6rem; }
+    .owner-nav summary { cursor: pointer; color: var(--muted); font-size: .85rem; padding: .4rem .2rem; min-height: 44px; display: flex; align-items: center; }
     .hello span { color: var(--brand-2); }
 
     .list { list-style: none; display: grid; gap: .55rem; }
@@ -196,7 +202,7 @@
         <input class="input" id="loginPw" type="password" autocomplete="current-password" required>
       </div>
       <p style="margin:0 0 .6rem; font-size:.85rem;"><a href="/setup.html" style="color:var(--brand-2);">First time here? Set up your store</a> · <a href="#" onclick="forgotPassword(event)" style="color:var(--brand-2);">Forgot password?</a></p>
-      <button class="btn block" type="submit">Open console</button>
+      <button class="btn block" type="submit">Open the spots</button>
       <div class="err" id="lockErr" role="alert"></div>
       <details style="margin-top:.9rem; font-size:.85rem;">
         <summary style="cursor:pointer; color:var(--ink-soft, #5b6b63);">Green Spot support: I have a code from the owner</summary>
@@ -214,13 +220,17 @@
     <aside class="side">
       <div class="brand">
         <div class="logo">G</div>
-        <div><b>Green Spot</b><small>Staff console</small></div>
+        <div><b>Green Spot</b><small>Spots</small></div>
       </div>
       <div class="nav-title">Today</div>
       <nav class="nav" aria-label="Main">
-        <a href="#overview" data-view="overview"><span class="ico">◎</span>Overview</a>
+        <a href="#pickup" data-view="pickup"><span class="ico">⌁</span>Spots</a>
         <a href="#register" data-view="register"><span class="ico">▣</span>Register</a>
-        <a href="#pickup" data-view="pickup"><span class="ico">⌁</span>Spot pickup</a>
+      </nav>
+      <details class="owner-nav">
+        <summary>Owner stuff</summary>
+      <nav class="nav" aria-label="Back office">
+        <a href="#overview" data-view="overview"><span class="ico">◎</span>Overview</a>
         <a href="#cash" data-view="cash"><span class="ico">$</span>Count drawer</a>
       </nav>
       <div class="nav-title">Stock &amp; sales</div>
@@ -242,6 +252,7 @@
         <a href="#insights" data-view="insights"><span class="ico">✦</span>Insights</a>
         <a href="#settings" data-view="settings"><span class="ico">⚙</span>Settings</a>
       </nav>
+      </details>
       <div class="side-foot">
         Signed in for this session
         <br><button onclick="lockNow()">Sign out</button>
@@ -345,17 +356,10 @@
       <!-- SPOT PICKUP -->
       <section class="view" id="v-pickup" aria-labelledby="pkTitle">
         <div class="top">
-          <div><h2 id="pkTitle">Spot pickup</h2><div class="sub">Customers get a spot number. Mark them arrived so the order can come out.</div></div>
-          <div class="row"><span class="unit">Next spot</span><span class="spot-big" id="nextSpot">—</span><button class="btn" onclick="newSpot()">Issue spot</button></div>
+          <div><h2 id="pkTitle">Spots</h2><div class="sub">Look at the number. Tap the one button.</div></div>
+          <button class="btn ghost" onclick="newSpot()">Walk-up</button>
         </div>
-        <div class="card">
-          <h3>Waiting</h3>
-          <div class="hint">Oldest first.</div>
-          <table>
-            <thead><tr><th>Spot</th><th>Status</th><th></th></tr></thead>
-            <tbody id="queue"></tbody>
-          </table>
-        </div>
+        <div class="spots" id="queue"></div>
       </section>
 
       <!-- INVENTORY -->
@@ -879,7 +883,7 @@
   function setStore(v) {
     STORE_SCOPE = v;
     refreshSaleType();
-    const current = (location.hash || '#overview').slice(1);
+    const current = (location.hash || '#pickup').slice(1);
     if (LOADERS[current]) LOADERS[current]();
   }
   async function api(path, opts = {}) {
@@ -939,10 +943,13 @@
     history.replaceState(null, '', '#' + view);
     document.title = 'Green Spot · ' + ({ overview: 'Overview', register: 'Register', pickup: 'Spot pickup', cash: 'Count drawer', inventory: 'Inventory', discounts: 'Discounts', reports: 'Reports', leadership: 'Leadership', customers: 'Customers', deals: 'Deals', loyalty: 'Loyalty', compliance: 'Compliance', insights: 'Insights', settings: 'Settings' })[view];
     LOADERS[view] && LOADERS[view]();
+    clearInterval(queueTimer);
+    if (view === 'pickup') queueTimer = setInterval(loadQueue, 8000);
   }
   document.querySelectorAll('.nav a').forEach(a => a.addEventListener('click', e => { e.preventDefault(); go(a.dataset.view); }));
 
   let toastTimer;
+  let queueTimer;
   function toast(msg, bad) {
     const t = $('toast');
     t.textContent = msg;
@@ -1284,24 +1291,20 @@
     const r = await api('/api/v1/orders');
     const all = r.ok ? r.data : [];
     const waiting = all.filter(isOpenPickup).sort((a, b) => a.spotNumber - b.spotNumber);
-    $('nextSpot').textContent = all.reduce((m, o) => Math.max(m, o.spotNumber || 0), 0) + 1;
-    $('queue').innerHTML = waiting.length ? waiting.map(o => `
-      <tr>
-        <td><span class="spot-big" style="font-size:1.3rem;">${o.spotNumber}</span>${o.fulfilment === 'delivery' ? `<div class="hint">Delivery: ${esc([o.deliveryAddress && o.deliveryAddress.line1, o.deliveryAddress && o.deliveryAddress.city, o.deliveryAddress && o.deliveryAddress.zip].filter(Boolean).join(', '))}</div>` : ''}</td>
-        <td><span class="tag ${o.status === 'out_for_delivery' || o.arrived ? 'pass' : 'pending'}">${o.status === 'out_for_delivery' ? 'Out for delivery' : o.arrived ? 'Arrived' : 'On the way'}</span></td>
-        <td class="num">
-          ${o.arrived || o.fulfilment === 'delivery' ? '' : `<button class="btn ghost sm" onclick="markArrived(${o.spotNumber})">Mark arrived</button>`}
-          ${o.fulfilment === 'delivery' && o.status !== 'out_for_delivery' ? `<button class="btn ghost sm" onclick="dispatch(${o.id})">Dispatch</button> ` : ''}
-          ${o.items && o.items.length ? `<select class="input" id="pay-${o.id}" style="width:auto; display:inline-block;">${Object.entries(PAY_LABEL).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select> <button class="btn sm" onclick="fulfil(${o.id})">${o.fulfilment === 'delivery' ? 'Hand over' : 'Complete pickup'}</button>` : ''}
-        </td>
-      </tr>`).join('') : '<tr><td colspan="3"><div class="empty"><b>No one waiting</b>Issue a spot when a customer checks in.</div></td></tr>';
+    $('queue').innerHTML = waiting.length ? waiting.map(o => {
+      const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'Walk-up';
+      let button = '';
+      if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') button = `<button class="btn huge" onclick="dispatch(${o.id})">Send it out</button>`;
+      else if (!o.arrived && o.fulfilment !== 'delivery') button = `<button class="btn huge" onclick="markArrived(${o.spotNumber})">They're here</button>`;
+      else if (o.items && o.items.length) button = `<button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
+      return `<article class="spot-card"><div class="spot-num">${o.spotNumber}</div><p class="spot-order">${esc(what)}</p>${button}</article>`;
+    }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
   }
   async function fulfil(id) {
-    const m = document.getElementById('pay-' + id);
     // The scanner types the ID in and presses Enter. The ID is checked before the order is handed over.
-    const idScan = window.prompt("Scan the customer's ID now. The scanner types it in, then Enter.");
-    if (!idScan) { toast('The ID must be scanned before handover', true); return; }
-    const body = { paymentMethod: m ? m.value : 'cash', idScan };
+    const idScan = window.prompt('Scan their ID.');
+    if (!idScan) { toast('Scan their ID first.', true); return; }
+    const body = { paymentMethod: 'cash', idScan };
     // Medical orders: check the registry ID in the state's dispensing system, then confirm here.
     const all = await api('/api/v1/orders');
     const order = all.ok ? (all.data || []).find(o => o.id == id) : null;
@@ -1314,7 +1317,7 @@
       body.verifiedInSystem = true;
     }
     const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
-    toast(r.ok ? 'Pickup complete · ' + money(r.data.total) : errText(r), !r.ok);
+    toast(r.ok ? 'Done. ' + money(r.data.total) : errText(r), !r.ok);
     loadQueue();
   }
   async function dispatch(id) {
@@ -2025,7 +2028,7 @@
 
   // ---------- boot ----------
   function boot() {
-    const start = (location.hash || '#overview').slice(1);
+    const start = (location.hash || '#pickup').slice(1);
     go(start);
   }
   if (token()) {

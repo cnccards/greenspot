@@ -29,7 +29,8 @@
   .qty span { min-width:1.5rem; text-align:center; font-weight:600; }
   .pill { display:inline-block; padding:.15rem .55rem; border-radius:999px; font-size:.78rem; background:var(--soft); color:var(--brand); }
   .pill.bad { background:#fbeaea; color:var(--bad); }
-  .spot { font-size:1.6rem; font-weight:800; }
+  .spot { font-size: clamp(4.5rem, 22vw, 7.5rem); font-weight: 800; line-height: .9; letter-spacing: -.04em; }
+  #confirmNote { font-size: 1.15rem; margin-top: 1rem; }
   .err { color:var(--bad); font-size:.9rem; min-height:1.2em; margin:.4rem 0 0; }
   .hidden { display:none !important; }
   .total { font-weight:700; font-size:1.05rem; }
@@ -102,6 +103,7 @@
     <p class="muted">Show this when you park.</p>
     <div class="spot" id="confirmSpot"></div>
     <p id="confirmNote"></p>
+    <button class="btn primary hidden" id="parkedBtn" style="width:100%; margin-top:1rem; min-height:64px; font-size:1.2rem;" onclick="imHere(window.LAST_ORDER)">I'm parked</button>
   </section>
 
   <section class="card hidden" id="menuCard">
@@ -123,8 +125,8 @@
         <div class="hint">We deliver only within the store's state.</div>
       </div>
       <div id="pickupTypeBox" style="margin-top:.5rem;">
-        <label><input type="radio" name="pickupType" value="inside" checked> Pick up inside at the counter</label>
-        <label style="display:block; margin-top:.3rem;"><input type="radio" name="pickupType" value="curbside"> Pick up in my spot (curbside). I will tap "I'm here" when I park.</label>
+        <label><input type="radio" name="pickupType" value="curbside" checked> I'll park. Tap the button when I'm there.</label>
+        <label style="display:block; margin-top:.3rem;"><input type="radio" name="pickupType" value="inside"> I'll come inside</label>
       </div>
       <div id="medicalBox" hidden style="margin-top:.6rem; border-top:1px solid #eee; padding-top:.6rem;">
         <label><input type="checkbox" id="medOn" onchange="medChanged()"> This is a medical purchase. I am a certified patient or a registered caregiver.</label>
@@ -343,10 +345,13 @@
     await loadMenu();
     await loadOrders();
     $('confirmCard').classList.remove('hidden');
-    $('confirmSpot').textContent = 'Spot ' + r.data.spotNumber;
+    $('confirmSpot').textContent = r.data.spotNumber;
+    window.LAST_ORDER = r.data.id;
+    const curbside = document.querySelector('input[name="pickupType"]:checked').value === 'curbside';
+    $('parkedBtn').classList.toggle('hidden', delivery || !curbside);
     $('confirmNote').textContent = r.data.note || (delivery
       ? 'Have your photo ID ready when it arrives.'
-      : 'Show this spot number when you arrive. Have your photo ID ready.');
+      : 'Park. Then tap the button.');
     $('confirmCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -383,7 +388,7 @@
           <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
           <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
         </div>
-        ${o.pickupType === 'curbside' && open ? `<button class="btn small" onclick="imHere(${o.id})">I'm here</button>` : ''}
+        ${o.pickupType === 'curbside' && open ? `<button class="btn small" onclick="imHere(${o.id})">I'm parked</button>` : ''}
         ${open ? `<button class="btn small" onclick="cancelOrder(${o.id})">Cancel</button>` : ''}
       </div>`;
     }).join('') : '<p class="muted">No orders yet.</p>';
@@ -393,7 +398,8 @@
     const r = await call(`/api/account/orders/${id}/arrived`, { method: 'POST' });
     if (!r.ok) { alert((r.data && r.data.error) || 'Could not update the order'); return; }
     await loadOrders();
-    alert('Thanks. Staff will bring your order out to your spot.');
+    $('parkedBtn').classList.add('hidden');
+    $('confirmNote').textContent = "They're walking it out. Have your ID ready.";
   }
 
   async function cancelOrder(id) {
