@@ -19,7 +19,8 @@ const { validDriver, openRuns, deliveryLog, overValueCap, vehicleCheckProblem } 
 const { checkAdultTaxRate } = require('./lib/jurisdictions');
 const { PLATFORM_ITEMS, platformFor, platformStatus, storeQueues } = require('./lib/open-items');
 const { PROMISE_HOURS, supportTimes } = require('./lib/support-time');
-const { createUptime } = require('./lib/uptime');
+const { createUptime, createUptimeHistory } = require('./lib/uptime');
+const { leavingCheck } = require('./lib/leaving-check');
 const setupLib = require('./lib/setup');
 const { checkImport } = require('./lib/inventory-import');
 const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib;
@@ -59,10 +60,21 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json());
 const uptime = createUptime();
-app.use((req, res, next) => { res.on('finish', () => uptime.record(res.statusCode)); next(); });
+let uptimeDays = createUptimeHistory();
+setInterval(() => uptimeDays.beat(), 60000).unref();
+setInterval(() => persist(), 3600000).unref();
+app.use((req, res, next) => { res.on('finish', () => { uptime.record(res.statusCode); uptimeDays.record(res.statusCode); }); next(); });
 // Public health page. Counts reset on restart; see lib/uptime.js.
 app.get('/api/v1/support-promise', (req, res) => res.json({ promiseHours: PROMISE_HOURS, text: `We reply to every store question within ${PROMISE_HOURS} hours.` }));
-app.get('/api/v1/status', (req, res) => res.json(uptime.snapshot({ storage: storageStatus().storage, lastSaveOk: storageStatus().lastSaveError === null })));
+app.get('/api/v1/status', (req, res) => res.json(uptime.snapshot({ storage: storageStatus().storage, lastSaveOk: storageStatus().lastSaveError === null, last30Days: uptimeDays.lastDays(30) })));
+
+// Can I leave? Checks the full export has every part of the business with the same counts as live.
+app.get('/api/v1/switch-check', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  if (refuseIfSupport(req, res)) return;
+  const live = snapshot();
+  const exported = JSON.parse(JSON.stringify(live));
+  res.json(leavingCheck(exported, live));
+});
 // Demo pages need the demo password (DEMO_PASSWORD on the server). See lib/demo-gate.js.
 const demoGate = createDemoGate();
 app.use(demoGate.middleware);
@@ -80,7 +92,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers,
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
   };
 }
@@ -111,6 +123,7 @@ function restore(s) {
   platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
   growerOffers = s.growerOffers || [];
+  uptimeDays = createUptimeHistory(s.uptimeDays || {});
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
   nextAccountId = c.nextAccountId || 1;
