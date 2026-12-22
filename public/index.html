@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Green Spot · They park. You walk it out.</title>
-  <meta name="description" content="Green Spot is spot pickup for dispensaries. They tap the stall, you walk it out, then one note brings them back.">
+  <title>Green Spot · A lot comes in. They hear about it.</title>
+  <meta name="description" content="Green Spot turns a grower lot into a note for the people who already bought that strain. The floor stays one stall and one button.">
   <style>
     :root { --bg: #0c1d15; --panel: #143026; --panel-2: #1b4332; --ink: #e8f5ec; --muted: #9dbfa9; --accent: #8ee36b; --accent-ink: #0f2b19; --line: #24503c; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -44,8 +44,8 @@
     .btn.primary { background: var(--accent); color: var(--accent-ink); }
     .btn.ghost { border-color: var(--line); color: var(--ink); }
 
-    .scene { padding-bottom: 2.5rem; }
-    .scene img { width: 100%; height: auto; display: block; border-radius: 22px; border: 1px solid var(--line); }
+    .scene { margin-top: -.5rem; }
+    .scene img { width: 100%; height: min(82vh, 860px); object-fit: cover; object-position: center 62%; display: block; -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 100%); mask-image: linear-gradient(to bottom, transparent 0%, #000 22%, #000 100%); }
 
     .block { padding: clamp(2.5rem, 6vw, 4.5rem) 0; border-top: 1px solid var(--line); }
     .block h2 { font-size: clamp(1.8rem, 3.5vw, 2.6rem); letter-spacing: -.03em; line-height: 1.1; margin: .35rem 0 .6rem; max-width: 18ch; }
@@ -106,9 +106,9 @@
   <header>
     <a class="logo" href="/"><i>G</i>Green Spot</a>
     <nav>
-      <a href="#stall">The stall</a>
+      <a href="#lots">The lot</a>
       <a href="#note">The note</a>
-      <a href="#lots">Grower lots</a>
+      <a href="#stall">The stall</a>
       <a href="/order.html">Try the visit</a>
     </nav>
   </header>
@@ -117,58 +117,19 @@
 
   <section class="hero">
     <div class="wrap">
-      <div class="eyebrow">For the person at the desk</div>
-      <h1>They park. They tap the stall. You walk it out.</h1>
-      <p>One screen. One button. Then a note that brings them back: a thank you, a discount, or a special from the lot that just came in.</p>
+      <div class="eyebrow">For the store, not another menu</div>
+      <h1>A lot comes in. The people who bought it hear about it.</h1>
+      <p>The store writes one note: a thank you, a discount, or their own words. When they park, the floor is still one number and one button.</p>
       <div class="btns">
-        <a class="btn primary" href="#stall">See what it does</a>
+        <a class="btn primary" href="#lots">See the lot</a>
         <a class="btn ghost" href="/order.html">Try the customer visit</a>
       </div>
     </div>
   </section>
 
   <figure class="scene">
-    <div class="wrap">
-      <img src="/office-floor.jpg" alt="The back office desk. Laptop on, a jar beside it, and the sales floor through the window.">
-    </div>
+    <img src="/office-floor.jpg" alt="The back office desk. Laptop on, a jar beside it, and the sales floor through the window.">
   </figure>
-
-  <section class="block" id="stall">
-    <div class="wrap split">
-      <div>
-        <div class="eyebrow">The stall</div>
-        <h2>The number on the stall is the whole job.</h2>
-        <p class="lead">They already ordered. They park in 1, 2, 3, or 4, open the email, and tap the stall. You see that number, scan the ID on the card, and walk it out.</p>
-        <div class="btns">
-          <a class="btn primary" href="/order.html">Try it as the customer</a>
-          <a class="btn ghost" href="/app.html">Open the staff floor</a>
-        </div>
-      </div>
-      <div class="steps">
-        <div class="step"><b>1</b><div>They order<div><span>The email says I'm here.</span></div></div></div>
-        <div class="step"><b>2</b><div>They park<div><span>They tap 1, 2, 3, or 4.</span></div></div></div>
-        <div class="step"><b>3</b><div>You see the number<div><span>Scan the ID in the box on the card.</span></div></div></div>
-        <div class="step"><b>4</b><div>Walk it out<div><span>One button. Cash at the car.</span></div></div></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="block" id="note">
-    <div class="wrap split">
-      <div>
-        <div class="eyebrow">After they leave</div>
-        <h2>One note. You choose what it says.</h2>
-        <p class="lead">It names what they picked up. You pick the rest. Nothing else goes out, and nothing sends until your domain is connected. You can read it on a phone now.</p>
-        <a class="btn primary" href="/note.html">Read the note</a>
-      </div>
-      <div class="choices">
-        <article class="choice"><strong>Thank you</strong><p>Thanks, and the name of what they picked up. No discount.</p></article>
-        <article class="choice"><strong>Discount</strong><p>Thanks, plus the one line the store wrote.</p></article>
-        <article class="choice"><strong>Both</strong><p>The thank you and the discount.</p></article>
-        <article class="choice"><strong>Your own words</strong><p>Write ITEM where their purchase should go.</p></article>
-      </div>
-    </div>
-  </section>
 
   <section class="block" id="lots">
     <div class="wrap split">
@@ -190,6 +151,43 @@
     </div>
   </section>
 
+  <section class="block" id="note">
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow">After they leave</div>
+        <h2>One note. You choose what it says.</h2>
+        <p class="lead">It names what they picked up. You pick the rest. Nothing else goes out, and nothing sends until your domain is connected. You can read it on a phone now.</p>
+        <a class="btn primary" href="/note.html">Read the note</a>
+      </div>
+      <div class="choices">
+        <article class="choice"><strong>Thank you</strong><p>Thanks, and the name of what they picked up. No discount.</p></article>
+        <article class="choice"><strong>Discount</strong><p>Thanks, plus the one line the store wrote.</p></article>
+        <article class="choice"><strong>Both</strong><p>The thank you and the discount.</p></article>
+        <article class="choice"><strong>Your own words</strong><p>Write ITEM where their purchase should go.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="stall">
+    <div class="wrap split">
+      <div>
+        <div class="eyebrow">The floor</div>
+        <h2>When they park, it is still one number.</h2>
+        <p class="lead">Ordering is the setup. The job at the car is the stall. They tap 1, 2, 3, or 4. You scan the ID on the card and walk it out.</p>
+        <div class="btns">
+          <a class="btn primary" href="/order.html">Try it as the customer</a>
+          <a class="btn ghost" href="/app.html">Open the staff floor</a>
+        </div>
+      </div>
+      <div class="steps">
+        <div class="step"><b>1</b><div>They order<div><span>The email says I'm here.</span></div></div></div>
+        <div class="step"><b>2</b><div>They park<div><span>They tap 1, 2, 3, or 4.</span></div></div></div>
+        <div class="step"><b>3</b><div>You see the number<div><span>Scan the ID in the box on the card.</span></div></div></div>
+        <div class="step"><b>4</b><div>Walk it out<div><span>One button. Cash at the car.</span></div></div></div>
+      </div>
+    </div>
+  </section>
+
   <section class="block" id="menu">
     <div class="wrap">
       <div class="menu-head">
@@ -206,7 +204,7 @@
 
   <section class="close">
     <div class="wrap">
-      <h2>Walk one order out.</h2>
+      <h2>Send the next lot to the people who bought it.</h2>
       <div class="btns">
         <a class="btn primary" href="/order.html">Try the customer visit</a>
         <a class="btn ghost" href="/app.html">Open the staff floor</a>
