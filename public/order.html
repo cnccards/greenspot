@@ -98,6 +98,12 @@
   </section>
 
   <!-- Menu and cart -->
+  <section class="card hidden" id="confirmCard">
+    <p class="muted">Show this when you park.</p>
+    <div class="spot" id="confirmSpot"></div>
+    <p id="confirmNote"></p>
+  </section>
+
   <section class="card hidden" id="menuCard">
     <h2>Menu</h2>
     <label for="storePick">Location</label>
@@ -336,9 +342,12 @@
     renderMenu();
     await loadMenu();
     await loadOrders();
-    alert(delivery
-      ? `Your order is in. Order number ${r.data.spotNumber}. Have your photo ID ready when it arrives.`
-      : `Your spot number is ${r.data.spotNumber}. Show it at the counter when you arrive.`);
+    $('confirmCard').classList.remove('hidden');
+    $('confirmSpot').textContent = 'Spot ' + r.data.spotNumber;
+    $('confirmNote').textContent = r.data.note || (delivery
+      ? 'Have your photo ID ready when it arrives.'
+      : 'Show this spot number when you arrive. Have your photo ID ready.');
+    $('confirmCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   async function askStore() {

@@ -28,6 +28,7 @@ const { createThrottle, createRateLimit } = require('./lib/throttle');
 const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
 const { matchBuyers, dealsReport } = require('./lib/deals');
+const { advise, noteFor, staffReport } = require('./lib/ai');
 const { parseId } = require('./lib/idscan');
 const { toCsv: toCsvRows } = require('./lib/reports');
 
@@ -67,7 +68,7 @@ let lastSaveError = null;
 
 function snapshot() {
   return {
-    inventory, customers, orders, campaigns, discounts, accounts, sessions,
+    inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
     company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms,
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum },
   };
@@ -78,6 +79,7 @@ function restore(s) {
   customers = s.customers || [];
   orders = s.orders || [];
   campaigns = s.campaigns || [];
+  offerLog = s.offerLog || [];
   discounts = s.discounts || [];
   accounts = s.accounts || [];
   sessions = s.sessions || [];
@@ -262,6 +264,7 @@ let inventory = [];
 let customers = [];
 let orders = [];
 let campaigns = [];
+let offerLog = [];
 let discounts = [];
 let nextOrderId = 1;
 let nextSpot = 1;
@@ -750,13 +753,20 @@ app.post('/api/v1/compliance/check', requireAdmin, (req, res) => {
 
 // ========== NATIVE AI ==========
 app.get('/api/v1/ai/suggestions', requireAdmin, (req, res) => {
-  const lowStock = inventory.filter(i => i.quantity < 200);
-  const specials = inventory.filter(i => (i.notes || '').includes('special'));
-  res.json({
-    dealSuggestions: specials.map(s => `Promote ${s.strain} — high THC (${s.thc}%) and currently on special`),
-    inventoryAlerts: lowStock.map(i => `${i.strain} low stock (${i.quantity}g remaining)`),
-    loyaltyOpportunity: 'Customers who bought Blue Dream have high return rate when it is discounted'
-  });
+  const storeId = resolveStore(req) || defaultStoreId();
+  const stock = inventory.filter(i => !i.storeId || i.storeId === storeId);
+  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  res.json({ ...advise({ inventory: stock, customers: people }), staff: staffReport(offerLog.filter(row => !row.storeId || row.storeId === storeId)) });
+});
+
+app.post('/api/v1/ai/offers', requireAdmin, (req, res) => {
+  const staffName = String(req.body.staff || '').trim();
+  const strain = String(req.body.strain || '').trim();
+  const action = req.body.action === 'taken' ? 'taken' : 'offered';
+  if (!staffName || !strain) return res.status(400).json({ error: 'Say who offered it, and which strain.' });
+  const row = { id: offerLog.length + 1, storeId: resolveStore(req) || defaultStoreId(), staff: staffName, strain, action, customerId: req.body.customerId || null, at: new Date().toISOString() };
+  offerLog.push(row);
+  res.status(201).json(row);
 });
 
 // ========== SETTINGS (connections) ==========
@@ -1760,7 +1770,9 @@ app.post('/api/account/orders', requireAccount, (req, res) => {
     createdAt: new Date().toISOString(),
   };
   orders.push(order);
-  res.status(201).json(publicOrder(order));
+  const buyer = customers.find(c => c.id === order.customerId);
+  const note = noteFor(buyer, inventory.filter(i => i.storeId === sid));
+  res.status(201).json({ ...publicOrder(order), note });
 });
 
 // Curbside: the customer taps I am here when they park. Staff then bring the order out.
