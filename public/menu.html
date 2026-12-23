@@ -46,7 +46,10 @@
 <body>
 <header>
   <div class="brand" id="brand">Sample <span>Store</span></div>
-  <button class="cart" id="cartBtn">Cart (<span id="count">0</span>)</button>
+  <span>
+    <a class="cart" id="orderLink" href="/order.html" hidden style="text-decoration:none; margin-right:.5rem;">Order pickup</a>
+    <button class="cart" id="cartBtn">Cart (<span id="count">0</span>)</button>
+  </span>
 </header>
 
 <section class="hero">
@@ -122,7 +125,10 @@
       deals = d.deals.map((x, i) => ({ title: x.title, sub: x.detail, color: DEAL_COLORS[i % DEAL_COLORS.length], art: DEAL_ART[i % DEAL_ART.length] }));
       const present = new Set(products.map(p => p.cat));
       cats = ['All', ...d.categories.filter(c => present.has(c)), ...(present.has('Other') ? ['Other'] : [])];
-      fine.textContent = 'Browse only for now: ordering is not connected to this menu yet. Prices and products come from the store.';
+      document.getElementById('orderLink').href = '/order.html?store=' + storeId;
+      document.getElementById('orderLink').hidden = false;
+      document.getElementById('cartBtn').hidden = true;
+      fine.textContent = 'Choose Order pickup to order from this store. Prices and products come from the store.';
       if (!products.length) document.getElementById('empty').textContent = 'No products are on the menu right now.';
     } catch (e) {
       document.getElementById('heroTitle').textContent = 'This menu is not open yet';

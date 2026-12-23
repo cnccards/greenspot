@@ -922,13 +922,15 @@ app.post('/api/v1/sync', (req, res) => {
 // Public lot list: only lab-cleared lots, so quarantined or failed product is never shown.
 // Public: the locations a customer can order from. No figures or staff details.
 app.get('/api/account/stores', (req, res) => res.json(stores.map(st => ({ id: st.id, name: st.name, state: st.state, open: salesOpen(st) }))));
-app.get('/api/grower/lots', (req, res) => res.json(inventory
-  .filter(i => i.storeId === (resolveStore(req) || defaultStoreId()))
-  .filter(i => !i.labResult || i.labResult === LAB_CLEARED)
-  .map(i => ({
-    id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, notes: i.notes,
-    image: null,
-  }))));
+// Only the store named in the request, and only lab-passed lots. No store named means no lots (never another store's stock).
+// Internal lot notes are not sent to shoppers.
+app.get('/api/grower/lots', (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.json([]);
+  res.json(inventory
+    .filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
+    .map(i => ({ id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, image: null })));
+});
 
 app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res) => {
   const item = { id: nextInventoryId++, storeId: resolveStore(req) || defaultStoreId(), sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };

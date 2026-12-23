@@ -238,7 +238,7 @@
   }
 
   // Customers can order from more than one location. The choice is kept on this device.
-  let STORE = localStorage.getItem('gsStoreId') || '';
+  let STORE = new URLSearchParams(location.search).get('store') || localStorage.getItem('gsStoreId') || '';
   async function loadStores() {
     const r = await fetch('/api/account/stores');
     const list = r.ok ? await r.json() : [];

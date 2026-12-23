@@ -292,7 +292,7 @@ Next time: Next eighth of the same thing is $5 off.</pre>
       try {
         const res = await fetch('/api/grower/lots');
         const lots = await res.json();
-        if (!lots.length) { el.innerHTML = '<div class="empty">No lots listed right now.</div>'; return; }
+        if (!lots.length) { el.innerHTML = '<div class="empty">No lots to show here. <a href="/stores.html">Find a dispensary</a> to see its menu.</div>'; return; }
         el.innerHTML = lots.map(l => {
           const special = (l.notes || '').toLowerCase().includes('special');
           const price = Number(l.price || 0).toFixed(2);

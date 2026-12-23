@@ -170,10 +170,13 @@ test('lots still pending lab results cannot be sold', async () => {
 });
 
 test('public lot list hides lots that are not lab-cleared', async () => {
-  const r = await json('GET', '/api/grower/lots');
+  const none = await json('GET', '/api/grower/lots');
+  assert.deepStrictEqual(none.body, []);
+  const r = await json('GET', '/api/grower/lots?storeId=1');
   assert.ok(!r.body.some(l => l.strain === 'Lemon Cherry Gelato'));
   assert.ok(!r.body.some(l => l.strain === 'Pineapple Express'));
-  assert.ok(r.body.some(l => l.strain === 'Blue Dream'));
+  // Sample lots are never offered to shoppers.
+  assert.ok(!r.body.some(l => l.strain === 'Blue Dream'));
 });
 
 // ---------- sample data toggle ----------

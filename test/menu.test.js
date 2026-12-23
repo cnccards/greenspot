@@ -108,3 +108,17 @@ test('the menu and finder pages are served', async () => {
   const finder = await fetch(base + '/stores.html');
   assert.strictEqual(finder.status, 200);
 });
+
+test('the public lot list needs a store, hides notes, and never shows another store', async () => {
+  const a = await newStore('Lot shop A');
+  const b = await newStore('Lot shop B');
+  await newLot(a, { sku: 'L-A', strain: 'Lot A Only', labResult: 'Pass', notes: 'internal special note' });
+  await newLot(b, { sku: 'L-B', strain: 'Lot B Only', labResult: 'Pass' });
+  const none = await call('GET', '/api/grower/lots');
+  assert.deepStrictEqual(none.body, []);
+  const lotsA = await call('GET', `/api/grower/lots?storeId=${a}`);
+  assert.deepStrictEqual(lotsA.body.map(l => l.strain), ['Lot A Only']);
+  assert.ok(!('notes' in lotsA.body[0]));
+  const lotsB = await call('GET', `/api/grower/lots?storeId=${b}`);
+  assert.ok(!lotsB.body.some(l => l.strain === 'Lot A Only'));
+});
