@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find a dispensary | Green Spot</title>
+<style>
+  :root { --lime:#c8f169; --ink:#0d1a12; --card:#15271c; --mute:#9fb8a6; --line:#25402f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background: var(--ink); color:#f1f7f2; }
+  header { padding:1rem 1.1rem; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:1.4rem; }
+  header p { margin:.3rem 0 0; color:var(--mute); }
+  .search { padding:1rem 1.1rem .4rem; }
+  .search input { width:100%; padding:.8rem 1rem; border-radius:14px; border:1px solid var(--line); background:var(--card); color:#f1f7f2; font-size:1rem; }
+  .list { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:.8rem; padding:.8rem 1.1rem 2rem; }
+  .shop { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:1rem; display:flex; flex-direction:column; gap:.35rem; }
+  .shop b { font-size:1.1rem; }
+  .shop small { color:var(--mute); }
+  .shop a { margin-top:.5rem; align-self:flex-start; background:var(--lime); color:var(--ink); border-radius:999px; padding:.45rem .9rem; font-weight:700; text-decoration:none; }
+  .msg { color:var(--mute); padding:0 1.1rem 2rem; }
+  .fine { color:var(--mute); font-size:.78rem; padding:0 1.1rem 1.4rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Find a dispensary</h1>
+  <p>Stores open for sales. Search by name, city, or state.</p>
+</header>
+<section class="search"><input id="q" type="search" placeholder="Search name, address, or state" aria-label="Search stores"></section>
+<section class="list" id="list"></section>
+<p class="msg" id="msg"></p>
+<p class="fine">Listings show only stores that have confirmed their state rules. Products and prices are set by each store.</p>
+
+<script>
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let all = [];
+  function draw() {
+    const term = document.getElementById('q').value.trim().toLowerCase();
+    const shown = all.filter(s => !term || [s.name, s.address, s.state].some(v => String(v || '').toLowerCase().includes(term)));
+    document.getElementById('list').innerHTML = shown.map(s => `
+      <article class="shop">
+        <b>${esc(s.name)}</b>
+        <small>${esc(s.address || (s.state ? 'State: ' + s.state : ''))}</small>
+        <a href="/menu.html?store=${encodeURIComponent(s.id)}">View menu</a>
+      </article>`).join('');
+    document.getElementById('msg').textContent = all.length
+      ? (shown.length ? '' : 'No stores match that search.')
+      : 'No stores are open for sales yet.';
+  }
+  document.getElementById('q').addEventListener('input', draw);
+  fetch('/api/v1/public/stores').then(r => r.json()).then(d => { all = d; draw(); }).catch(() => {
+    document.getElementById('msg').textContent = 'The store list could not load. Try again in a minute.';
+  });
+</script>
+</body>
+</html>

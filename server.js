@@ -378,7 +378,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -604,6 +604,58 @@ app.post('/api/v1/inventory/tag', requireAdmin, requirePerm('stock_edit'), (req,
     auditRecord('stock_tagged', { storeId: lot.storeId, by: who(req), summary: `${lot.sku || lot.strain} tagged ${to}`, details: { sku: lot.sku || null, strain: lot.strain, from, to } });
   }
   res.json({ updated: plan.length });
+});
+
+// ========== MENU (staff set categories and deals; shoppers read a store's menu) ==========
+// The menu category is for shoppers only. The compliance category (flower or concentrate) is separate and unchanged.
+const MENU_CATEGORIES = ['Flower', 'Pre-Rolls', 'Vapes', 'Edibles', 'Concentrates', 'Tinctures'];
+const DEAL_LIMIT = 8;
+
+app.put('/api/v1/inventory/:id(\\d+)/menu', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const lot = inventory.find(i => i.id == req.params.id && canSeeStore(req, i.storeId));
+  if (!lot) return res.status(404).json({ error: 'Lot not found' });
+  const menuCategory = String((req.body || {}).menuCategory || '');
+  if (!MENU_CATEGORIES.includes(menuCategory)) return res.status(400).json({ error: `Menu category must be one of: ${MENU_CATEGORIES.join(', ')}` });
+  const from = lot.menuCategory || null;
+  lot.menuCategory = menuCategory;
+  auditRecord('menu_category', { storeId: lot.storeId, by: who(req), summary: `${lot.sku || lot.strain} menu category ${from || 'none'} -> ${menuCategory}`, details: { sku: lot.sku || null, from, to: menuCategory } });
+  persist();
+  res.json({ id: lot.id, menuCategory });
+});
+
+// The deals for one store (up to 8). They show at the top of that store's public menu.
+app.put('/api/v1/stores/:id(\\d+)/deals', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const list = (req.body || {}).deals;
+  if (!Array.isArray(list)) return res.status(400).json({ error: 'Send a list of deals' });
+  if (list.length > DEAL_LIMIT) return res.status(400).json({ error: `Up to ${DEAL_LIMIT} deals` });
+  const deals = [];
+  for (const d of list) {
+    const title = String((d && d.title) || '').trim();
+    const detail = String((d && d.detail) || '').trim();
+    if (!title || title.length > 60) return res.status(400).json({ error: 'Each deal needs a title of 1 to 60 characters' });
+    if (detail.length > 140) return res.status(400).json({ error: 'Deal details must be 140 characters or less' });
+    deals.push({ title, detail });
+  }
+  const before = (st.deals || []).length;
+  st.deals = deals;
+  auditRecord('deals_set', { storeId: st.id, by: who(req), summary: `Deals set: ${deals.length} (was ${before})`, details: { deals } });
+  persist();
+  res.json({ storeId: st.id, deals });
+});
+
+// Public: the stores open for sales, for the store finder. Name, state and address only.
+app.get('/api/v1/public/stores', (req, res) => res.json(stores.filter(st => salesOpen(st)).map(st => ({ id: st.id, name: st.name, state: st.state || null, address: st.address || '' }))));
+
+// Public: one store's menu. Only lab-passed lots with stock. No cost, notes, grower, or tracking tags. Demo lots never show.
+app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !salesOpen(st)) return res.status(404).json({ error: 'This menu is not open yet' });
+  const products = inventory
+    .filter(i => i.storeId === st.id && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
+    .map(i => ({ id: i.id, name: i.strain || i.sku || 'Product', category: i.menuCategory || 'Other', price: i.price, thc: i.thc ?? null }));
+  res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '' }, categories: MENU_CATEGORIES, deals: st.deals || [], products });
 });
 
 // ========== SAMPLE DATA (staff) ==========
@@ -1150,6 +1202,10 @@ function applyStoreFields(st, body) {
   if (state !== undefined && state !== null && !isStateCode(state)) return 'Enter a two-letter US state code, such as NY';
   if (state) { const blocked = salesBlockedReason(state); if (blocked) return blocked; }
   if (name !== undefined) st.name = name.trim();
+  if (body.address !== undefined) {
+    if (typeof body.address !== 'string' || body.address.length > 120) return 'Address must be 120 characters or less';
+    st.address = body.address.trim();
+  }
   if (typeof body.thanksLine === 'string') {
     const line = body.thanksLine.trim();
     if (line.length > 160) return 'The thank-you line must be 160 characters or less';

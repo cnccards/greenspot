@@ -21,6 +21,10 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/v1/compliance/records.csv` | Staff login, permission: reports_view |
 | GET | `/api/v1/reports/medical-log.csv` | Staff login, permission: reports_view |
 | POST | `/api/v1/inventory/tag` | Staff login, permission: stock_edit |
+| PUT | `/api/v1/inventory/:id(\#+)/menu` | Staff login, permission: stock_edit |
+| PUT | `/api/v1/stores/:id(\#+)/deals` | Staff login, permission: stores_manage |
+| GET | `/api/v1/public/stores` | Public |
+| GET | `/api/v1/public/stores/:id(\#+)/menu` | Public |
 | GET | `/api/v1/data/status` | Staff login |
 | PUT | `/api/v1/data/demo` | Staff login, permission: sample_data_manage |
 | POST | `/api/v1/checkout` | Staff login, permission: sell |

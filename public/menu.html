@@ -16,6 +16,7 @@
   .hero h1 { font-size:1.6rem; margin:0 0 .2rem; }
   .hero p { margin:0; color:var(--mute); }
   .deals { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.7rem; padding:.9rem 1.1rem; }
+  .deals:empty { display:none; }
   .deal { border-radius:18px; padding:1rem; min-height:110px; color:var(--ink); position:relative; overflow:hidden; }
   .deal b { font-size:1.25rem; display:block; }
   .deal small { font-weight:600; opacity:.8; }
@@ -38,27 +39,31 @@
   .toast { position:fixed; left:50%; bottom:1.2rem; transform:translateX(-50%); background:var(--lime); color:var(--ink); padding:.6rem 1rem; border-radius:999px; font-weight:700; opacity:0; transition:opacity .2s; }
   .toast.show { opacity:1; }
   .fine { color:var(--mute); font-size:.78rem; padding:0 1.1rem 1.4rem; }
+  .fine a { color:var(--lime); }
+  .empty { color:var(--mute); padding:1rem 1.1rem 2rem; }
 </style>
 </head>
 <body>
 <header>
-  <div class="brand">Sample <span>Store</span></div>
+  <div class="brand" id="brand">Sample <span>Store</span></div>
   <button class="cart" id="cartBtn">Cart (<span id="count">0</span>)</button>
 </header>
 
 <section class="hero">
-  <h1>Pickup today</h1>
-  <p>Sample menu. Every product is for demonstration only.</p>
+  <h1 id="heroTitle">Pickup today</h1>
+  <p id="heroSub">Sample menu. Every product is for demonstration only.</p>
 </section>
 
 <section class="deals" id="deals"></section>
 <nav class="cats" id="cats"></nav>
 <section class="grid" id="grid"></section>
-<p class="fine">Sample menu for demonstration. Prices, names, and images are invented. Adult-use, 21+.</p>
+<p class="empty" id="empty" hidden></p>
+<p class="fine" id="fine">Sample menu for demonstration. Prices, names, and images are invented. Adult-use, 21+.</p>
 <div class="toast" id="toast"></div>
 
 <script>
-  const PRODUCTS = [
+  // Sample products for the demo site. A store's real menu loads when the page has ?store=ID.
+  const SAMPLE_PRODUCTS = [
     { id: 1, cat: 'Flower', name: 'Gelato Dream', size: '3.5 g', price: 40, thc: '24%', art: 'flower', color: '#7fd17f', tags: ['Hybrid'] },
     { id: 2, cat: 'Flower', name: 'Blue Lagoon', size: '3.5 g', price: 35, thc: '21%', art: 'flower', color: '#6fa8ff', tags: ['Indica'] },
     { id: 3, cat: 'Flower', name: 'Sunset Sherbet', size: '3.5 g', price: 38, thc: '22%', art: 'flower', color: '#ffb36b', tags: ['Sativa'] },
@@ -72,13 +77,17 @@
     { id: 11, cat: 'Concentrates', name: 'Live Rosin', size: '1 g', price: 45, thc: '80%', art: 'jar', color: '#f2c94c', tags: ['Hybrid'] },
     { id: 12, cat: 'Tinctures', name: 'Mint Drops', size: '30 mL', price: 42, thc: '1000 mg', art: 'drop', color: '#5fd3b5', tags: ['Indica'] },
   ];
-  const CATS = ['All', 'Flower', 'Pre-Rolls', 'Vapes', 'Edibles', 'Concentrates', 'Tinctures'];
-  const DEALS = [
+  const SAMPLE_CATS = ['Flower', 'Pre-Rolls', 'Vapes', 'Edibles', 'Concentrates', 'Tinctures'];
+  const SAMPLE_DEALS = [
     { title: '2 for $60', sub: 'Any 3.5 g flower', color: '#c8f169', art: 'flower' },
     { title: 'Buy an ounce', sub: 'Get a half ounce free', color: '#ffb36b', art: 'jar' },
     { title: 'Free delivery', sub: 'Spend $100 or more', color: '#8fd3ff', art: 'vape' },
     { title: '3 for $20', sub: 'Gummies and bars', color: '#ff9ac1', art: 'gummy' },
   ];
+  const LIVE_ART = { Flower: 'flower', 'Pre-Rolls': 'preroll', Vapes: 'vape', Edibles: 'gummy', Concentrates: 'jar', Tinctures: 'drop', Other: 'flower' };
+  const PALETTE = ['#7fd17f', '#6fa8ff', '#ffb36b', '#c7b6ff', '#ffd966', '#9aa8ff', '#ffa94d', '#e06bff', '#ff7aa2', '#8b5a3c', '#f2c94c', '#5fd3b5'];
+  const DEAL_COLORS = ['#c8f169', '#ffb36b', '#8fd3ff', '#ff9ac1'];
+  const DEAL_ART = ['flower', 'jar', 'vape', 'gummy'];
 
   const svg = (inner) => `<svg viewBox="0 0 160 150" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
   const ART = {
@@ -90,40 +99,84 @@
     jar: (c) => svg(`<rect x="50" y="56" width="60" height="70" rx="12" fill="#e8f1ea" stroke="#9fb8a6"/><rect x="48" y="44" width="64" height="16" rx="6" fill="#2a2f35"/><ellipse cx="80" cy="96" rx="26" ry="18" fill="${c}"/>`),
     drop: (c) => svg(`<rect x="60" y="62" width="40" height="66" rx="8" fill="#2c4a3a"/><rect x="66" y="40" width="28" height="22" rx="4" fill="#1b1b1b"/><circle cx="80" cy="26" r="9" fill="${c}"/><path d="M80 26 Q88 40 80 46 Q72 40 80 26" fill="${c}"/>`),
   };
-  const money = n => '$' + n.toFixed(2);
-  let cart = 0, active = 'All';
+  const money = n => '$' + Number(n).toFixed(2);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const storeId = new URLSearchParams(location.search).get('store');
+  let products = SAMPLE_PRODUCTS, cats = ['All', ...SAMPLE_CATS], deals = SAMPLE_DEALS.map(d => ({ title: d.title, sub: d.sub, color: d.color, art: d.art }));
+  let active = 'All', cart = 0;
+
+  // A store's live menu: only its lab-passed, in-stock lots, shaped like the sample rows.
+  async function loadLive() {
+    if (!/^\d+$/.test(storeId || '')) return;
+    const fine = document.getElementById('fine');
+    try {
+      const r = await fetch('/api/v1/public/stores/' + storeId + '/menu');
+      if (!r.ok) throw new Error('not open');
+      const d = await r.json();
+      document.getElementById('brand').innerHTML = esc(d.store.name);
+      document.getElementById('heroTitle').textContent = d.store.name;
+      document.getElementById('heroSub').textContent = d.store.address || (d.store.state ? 'Michigan menu' : 'Menu');
+      document.title = 'Menu | ' + d.store.name;
+      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.thc != null ? p.thc + '%' : '', art: LIVE_ART[p.category] || 'flower', color: PALETTE[i % PALETTE.length], tags: [] }));
+      deals = d.deals.map((x, i) => ({ title: x.title, sub: x.detail, color: DEAL_COLORS[i % DEAL_COLORS.length], art: DEAL_ART[i % DEAL_ART.length] }));
+      const present = new Set(products.map(p => p.cat));
+      cats = ['All', ...d.categories.filter(c => present.has(c)), ...(present.has('Other') ? ['Other'] : [])];
+      fine.textContent = 'Browse only for now: ordering is not connected to this menu yet. Prices and products come from the store.';
+      if (!products.length) document.getElementById('empty').textContent = 'No products are on the menu right now.';
+    } catch (e) {
+      document.getElementById('heroTitle').textContent = 'This menu is not open yet';
+      document.getElementById('heroSub').textContent = 'Check back soon, or see the store list.';
+      products = []; deals = []; cats = ['All'];
+      fine.innerHTML = '<a href="/stores.html">See open stores</a>';
+    }
+  }
 
   function renderDeals() {
-    document.getElementById('deals').innerHTML = DEALS.map(d => `<div class="deal" style="background:${d.color}"><b>${d.title}</b><small>${d.sub}</small>${ART[d.art]('#ffffff')}</div>`).join('');
+    document.getElementById('deals').innerHTML = deals.map(d => `<div class="deal" style="background:${d.color}"><b>${esc(d.title)}</b><small>${esc(d.sub)}</small>${ART[d.art]('#ffffff')}</div>`).join('');
   }
   function renderCats() {
-    document.getElementById('cats').innerHTML = CATS.map(c => `<button class="cat ${c === active ? 'on' : ''}" onclick="pick('${c}')">${c}</button>`).join('');
+    document.getElementById('cats').innerHTML = cats.map(c => `<button class="cat ${c === active ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
   }
   function renderGrid() {
-    const list = PRODUCTS.filter(p => active === 'All' || p.cat === active);
+    const list = products.filter(p => active === 'All' || p.cat === active);
+    document.getElementById('empty').hidden = products.length > 0;
     document.getElementById('grid').innerHTML = list.map(p => `
       <article class="p">
         <div class="art" style="background:radial-gradient(circle at 50% 40%, ${p.color}33, #15271c 70%)">${ART[p.art](p.color)}</div>
         <div class="body">
-          <div class="pname">${p.name}</div>
-          <div class="meta">${p.cat} · ${p.size} · THC ${p.thc}</div>
-          <div class="tags">${p.tags.map(t => `<span class="tag">${t}</span>`).join('')}</div>
-          <div class="row"><span class="price">${money(p.price)}</span><button class="add" onclick="addToCart(${p.id})">Add</button></div>
+          <div class="pname">${esc(p.name)}</div>
+          <div class="meta">${[esc(p.cat), esc(p.size), p.thc ? 'THC ' + esc(p.thc) : ''].filter(Boolean).join(' · ')}</div>
+          <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+          <div class="row"><span class="price">${money(p.price)}</span><button class="add" data-add="${p.id}">Add</button></div>
         </div>
       </article>`).join('');
   }
-  function pick(c) { active = c; renderCats(); renderGrid(); }
   function addToCart(id) {
     cart += 1;
     document.getElementById('count').textContent = cart;
-    const p = PRODUCTS.find(x => x.id === id);
+    const p = products.find(x => x.id === id);
     const t = document.getElementById('toast');
     t.textContent = `Added ${p.name}`;
     t.classList.add('show');
     clearTimeout(window.__t);
     window.__t = setTimeout(() => t.classList.remove('show'), 1200);
   }
-  renderDeals(); renderCats(); renderGrid();
+
+  document.getElementById('cats').addEventListener('click', e => {
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    active = b.dataset.cat; renderCats(); renderGrid();
+  });
+  document.getElementById('grid').addEventListener('click', e => {
+    const b = e.target.closest('[data-add]');
+    if (b) addToCart(Number(b.dataset.add));
+  });
+
+  (async () => {
+    await loadLive();
+    renderDeals(); renderCats(); renderGrid();
+  })();
 </script>
 </body>
 </html>

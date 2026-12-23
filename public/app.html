@@ -392,6 +392,20 @@
           <div id="tagList" style="margin-top:.6rem;"></div>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveTags()">Save categories</button></div>
         </div>
+        <div class="card" style="margin-bottom:1rem;" id="menuCard" hidden>
+          <div class="between" style="flex-wrap:wrap; gap:.5rem;"><h3 style="margin:0;">Shop menu</h3><a class="unit" id="menuLink" target="_blank" rel="noopener">Open public menu</a></div>
+          <div class="hint">Only lots that passed the lab and have stock show on the public menu. Choose a shop category for each lot. Shoppers never see cost or notes.</div>
+          <div id="menuList" style="margin-top:.6rem;"></div>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveMenu()">Save menu categories</button></div>
+          <h4 style="margin:1rem 0 .3rem;">Deals (up to 8)</h4>
+          <div class="hint">One deal per line, as Title | Details. Example: 2 for $60 | Any 3.5 g flower.</div>
+          <textarea class="input" id="dealsText" rows="5" aria-label="Deals" style="width:100%;"></textarea>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveDeals()">Save deals</button></div>
+          <h4 style="margin:1rem 0 .3rem;">Address</h4>
+          <div class="hint">Shown to shoppers on the store list.</div>
+          <input class="input" id="storeAddress" maxlength="120" aria-label="Store address" style="width:100%;">
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveAddress()">Save address</button></div>
+        </div>
         <div class="card" style="margin-bottom:1rem;" id="offerCard">
           <h3 style="margin-top:0;">From growers</h3>
           <p class="hint">A grower posted a lot. One tap puts it on the shelf list. It stays off the menu until the lab says pass.</p>
@@ -1458,6 +1472,7 @@
     PRODUCTS = inv.ok ? inv.data : [];
     renderInventory();
     loadTagging();
+    loadMenu();
     loadOffers();
     const rows = re.ok ? re.data : [];
     const tagFor = { reorder_now: ['bad', 'Reorder now'], hold: ['pending', 'On hold'], no_sales: ['neutral', 'No sales'], ok: ['ok', 'Covered'] };
@@ -1817,6 +1832,46 @@
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Saved ${r.data.updated} category change(s)`);
     loadInventory();
+  }
+  // Shop menu: a category for each lab-passed lot, the store's deals, and its address. One store at a time.
+  const MENU_CATS = ['Flower', 'Pre-Rolls', 'Vapes', 'Edibles', 'Concentrates', 'Tinctures'];
+  async function loadMenu() {
+    const card = $('menuCard');
+    if (!STORE_SCOPE) { card.hidden = true; return; }
+    card.hidden = false;
+    $('menuLink').href = '/menu.html?store=' + STORE_SCOPE;
+    const [lotsR, storesR] = await Promise.all([api('/api/v1/inventory' + scopeQ()), api('/api/v1/stores')]);
+    const st = storesR.ok ? (storesR.data.find(s => String(s.id) === STORE_SCOPE) || {}) : {};
+    $('storeAddress').value = st.address || '';
+    $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
+    const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
+    $('menuList').innerHTML = lots.length
+      ? lots.map(l => `<div class="row" style="justify-content:space-between; margin:.3rem 0; gap:.5rem;"><span><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="max-width:180px;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
+      : '<p class="hint">No lab-passed lots with stock yet. A lot shows here once its lab result is Pass.</p>';
+  }
+  async function saveMenu() {
+    const changes = [...document.querySelectorAll('#menuList select[data-menu]')].filter(x => x.value && x.value !== x.dataset.was);
+    if (!changes.length) { toast('Choose a shop category for a lot first', true); return; }
+    for (const x of changes) {
+      const r = await api(`/api/v1/inventory/${x.dataset.menu}/menu`, { method: 'PUT', body: JSON.stringify({ menuCategory: x.value }) });
+      if (!r.ok) { toast(errText(r), true); return; }
+    }
+    toast(`Saved ${changes.length} menu categor${changes.length === 1 ? 'y' : 'ies'}`);
+    loadMenu();
+  }
+  async function saveDeals() {
+    const deals = $('dealsText').value.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+      const [title, ...rest] = line.split('|');
+      return { title: (title || '').trim(), detail: rest.join('|').trim() };
+    });
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}/deals`, { method: 'PUT', body: JSON.stringify({ deals }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(`Saved ${r.data.deals.length} deal(s)`);
+  }
+  async function saveAddress() {
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}`, { method: 'PUT', body: JSON.stringify({ address: $('storeAddress').value }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast('Address saved');
   }
   // Leadership: the figures decision makers need, from the server's leadership report.
   let LEAD_DAYS = 30;
