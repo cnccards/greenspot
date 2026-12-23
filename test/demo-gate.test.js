@@ -22,7 +22,7 @@ const login = (password) => fetch(base + '/demo/login', { method: 'POST', header
 test('a gated page redirects to the login page without the password', async () => {
   const res = await fetch(base + '/note.html', { redirect: 'manual' });
   assert.strictEqual(res.status, 302);
-  assert.match(res.headers.get('location'), /^\/demo-login\.html\?next=/);
+  assert.strictEqual(res.headers.get('location'), '/demo-login.html');
 });
 
 test('a gated API returns 401 without the password', async () => {

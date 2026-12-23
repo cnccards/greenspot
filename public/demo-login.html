@@ -21,11 +21,10 @@
   <div id="msg"></div>
 </form>
 <script>
-  const next = new URLSearchParams(location.search).get('next') || '/note.html';
   document.getElementById('f').addEventListener('submit', async (e) => {
     e.preventDefault();
     const res = await fetch('/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
-    if (res.ok) { location.href = next.startsWith('/') ? next : '/note.html'; return; }
+    if (res.ok) { location.href = '/demo-walkthrough.html'; return; }
     document.getElementById('msg').textContent = 'Wrong password, or the demo is not set up yet.';
   });
 </script>
