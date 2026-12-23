@@ -50,7 +50,7 @@
     { name: 'Wedding Cake', size: '1 g pre-roll', price: 14 },
   ];
   const EXCISE = 0.10, SALES_TAX = 0.06;
-  const TOTAL_STEPS = 7;
+  const TOTAL_STEPS = 8;
   let step = 0, cart = { Gelato: 1 }, spot = null;
 
   const money = n => '$' + n.toFixed(2);
@@ -93,10 +93,19 @@
       },
     },
     {
-      who: 'Customer', where: 'Phone at the lot',
-      explain: 'The customer parks, then taps the spot number on the lot sign. Staff see the spot on their screen.',
+      who: 'Customer', where: 'Email',
+      explain: 'When the order is ready, the customer gets an email. They open it and tap "I\'m here" once they park.',
       render() {
-        return `<div class="tag">At the lot</div><h2>Where are you parked?</h2><p class="muted">Tap your spot number.</p>` +
+        return `<div class="tag">Inbox · 10:42 AM</div><h2>Your order is ready</h2>` +
+          `<div class="note"><p style="margin:0 0 .5rem;"><b>From:</b> Sample Store</p><p style="margin:0 0 .7rem;">Order #1027 is ready for curbside pickup. Tap below when you park.</p>` +
+          `<div style="background:var(--green);color:#fff;text-align:center;border-radius:12px;padding:.8rem;font-weight:700;">I'm here</div></div>`;
+      },
+    },
+    {
+      who: 'Customer', where: 'Phone at the lot',
+      explain: 'The customer picks the spot they parked in. Staff see the spot on their screen.',
+      render() {
+        return `<div class="tag">I'm here</div><h2>Where are you parked?</h2><p class="muted">Tap your spot number.</p>` +
           `<div class="spots">${[1,2,3,4,5,6,7,8].map(n => `<div class="spot ${spot === n ? 'on' : ''}" onclick="pickSpot(${n})">${n}</div>`).join('')}</div>` +
           (spot ? `<div class="note" style="margin-top:1rem;">Spot ${spot} sent to the store. Staff are on the way.</div>` : '');
       },
