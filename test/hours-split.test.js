@@ -169,3 +169,48 @@ test('a card terminal store still takes cash', () => {
   assert.strictEqual(providerAllows({ paymentProvider: 'terminal' }, 'cash'), true);
   assert.strictEqual(providerAllows({ paymentProvider: 'terminal' }, 'pin_debit'), true);
 });
+
+test('a full pickup slot drops off the list, and a time in a full slot is refused', () => {
+  const { hours } = parseHoursText(WEEK);
+  const now = new Date('2026-12-23T15:00:00Z');
+  const first = pickupSlots(hours, MI, now)[0].at;
+  const opts = { capacity: 2, taken: { [first]: 2 } };
+  assert.ok(!pickupSlots(hours, MI, now, opts).some(s => s.at === first), 'full slot is gone');
+  assert.ok(pickupSlots(hours, MI, now, { capacity: 2, taken: { [first]: 1 } }).some(s => s.at === first), 'one booked still has room');
+  assert.ok(validPickup(hours, MI, first, now, opts), 'a full slot cannot be booked');
+  assert.strictEqual(validPickup(hours, MI, first, now, { capacity: 2, taken: {} }), null);
+});
+
+test('cash received gives the change, and a split cash part can record it too', () => {
+  const n = normalizeSplits([{ method: 'cash', amount: 'rest', tendered: 50 }, { method: 'ach', amount: 10, approvalCode: 'XYZ123' }]);
+  assert.ok(n.parts);
+  assert.strictEqual(n.parts[0].tendered, 50);
+  assert.ok(normalizeSplits([{ method: 'cash', amount: 'rest', tendered: 0 }, { method: 'ach', amount: 10, approvalCode: 'XYZ123' }]).error);
+});
+
+test('a split sale\'s revenue is spread across the methods it used', () => {
+  const { methodShares } = require('../lib/split');
+  const sale = { paymentMethod: 'split', total: 30, payment: { splits: [{ method: 'cash', amount: 10 }, { method: 'pin_debit', amount: 20 }] } };
+  assert.deepStrictEqual(methodShares(sale, 30).map(x => [x.method, x.amount]), [['cash', 10], ['pin_debit', 20]]);
+  assert.deepStrictEqual(methodShares({ paymentMethod: 'cash' }, 12), [{ method: 'cash', amount: 12 }]);
+});
+
+test('cash change and pickup limits work over HTTP', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const cashShort = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash', cashTendered: 1 });
+  assert.strictEqual(cashShort.status, 400);
+  const total = Number((cashShort.body.error.match(/total \(\$(\d+\.\d{2})\)/) || [])[1]);
+  assert.ok(total > 0, 'refusal says the total');
+  const paid = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash', cashTendered: total + 5 });
+  assert.strictEqual(paid.status, 200, paid.text);
+  assert.strictEqual(paid.body.change, 5);
+  assert.strictEqual(paid.body.cashTendered, Math.round((total + 5) * 100) / 100);
+  assert.ok(today.length === 10);
+
+  assert.strictEqual((await call('PUT', '/api/v1/stores/1/hours', { text: WEEK, capacityPerSlot: 0 })).status, 400);
+  const set = await call('PUT', '/api/v1/stores/1/hours', { text: WEEK, capacityPerSlot: 2 });
+  assert.strictEqual(set.body.capacityPerSlot, 2);
+  assert.strictEqual((await call('GET', '/api/v1/stores/1/hours')).body.capacityPerSlot, 2);
+  await call('PUT', '/api/v1/stores/1/hours', { text: WEEK, capacityPerSlot: null });
+  assert.strictEqual((await call('GET', '/api/v1/stores/1/hours')).body.capacityPerSlot, null);
+});

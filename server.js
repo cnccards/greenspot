@@ -701,19 +701,29 @@ app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
 });
 
 // ========== SAMPLE DATA (staff) ==========
+// Pickups already booked for each time at a store. Cancelled and voided orders do not count.
+function slotOptions(st) {
+  const taken = {};
+  for (const o of orders) {
+    if (o.storeId !== st.id || !o.pickupAt || ['cancelled', 'voided'].includes(o.status)) continue;
+    taken[o.pickupAt] = (taken[o.pickupAt] || 0) + 1;
+  }
+  return { capacity: st.pickupCapacity || null, taken };
+}
+
 // Pickup times a shopper can choose, in the store's own time zone. Empty when the store has no hours set.
 app.get('/api/v1/public/stores/:id(\\d+)/pickup-slots', (req, res) => {
   const st = storeById(req.params.id);
   if (!st || !salesOpen(st)) return res.status(404).json({ error: 'Store not found' });
   const tz = st.timezone || DEFAULT_TZ;
-  res.json({ timezone: tz, hours: hoursToText(st.hours), slots: pickupSlots(st.hours, tz, new Date()) });
+  res.json({ timezone: tz, hours: hoursToText(st.hours), slots: pickupSlots(st.hours, tz, new Date(), slotOptions(st)) });
 });
 
 // Store hours for staff with store settings. One line per day, e.g. "Mon 09:00-21:00" or "Sun closed". Empty text clears them.
 app.get('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const st = storeById(req.params.id);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
-  res.json({ text: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ });
+  res.json({ text: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ, capacityPerSlot: st.pickupCapacity || null });
 });
 
 app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
@@ -724,11 +734,22 @@ app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_mana
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const tz = b.timezone ? String(b.timezone) : (st.timezone || DEFAULT_TZ);
   if (!validTimezone(tz)) return res.status(400).json({ error: 'Unknown time zone. Use a name like America/Detroit.' });
+  // Pickups allowed in one slot: a whole number from 1 to 50, or empty for no limit.
+  let capacity = st.pickupCapacity || null;
+  if (b.capacityPerSlot !== undefined) {
+    if (b.capacityPerSlot === null || b.capacityPerSlot === '') capacity = null;
+    else {
+      const n = Number(b.capacityPerSlot);
+      if (!Number.isInteger(n) || n < 1 || n > 50) return res.status(400).json({ error: 'Pickups per time slot must be a whole number from 1 to 50, or empty for no limit' });
+      capacity = n;
+    }
+  }
   st.hours = hasHours(parsed.hours) ? parsed.hours : null;
   st.timezone = tz;
-  auditRecord('store_settings', { storeId: st.id, by: who(req), summary: 'Store hours updated', details: { hours: hoursToText(st.hours), timezone: tz } });
+  st.pickupCapacity = capacity;
+  auditRecord('store_settings', { storeId: st.id, by: who(req), summary: 'Store hours updated', details: { hours: hoursToText(st.hours), timezone: tz, capacityPerSlot: capacity } });
   persist();
-  res.json({ text: hoursToText(st.hours), timezone: tz });
+  res.json({ text: hoursToText(st.hours), timezone: tz, capacityPerSlot: capacity });
 });
 
 app.get('/api/v1/data/status', requireAdmin, (req, res) => res.json(dataStatus()));
@@ -888,6 +909,15 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
 
+  // Cash handed over on a plain cash sale: the change is worked out here. Nothing is taken from stock if it is not enough.
+  const tenderedRaw = req.body && req.body.cashTendered;
+  let cashTendered = null;
+  if (!splitParts && method === 'cash' && tenderedRaw !== undefined && tenderedRaw !== null && tenderedRaw !== '') {
+    cashTendered = round2(Number(tenderedRaw));
+    if (!(cashTendered > 0)) return res.status(400).json({ error: 'Cash received must be more than zero' });
+    if (cashTendered < total) return res.status(400).json({ error: `Cash received ($${cashTendered.toFixed(2)}) is less than the total ($${total.toFixed(2)}).` });
+  }
+
   // Split sale: the parts must add up to the total. Each card or bank part is approved now. Only then is stock taken.
   let takes = null;
   if (splitParts) {
@@ -897,7 +927,16 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     if (mismatch) return res.status(400).json({ error: mismatch });
     takes = [];
     for (const part of filled.parts) {
-      if (part.method === 'cash') { takes.push({ method: 'cash', amount: part.amount, processor: 'cash' }); continue; }
+      if (part.method === 'cash') {
+        const cashPart = { method: 'cash', amount: part.amount, processor: 'cash' };
+        if (part.tendered !== null && part.tendered !== undefined) {
+          if (part.tendered < part.amount) return res.status(400).json({ error: `Cash received ($${part.tendered.toFixed(2)}) is less than the cash part ($${part.amount.toFixed(2)}).` });
+          cashPart.tendered = part.tendered;
+          cashPart.change = round2(part.tendered - part.amount);
+        }
+        takes.push(cashPart);
+        continue;
+      }
       const r = payChosen(store, { method: part.method, payment: { approvalCode: part.approvalCode } });
       if (!r.ok) return res.status(402).json({ error: r.error, live: false });
       takes.push({ method: part.method, amount: part.amount, processor: r.processor, ref: r.ref, last4: r.last4 || null, live: r.live, status: r.status });
@@ -923,6 +962,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   };
   if (medical) order.medical = medical; // registry ID is kept as its last four characters only
   if (idCheck) order.idCheck = idCheck;
+  if (cashTendered !== null) { order.cashTendered = cashTendered; order.change = round2(cashTendered - total); }
   orders.push(order);
   queueSale(order);
   recordSale(order, who(req), 'counter');
@@ -2527,15 +2567,11 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
   let pickupAt = null;
   const hoursStore = storeById(sid);
   if (fulfilment === 'pickup' && hasHours(hoursStore.hours)) {
-    const tz = hoursStore.timezone || DEFAULT_TZ;
-    const now = new Date();
-    if (req.body.pickupTime) {
-      const err = validPickup(hoursStore.hours, tz, req.body.pickupTime, now);
-      if (err) return res.status(409).json({ error: err });
-      pickupAt = new Date(req.body.pickupTime).toISOString();
-    } else if (!isOpenAt(hoursStore.hours, now, tz)) {
-      return res.status(409).json({ error: 'The store is closed right now. Choose a pickup time from the list.' });
-    }
+    // Every pickup at a store with hours takes a time from its list, so a full slot cannot be overbooked.
+    if (!req.body.pickupTime) return res.status(409).json({ error: 'Choose a pickup time from the list.' });
+    const err = validPickup(hoursStore.hours, hoursStore.timezone || DEFAULT_TZ, req.body.pickupTime, new Date(), slotOptions(hoursStore));
+    if (err) return res.status(409).json({ error: err });
+    pickupAt = new Date(req.body.pickupTime).toISOString();
   }
   let deliveryAddress = null;
   if (fulfilment === 'delivery') {

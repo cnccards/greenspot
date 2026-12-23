@@ -347,6 +347,11 @@
               <button role="radio" data-pay="split" onclick="setPay('split')">Split: cash + card</button>
             </div>
             <div class="field" id="approvalBox" hidden><label for="approvalCode">Approval code from the card terminal or bank</label><input class="input" id="approvalCode" maxlength="12" autocomplete="off" placeholder="e.g. 4F2A9C"><div class="unit">Enter only the approval code. Never enter card or account numbers here.</div></div>
+            <div class="field" id="cashBox">
+              <label for="cashIn">Cash received ($, optional)</label>
+              <input class="input" id="cashIn" type="number" min="0" step="0.01" oninput="renderCart()" placeholder="Leave empty if not counted">
+              <div class="unit" id="changeNote"></div>
+            </div>
             <div class="field" id="splitBox" hidden>
               <label for="splitMethod">Card or bank part</label>
               <select class="input" id="splitMethod"><option value="pin_debit">PIN debit</option><option value="ach">Pay by bank</option></select>
@@ -424,6 +429,8 @@
           <h4 style="margin:1rem 0 .3rem;">Opening hours</h4>
           <div class="hint">One line per day in the store's time zone, as Mon 09:00-21:00 or Sun closed. Days left out are closed. Shoppers pick a pickup time from these hours. Leave it empty to take pickups at any time.</div>
           <textarea class="input" id="hoursText" rows="7" aria-label="Opening hours" style="width:100%;" placeholder="Mon 09:00-21:00&#10;Tue 09:00-21:00&#10;Sun closed"></textarea>
+          <label class="hint" for="hoursCap" style="display:block; margin-top:.5rem;">Most pickups in one 30-minute slot (empty for no limit)</label>
+          <input class="input" id="hoursCap" type="number" min="1" max="50" step="1" aria-label="Pickups per slot" style="width:100%;">
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveHours()">Save hours</button></div>
         </div>
         <div class="card" style="margin-bottom:1rem;" id="offerCard">
@@ -1235,6 +1242,12 @@
       : '';
     $('payHint').textContent = `${CART.reduce((s, l) => s + l.qty, 0)} unit(s) · ${PAY_LABEL[PAY]}`;
     LAST_ESTIMATE = net + tax;
+    if (PAY === 'cash') {
+      const got = Number($('cashIn').value) || 0;
+      $('changeNote').textContent = got > 0
+        ? (got >= LAST_ESTIMATE ? `Change due (estimate): ${money(got - LAST_ESTIMATE)}` : `Not enough cash yet. The estimated total is ${money(LAST_ESTIMATE)}.`)
+        : '';
+    }
     if (PAY === 'split') {
       const card = Number($('splitAmount').value) || 0;
       $('splitRest').textContent = card > 0 ? `Cash part (estimate): ${money(Math.max(0, LAST_ESTIMATE - card))}. The server sets the exact amount at checkout.` : 'Enter the amount paid by card or bank.';
@@ -1269,6 +1282,7 @@
     PAY = p;
     $('approvalBox').hidden = p === 'cash' || p === 'split';
     $('splitBox').hidden = p !== 'split';
+    $('cashBox').hidden = p !== 'cash';
     document.querySelectorAll('#paySeg button').forEach(b => { const on = b.dataset.pay === p; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     renderCart();
   }
@@ -1309,9 +1323,10 @@
     const idScan = window.prompt("Scan the customer's ID for this sale. The scanner types it in, then Enter.");
     if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
+    const cashGot = PAY === 'cash' && val('cashIn').trim() !== '' ? Number(val('cashIn')) : null;
     const payBody = splitBody
       ? { splits: splitBody, idScan, medical, storeId: STORE_SCOPE || undefined }
-      : { paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
+      : { paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
     const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
@@ -1323,12 +1338,13 @@
     // Clear the registry details from the screen once the sale is recorded.
     if (medical) { $('medRegistry').value = ''; $('medSupply').value = ''; $('medVerified').checked = false; }
     if (splitBody) { $('splitAmount').value = ''; $('splitCode').value = ''; }
+    $('cashIn').value = '';
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>
         ${o.items.map(i => `${esc(i.strain)} · ${i.grams} g  ${money(i.price)}${i.discount ? `  <span style="color:#166534">−${money(i.discount)}</span>` : ''}`).join('<br>')}
         <br>Subtotal ${money(o.subtotal)}${o.discount ? ` · Discount −${money(o.discount)}` : ''} · Tax ${money(o.tax)}${o.taxRateVerified ? '' : ' (placeholder rate)'}
-        <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}
+        <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}${o.change !== undefined && o.change !== null ? `<br><b>Change due ${money(o.change)}</b>` : ''}
       </div>
       <div class="row" style="margin-top:.6rem; gap:.5rem;"><button class="btn ghost sm" onclick="printReceipt()">Print receipt</button><button class="btn ghost sm" onclick="voidSale(${o.id})">Void this sale</button></div>`;
     CART = [];
@@ -1958,7 +1974,7 @@
     $('storeAddress').value = st.address || '';
     loadProviders(st.paymentProvider || 'cash');
     $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
-    api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) $('hoursText').value = h.data.text || ''; });
+    api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) { $('hoursText').value = h.data.text || ''; $('hoursCap').value = h.data.capacityPerSlot || ''; } });
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
       ? lots.map(l => `<div class="row" style="justify-content:space-between; margin:.3rem 0; gap:.5rem;"><span><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="max-width:180px;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
@@ -1997,9 +2013,10 @@
     toast('Payment provider saved');
   }
   async function saveHours() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value }) });
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value, capacityPerSlot: $('hoursCap').value === '' ? null : Number($('hoursCap').value) }) });
     if (!r.ok) { toast(errText(r), true); return; }
     $('hoursText').value = r.data.text || '';
+    $('hoursCap').value = r.data.capacityPerSlot || '';
     toast('Hours saved');
   }
   async function saveAddress() {
