@@ -36,6 +36,17 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/v1/phone-ai/inbound` | Public |
 | GET | `/api/v1/customers/segments` | Staff login, permission: reports_view |
 | POST | `/api/account/orders/:id(\#+)/reorder` | Public |
+| GET | `/api/v1/growers` | Green Spot admin |
+| POST | `/api/v1/growers` | Green Spot admin |
+| PUT | `/api/v1/growers/:id(\#+)/approve` | Green Spot admin |
+| POST | `/api/v1/grower-specials` | Green Spot admin |
+| GET | `/api/v1/grower-specials` | Staff login, permission: stores_manage |
+| PUT | `/api/v1/grower-specials/:id(\#+)/decision` | Staff login, permission: stores_manage |
+| POST | `/api/v1/wholesale/listings` | Green Spot admin |
+| GET | `/api/v1/wholesale/listings` | Staff login, permission: stock_edit |
+| POST | `/api/v1/wholesale/requests` | Staff login, permission: stock_edit |
+| GET | `/api/v1/wholesale/requests` | Staff login, permission: stock_edit |
+| PUT | `/api/v1/wholesale/requests/:id(\#+)/decision` | Green Spot admin |
 | GET | `/api/v1/payment-providers` | Staff login, permission: settings_manage |
 | PUT | `/api/v1/stores/:id(\#+)/payment-provider` | Staff login, permission: settings_manage |
 | GET | `/api/v1/phone-ai/status` | Staff login, permission: reports_view |

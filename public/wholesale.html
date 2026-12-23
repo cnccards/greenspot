@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wholesale and grower specials | Green Spot</title>
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; background:#f4f7f5; color:#14201a; }
+  header { background:#0d2118; color:#e8f5e9; padding:1rem 1.2rem; }
+  header h1 { margin:0; font-size:1.3rem; }
+  main { padding:1rem 1.2rem 2rem; max-width:980px; }
+  .card { background:#fff; border-radius:14px; padding:1rem; margin-bottom:1rem; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  table { width:100%; border-collapse:collapse; font-size:.92rem; }
+  th, td { text-align:left; padding:.45rem .4rem; border-bottom:1px solid #e3ebe6; vertical-align:top; }
+  input, select { padding:.45rem .55rem; border:1px solid #cdd9d2; border-radius:10px; }
+  button { background:#2d6a4f; color:#fff; border:0; border-radius:10px; padding:.5rem .85rem; font-weight:600; }
+  button.ghost { background:#fff; color:#2d6a4f; border:1px solid #2d6a4f; }
+  .muted { color:#5b6b62; font-size:.9rem; }
+  .msg { margin-top:.5rem; } .ok { color:#166534; } .err { color:#b00020; }
+</style>
+</head>
+<body>
+<header><h1>Wholesale and grower specials</h1><div class="muted" style="color:#b9d7c4;">Growers' lots and specials. Nothing is final until Green Spot confirms it.</div></header>
+<main>
+  <div class="card">
+    <h2 style="margin-top:0;">Grower specials for your store</h2>
+    <p class="muted">A special shows on your menu only after you accept it.</p>
+    <table><thead><tr><th>Special</th><th>Lot</th><th>Dates</th><th>Status</th><th></th></tr></thead><tbody id="specials"></tbody></table>
+    <div id="specialsMsg" class="msg"></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0;">Wholesale board</h2>
+    <p class="muted">Lots from approved growers. Request units, and Green Spot confirms each request. Lab results are checked when the stock arrives.</p>
+    <table><thead><tr><th>Grower</th><th>Strain</th><th>Unit</th><th>Price</th><th>Left</th><th>Lab report</th><th>Units</th><th></th></tr></thead><tbody id="listings"></tbody></table>
+    <div id="listingsMsg" class="msg"></div>
+  </div>
+  <div class="card">
+    <h2 style="margin-top:0;">Your wholesale requests</h2>
+    <table><thead><tr><th>#</th><th>Units</th><th>Status</th><th>Requested</th></tr></thead><tbody id="requests"></tbody></table>
+  </div>
+</main>
+<script>
+  const token = sessionStorage.getItem('gsAdminToken') || '';
+  const storeId = new URLSearchParams(location.search).get('storeId') || '';
+  const q = storeId ? `?storeId=${encodeURIComponent(storeId)}` : '';
+  const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token };
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const money = n => '$' + Number(n).toFixed(2);
+  async function api(path, opts = {}) {
+    const r = await fetch(path, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
+    const data = await r.json().catch(() => ({}));
+    return { ok: r.ok, status: r.status, data };
+  }
+  const say = (id, ok, text) => { const el = document.getElementById(id); el.className = 'msg ' + (ok ? 'ok' : 'err'); el.textContent = text; };
+
+  async function loadSpecials() {
+    const r = await api('/api/v1/grower-specials' + q);
+    if (!r.ok) { say('specialsMsg', false, r.data.error || 'Could not load specials. Check your sign-in.'); return; }
+    const label = { proposed: 'Waiting for you', accepted: 'Accepted', declined: 'Declined' };
+    document.getElementById('specials').innerHTML = r.data.length ? r.data.map(s => `
+      <tr><td><b>${esc(s.title)}</b><div class="muted">${esc(s.growerName)} · ${money(s.amountOff)} off</div></td>
+      <td>#${s.lotId}</td><td>${esc(s.startsOn)} to ${esc(s.endsOn)}</td><td>${esc(label[s.status] || s.status)}</td>
+      <td>${s.status === 'proposed' ? `<button onclick="decide(${s.id},'accept')">Accept</button> <button class="ghost" onclick="decide(${s.id},'decline')">Decline</button>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="muted">No grower specials yet.</td></tr>';
+  }
+  async function decide(id, decision) {
+    const r = await api(`/api/v1/grower-specials/${id}/decision` + q, { method: 'PUT', body: JSON.stringify({ decision }) });
+    say('specialsMsg', r.ok, r.ok ? (decision === 'accept' ? 'Accepted. It now shows on your menu.' : 'Declined.') : (r.data.error || 'Could not save'));
+    loadSpecials();
+  }
+
+  async function loadListings() {
+    const r = await api('/api/v1/wholesale/listings' + q);
+    if (!r.ok) { say('listingsMsg', false, r.data.error || 'Could not load the board'); return; }
+    document.getElementById('listings').innerHTML = r.data.length ? r.data.map(l => `
+      <tr><td>${esc(l.growerName)}</td><td>${esc(l.strain)}</td><td>${l.unitGrams} g</td><td>${money(l.pricePerUnit)}</td><td>${l.unitsAvailable}</td>
+      <td>${l.coaUrl ? `<a href="${esc(l.coaUrl)}" target="_blank" rel="noopener">Open</a>` : '<span class="muted">Not yet</span>'}</td>
+      <td><input type="number" min="1" max="${l.unitsAvailable}" value="1" id="u-${l.id}" style="width:70px;"></td>
+      <td><button onclick="requestUnits(${l.id})">Request</button></td></tr>`).join('')
+      : '<tr><td colspan="8" class="muted">No wholesale lots are listed right now.</td></tr>';
+  }
+  async function requestUnits(listingId) {
+    const units = Number(document.getElementById('u-' + listingId).value);
+    const r = await api('/api/v1/wholesale/requests' + q, { method: 'POST', body: JSON.stringify({ listingId, units, storeId: storeId || undefined }) });
+    say('listingsMsg', r.ok, r.ok ? `Request sent for ${units} unit(s). Green Spot will confirm it.` : (r.data.error || 'Could not send the request'));
+    loadRequests(); loadListings();
+  }
+  async function loadRequests() {
+    const r = await api('/api/v1/wholesale/requests' + q);
+    const label = { requested: 'Waiting for confirmation', confirmed: 'Confirmed', declined: 'Declined' };
+    document.getElementById('requests').innerHTML = r.ok && r.data.length ? r.data.map(x => `
+      <tr><td>${x.id}</td><td>${x.units}</td><td>${esc(label[x.status] || x.status)}</td><td>${new Date(x.createdAt).toLocaleDateString()}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="muted">No requests yet.</td></tr>';
+  }
+  loadSpecials(); loadListings(); loadRequests();
+</script>
+</body>
+</html>

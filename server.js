@@ -38,6 +38,7 @@ const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant'
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
 const { checkDailySales } = require('./lib/shadow-check');
+const { validSpecial, menuSpecials, visibleListings } = require('./lib/marketplace');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
@@ -111,7 +112,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, growers, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
   };
 }
@@ -140,6 +141,10 @@ function restore(s) {
   complianceQueue = s.complianceQueue || [];
   shadowSales = s.shadowSales || [];
   shadowDays = s.shadowDays || [];
+  growers = s.growers || [];
+  growerSpecials = s.growerSpecials || [];
+  wholesaleListings = s.wholesaleListings || [];
+  wholesaleRequests = s.wholesaleRequests || [];
   cashCloses = s.cashCloses || [];
   platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
@@ -356,6 +361,10 @@ let complianceRecords = [];          // append-only compliance record, hash-chai
 let nextGrantId = 1;
 let platformConfirms = {};                 // CS confirmations of platform open items: { [itemId]: { at, by, note, source } }
 let cashCloses = [];                      // end-of-day cash counts: { storeId, date, expected, counted, difference, status, note, by, at }
+let growers = [];                         // { id, name, approved, createdAt }
+let growerSpecials = [];                  // { id, growerId, storeId, lotId, title, amountOff, startsOn, endsOn, status: proposed|accepted|declined }
+let wholesaleListings = [];               // { id, growerId, strain, unitGrams, pricePerUnit, unitsAvailable, coaUrl, status }
+let wholesaleRequests = [];               // { id, listingId, storeId, units, status: requested|confirmed|declined }
 let shadowDays = [];                      // daily shadow checks: { storeId, day, uploadedAt, uploadedBy, totals, wouldBlock, needsReview, items }
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
@@ -679,7 +688,8 @@ app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
   const products = inventory
     .filter(i => i.storeId === st.id && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
     .map(i => ({ id: i.id, name: i.strain || i.sku || 'Product', category: i.menuCategory || 'Other', price: i.price, thc: i.thc ?? null }));
-  res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '' }, categories: MENU_CATEGORIES, deals: st.deals || [], products });
+  const specials = menuSpecials({ specials: growerSpecials, storeId: st.id, lots: inventory.filter(i => i.storeId === st.id && !i.demo), growers, now: new Date() });
+  res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '' }, categories: MENU_CATEGORIES, deals: st.deals || [], specials, products });
 });
 
 // ========== SAMPLE DATA (staff) ==========
@@ -746,6 +756,12 @@ async function sendOne(item) {
   return out;
 }
 
+// The price a shopper pays for one unit: the grower special when one is live for this store, else the lot price.
+const unitPrice = (inv, storeId) => {
+  const sp = menuSpecials({ specials: growerSpecials, storeId, lots: [inv], growers, now: new Date() })[0];
+  return sp ? sp.now : inv.price;
+};
+
 app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const { items, customerId, paymentMethod } = req.body || {};
   const sid = resolveStore(req);
@@ -805,14 +821,14 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   }
 
   // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
-  const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: inv.price })), discounts);
+  const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: unitPrice(inv, sid) })), discounts);
   let subtotal = 0, discountTotal = 0;
   const lineItems = lines.map(({ inv, grams }, idx) => {
     inv.quantity -= grams;
     const d = decisions[idx];
-    subtotal += inv.price;
+    subtotal += unitPrice(inv, sid);
     discountTotal += d.discount;
-    return { sku: inv.sku, strain: inv.strain, grams, price: inv.price, discount: d.discount, discountRule: d.ruleName };
+    return { sku: inv.sku, strain: inv.strain, grams, price: unitPrice(inv, sid), discount: d.discount, discountRule: d.ruleName };
   });
   subtotal = round2(subtotal);
   discountTotal = round2(discountTotal);
@@ -973,6 +989,122 @@ app.post('/api/account/orders/:id(\\d+)/reorder', requireAccount, (req, res) => 
     else unavailable.push(it.strain || it.sku);
   }
   res.json({ storeId: o.storeId, items, unavailable });
+});
+
+// ========== GROWERS, GROWER SPECIALS, WHOLESALE ==========
+// Growers are added and approved by Green Spot. They do not log in yet. Nothing a grower posts goes live until approved.
+const nextRecordId = list => list.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+const isoOk = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+
+app.get('/api/v1/growers', requireGreenSpotAdmin, (req, res) => res.json(growers));
+
+app.post('/api/v1/growers', requireGreenSpotAdmin, (req, res) => {
+  const name = String((req.body || {}).name || '').trim();
+  if (name.length < 2 || name.length > 80) return res.status(400).json({ error: 'Grower name must be 2 to 80 characters' });
+  const g = { id: nextRecordId(growers), name, approved: false, createdAt: new Date().toISOString() };
+  growers.push(g);
+  persist();
+  res.status(201).json(g);
+});
+
+app.put('/api/v1/growers/:id(\\d+)/approve', requireGreenSpotAdmin, (req, res) => {
+  const g = growers.find(x => x.id == req.params.id);
+  if (!g) return res.status(404).json({ error: 'Grower not found' });
+  g.approved = (req.body || {}).approved !== false;
+  auditRecord('grower_approval', { by: who(req), summary: `Grower ${g.name} ${g.approved ? 'approved' : 'unapproved'}`, details: { growerId: g.id, approved: g.approved } });
+  persist();
+  res.json(g);
+});
+
+// A grower's special on one lot at one store. The store decides whether it runs.
+app.post('/api/v1/grower-specials', requireGreenSpotAdmin, (req, res) => {
+  const b = req.body || {};
+  const g = growers.find(x => x.id == b.growerId);
+  if (!g || !g.approved) return res.status(400).json({ error: 'Choose an approved grower' });
+  const st = storeById(b.storeId);
+  if (!st) return res.status(400).json({ error: 'Choose a store' });
+  const lot = inventory.find(i => i.storeId === st.id && i.sku === String(b.sku || '') && !i.demo);
+  const error = validSpecial(b, lot);
+  if (error) return res.status(400).json({ error });
+  const sp = { id: nextRecordId(growerSpecials), growerId: g.id, storeId: st.id, lotId: lot.id, title: String(b.title).trim(), amountOff: Number(b.amountOff), startsOn: b.startsOn, endsOn: b.endsOn, status: 'proposed', createdAt: new Date().toISOString() };
+  growerSpecials.push(sp);
+  auditRecord('grower_special', { storeId: st.id, by: who(req), summary: `Special proposed by ${g.name}: ${sp.title}`, details: { specialId: sp.id, lotId: lot.id, amountOff: sp.amountOff } });
+  persist();
+  res.status(201).json(sp);
+});
+
+app.get('/api/v1/grower-specials', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(growerSpecials.filter(x => x.storeId === sid).map(x => ({ ...x, growerName: (growers.find(g => g.id === x.growerId) || {}).name || 'Grower' })));
+});
+
+app.put('/api/v1/grower-specials/:id(\\d+)/decision', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const sp = growerSpecials.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!sp) return res.status(404).json({ error: 'Special not found' });
+  if (sp.status !== 'proposed') return res.status(409).json({ error: `This special is already ${sp.status}` });
+  const d = (req.body || {}).decision;
+  if (!['accept', 'decline'].includes(d)) return res.status(400).json({ error: 'Decision must be accept or decline' });
+  sp.status = d === 'accept' ? 'accepted' : 'declined';
+  sp.decidedAt = new Date().toISOString();
+  auditRecord('grower_special', { storeId: sp.storeId, by: who(req), summary: `Special ${sp.id} ${sp.status}`, details: { specialId: sp.id, status: sp.status } });
+  persist();
+  res.json(sp);
+});
+
+// Wholesale board: approved growers' lots for stores to request. Green Spot confirms each request.
+app.post('/api/v1/wholesale/listings', requireGreenSpotAdmin, (req, res) => {
+  const b = req.body || {};
+  const g = growers.find(x => x.id == b.growerId);
+  if (!g || !g.approved) return res.status(400).json({ error: 'Choose an approved grower' });
+  const strain = String(b.strain || '').trim();
+  const pricePerUnit = Number(b.pricePerUnit), unitsAvailable = Number(b.unitsAvailable), unitGrams = Number(b.unitGrams);
+  if (strain.length < 2) return res.status(400).json({ error: 'Enter the strain name' });
+  if (!(pricePerUnit > 0) || !(unitsAvailable > 0) || !(unitGrams > 0)) return res.status(400).json({ error: 'Price, units, and grams per unit must be more than zero' });
+  if (b.coaUrl && !/^https:\/\//.test(String(b.coaUrl))) return res.status(400).json({ error: 'The lab report link must start with https://' });
+  const l = { id: nextRecordId(wholesaleListings), growerId: g.id, strain, unitGrams, pricePerUnit, unitsAvailable, coaUrl: b.coaUrl ? String(b.coaUrl) : null, status: 'active', createdAt: new Date().toISOString() };
+  wholesaleListings.push(l);
+  persist();
+  res.status(201).json(l);
+});
+
+app.get('/api/v1/wholesale/listings', requireAdmin, requirePerm('stock_edit'), (req, res) => res.json(visibleListings({ listings: wholesaleListings, growers })));
+
+app.post('/api/v1/wholesale/requests', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  const l = visibleListings({ listings: wholesaleListings, growers }).find(x => x.id == (req.body || {}).listingId);
+  if (!l) return res.status(404).json({ error: 'That listing is not available' });
+  const units = Number((req.body || {}).units);
+  if (!Number.isInteger(units) || units < 1 || units > l.unitsAvailable) return res.status(400).json({ error: `Units must be a whole number from 1 to ${l.unitsAvailable}` });
+  const r = { id: nextRecordId(wholesaleRequests), listingId: l.id, storeId: sid, units, status: 'requested', createdBy: who(req), createdAt: new Date().toISOString() };
+  wholesaleRequests.push(r);
+  persist();
+  res.status(201).json(r);
+});
+
+app.get('/api/v1/wholesale/requests', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(wholesaleRequests.filter(r => r.storeId === sid).slice().reverse());
+});
+
+app.put('/api/v1/wholesale/requests/:id(\\d+)/decision', requireGreenSpotAdmin, (req, res) => {
+  const r = wholesaleRequests.find(x => x.id == req.params.id);
+  if (!r) return res.status(404).json({ error: 'Request not found' });
+  if (r.status !== 'requested') return res.status(409).json({ error: `This request is already ${r.status}` });
+  const d = (req.body || {}).decision;
+  if (!['confirm', 'decline'].includes(d)) return res.status(400).json({ error: 'Decision must be confirm or decline' });
+  const l = wholesaleListings.find(x => x.id === r.listingId);
+  if (d === 'confirm') {
+    if (!l || l.unitsAvailable < r.units) return res.status(409).json({ error: 'Not enough units left on this listing' });
+    l.unitsAvailable -= r.units;
+  }
+  r.status = d === 'confirm' ? 'confirmed' : 'declined';
+  r.decidedAt = new Date().toISOString();
+  auditRecord('wholesale', { storeId: r.storeId, by: who(req), summary: `Wholesale request ${r.id} ${r.status}`, details: { requestId: r.id, units: r.units, status: r.status } });
+  persist();
+  res.json(r);
 });
 
 // Payment providers: each store picks one. Under 'terminal', card and bank numbers are never sent to Green Spot.
@@ -2164,7 +2296,7 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
 
   for (const [inv, grams] of need) inv.quantity -= grams;
   const lineItems = units.map(inv => ({
-    sku: inv.sku, strain: inv.strain, grams: DEFAULT_UNIT_GRAMS, price: inv.price, discount: 0, discountRule: null,
+    sku: inv.sku, strain: inv.strain, grams: DEFAULT_UNIT_GRAMS, price: unitPrice(inv, sid), discount: 0, discountRule: null,
   }));
   const order = {
     id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false, storeId: sid,

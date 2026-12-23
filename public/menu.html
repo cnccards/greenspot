@@ -139,7 +139,10 @@
       document.getElementById('heroSub').textContent = d.store.address || (d.store.state ? 'Michigan menu' : 'Menu');
       document.title = 'Menu | ' + d.store.name;
       products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.thc != null ? p.thc + '%' : '', thcNum: p.thc != null ? Number(p.thc) : null, art: LIVE_ART[p.category] || 'flower', color: PALETTE[i % PALETTE.length], tags: [] }));
+      const specialByLot = new Map((d.specials || []).map(x => [x.lotId, x]));
+      products.forEach(p => { p.special = specialByLot.get(p.id) || null; });
       deals = d.deals.map((x, i) => ({ title: x.title, sub: x.detail, color: DEAL_COLORS[i % DEAL_COLORS.length], art: DEAL_ART[i % DEAL_ART.length] }));
+      (d.specials || []).forEach((x, i) => deals.push({ title: `${x.strain}: now ${money(x.now)}`, sub: `${x.title} · funded by ${x.fundedBy} · ends ${x.endsOn}`, color: DEAL_COLORS[(deals.length + i) % DEAL_COLORS.length], art: 'flower' }));
       const present = new Set(products.map(p => p.cat));
       cats = ['All', ...d.categories.filter(c => present.has(c)), ...(present.has('Other') ? ['Other'] : [])];
       document.getElementById('orderLink').href = '/order.html?store=' + storeId;
@@ -177,7 +180,7 @@
           <div class="pname">${esc(p.name)}</div>
           <div class="meta">${[esc(p.cat), esc(p.size), p.thc ? 'THC ' + esc(p.thc) : ''].filter(Boolean).join(' · ')}</div>
           <div class="tags">${p.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
-          <div class="row"><span class="price">${money(p.price)}</span><button class="add" data-add="${p.id}">Add</button></div>
+          <div class="row"><span class="price">${p.special ? `<s style="opacity:.6; font-weight:600;">${money(p.special.was)}</s> ${money(p.special.now)}` : money(p.price)}</span><button class="add" data-add="${p.id}">Add</button></div>
         </div>
       </article>`).join('');
   }
