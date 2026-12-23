@@ -370,6 +370,7 @@
             </div>
             <div id="receipt" style="margin-top:1rem;"></div>
             <div id="pendingRefunds" style="margin-top:1rem;"></div>
+            <div id="registerWarnings" style="margin-top:1rem;"></div>
           </div>
         </div>
       </section>
@@ -1004,7 +1005,7 @@
 
   // ---------- navigation ----------
   const LOADERS = {
-    overview: () => loadOverview(), register: () => loadProducts(), pickup: () => loadQueue(),
+    overview: () => loadOverview(), register: () => { loadProducts(); loadPendingRefunds(); loadRegisterWarnings(); }, pickup: () => loadQueue(),
     inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(), leadership: () => loadLeadership(),
     customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), deals: () => loadDeals(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
     insights: () => loadInsights(), settings: () => loadSettings(), cash: () => loadCash(),
@@ -1360,6 +1361,7 @@
     PRODUCTS = [];
     loadProducts();
     loadPendingRefunds();
+    loadRegisterWarnings();
     toast('Sale complete · ' + money(o.total));
   }
 
@@ -1424,7 +1426,8 @@
       else if (o.items && o.items.length) button = `<input class="id-scan" id="id-${o.id}" placeholder="Scan ID" autocomplete="off" onkeydown="if(event.key==='Enter')fulfil(${o.id})"><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
       const when = o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '';
       // Customer said they are on the way, or the order is already bagged and the customer was told.
-      const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : ''].join('');
+      const planned = o.paymentPlan ? `<p class="spot-order">Plan: ${esc(o.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' })[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</p>` : '';
+      const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : '', planned].join('');
       const readyBtn = o.fulfilment !== 'delivery' && !o.readyAt && o.accountId ? `<button class="btn huge" onclick="markReady(${o.id})">Order is ready</button>` : '';
       return `<article class="spot-card">${num}${when}${status}<p class="spot-order">${esc(what)}</p>${readyBtn}${button}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
@@ -2070,6 +2073,30 @@
     const rows = recent.map(x => `<tr><td>${esc(String(x.at || '').slice(0, 16).replace('T', ' '))}</td><td>Sale ${x.orderId}</td><td>${money(x.refundAmount)}</td><td>${esc(x.refundMethod)}${x.refundMethod === 'card' ? (x.cardRefundDone ? ' · recorded' : ' · pending') : ''}</td><td>${esc(x.reason)}</td></tr>`).join('');
     const list = recent.length ? `<details style="margin-top:.6rem;"><summary>Recent returns (${recent.length})</summary><table class="table"><thead><tr><th>When</th><th>Sale</th><th>Refund</th><th>Method</th><th>Reason</th></tr></thead><tbody>${rows}</tbody></table></details>` : '';
     box.innerHTML = pending + list;
+  }
+  // Register warnings: store closed by its hours, and wholesale lots still waiting on lab results (they cannot be sold until Pass).
+  async function loadRegisterWarnings() {
+    const box = $('registerWarnings');
+    if (!box) return;
+    const sid = STORE_SCOPE || (((await api('/api/v1/stores')).data || [])[0] || {}).id;
+    const [status, lots] = await Promise.all([api(`/api/v1/stores/${sid}/status`), api('/api/v1/lots/awaiting-lab')]);
+    let html = '';
+    if (status.ok && !status.data.open) {
+      const why = status.data.reason === 'closed_today' ? 'Your hours say the store is closed today.' : 'Your hours say the store is closed right now.';
+      html += `<div class="note-box warn"><b>${why}</b> You can still ring up a sale. Check that this is right.</div>`;
+    }
+    const waiting = lots.ok ? lots.data : [];
+    if (waiting.length) {
+      html += `<div class="note-box warn"><b>${waiting.length} lot${waiting.length === 1 ? '' : 's'} waiting on lab results</b> These cannot be sold until the result is Pass.${waiting.map(l => `<div style="margin-top:.4rem;">${esc(l.strain || l.sku)} · ${esc(l.quantity)} g · <button class="btn ghost sm" onclick="setLab(${l.id}, 'Pass')">Passed</button> <button class="btn ghost sm" onclick="setLab(${l.id}, 'Fail')">Failed</button></div>`).join('')}</div>`;
+    }
+    box.innerHTML = html;
+  }
+  async function setLab(id, result) {
+    const r = await api(`/api/v1/inventory/${id}/lab`, { method: 'PUT', body: JSON.stringify({ result }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(result === 'Pass' ? 'Lot cleared for sale' : 'Lot marked failed. It stays out of sale.');
+    loadRegisterWarnings();
+    loadProducts();
   }
   async function markCardRefund(id) {
     const code = window.prompt('Enter the approval code the terminal printed for this refund. Never enter card numbers.');

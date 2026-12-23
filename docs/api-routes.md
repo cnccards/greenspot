@@ -27,6 +27,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/v1/public/stores/:id(\#+)/menu` | Public |
 | GET | `/api/v1/public/stores/:id(\#+)/pickup-slots` | Public |
 | GET | `/api/v1/stores/:id(\#+)/hours` | Staff login, permission: stores_manage |
+| GET | `/api/v1/stores/:id(\#+)/status` | Staff login |
 | PUT | `/api/v1/stores/:id(\#+)/hours` | Staff login, permission: stores_manage |
 | GET | `/api/v1/data/status` | Staff login |
 | PUT | `/api/v1/data/demo` | Staff login, permission: sample_data_manage |
@@ -91,6 +92,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/grower/offers` | Public |
 | GET | `/api/grower/offers` | Public |
 | GET | `/api/v1/grower/offers` | Staff login |
+| GET | `/api/v1/lots/awaiting-lab` | Staff login, permission: stock_edit |
 | PUT | `/api/v1/inventory/:id(\#+)/lab` | Staff login, permission: stock_edit |
 | POST | `/api/v1/grower/offers/:id(\#+)/accept` | Staff login, permission: stock_edit |
 | GET | `/api/note` | Public |

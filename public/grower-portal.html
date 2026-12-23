@@ -257,12 +257,13 @@ $('lAdd').onclick = async () => {
 async function loadRequests() {
   const rows = await api('/api/grower/requests');
   if (!rows.length) { $('requestsOut').innerHTML = '<div class="empty">No store requests yet.</div>'; return; }
-  $('requestsOut').innerHTML = `<table><thead><tr><th>Store</th><th>Strain</th><th>Units</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `
+  $('requestsOut').innerHTML = `<table><thead><tr><th>Store</th><th>Strain</th><th>Units</th><th>Status</th><th>Lab</th><th></th></tr></thead><tbody>${rows.map(r => `
     <tr>
       <td>${esc(r.storeName)}</td>
       <td>${esc(r.strain)}</td>
       <td>${esc(r.units)}</td>
       <td><span class="pill ${r.status === 'confirmed' ? 'ok' : (r.status === 'requested' ? 'wait' : '')}">${esc(r.status)}</span></td>
+      <td>${r.status !== 'confirmed' || !r.lotRecorded ? '' : `<span class="pill ${r.lab === 'Pass' ? 'ok' : (r.lab === 'Fail' ? 'bad' : 'wait')}">${esc(r.lab === 'Pending' ? 'Waiting for lab' : (r.lab === 'Pass' ? 'Passed' : 'Failed'))}</span>`}</td>
       <td class="actions">${r.status === 'requested' ? `
         <button class="small" onclick="decideRequest(${r.id}, 'confirm')">Confirm</button>
         <button class="small secondary" onclick="decideRequest(${r.id}, 'decline')">Decline</button>` : ''}</td>

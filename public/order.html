@@ -129,6 +129,17 @@
         <label style="display:block;">Pick-up time (the store's time)<select id="slotSel" style="width:100%; margin-top:.3rem;"></select></label>
         <div class="hint" id="slotHint"></div>
       </div>
+      <div id="planBox" style="margin-top:.5rem;">
+        <label style="display:flex; gap:.5rem; align-items:center; width:auto;"><input type="checkbox" id="planOn" style="width:auto;" onchange="$('planRows').hidden = !this.checked"> Plan how I'll pay</label>
+        <div id="planRows" hidden style="margin-top:.3rem;">
+          <div class="hint">Pay this much before tax with</div>
+          <select id="planFixedMethod" style="width:100%;"><option value="cash">Cash</option><option value="pin_debit">Debit card</option><option value="ach">Bank transfer</option></select>
+          <input id="planFixedAmount" type="number" min="0" step="0.01" placeholder="Amount" style="width:100%; margin-top:.3rem;">
+          <div class="hint" style="margin-top:.3rem;">and the rest, after tax, with</div>
+          <select id="planRestMethod" style="width:100%;"><option value="pin_debit">Debit card</option><option value="cash">Cash</option><option value="ach">Bank transfer</option></select>
+          <div class="hint">The store confirms the final amounts at pickup.</div>
+        </div>
+      </div>
       <div id="pickupTypeBox" style="margin-top:.5rem;">
         <label><input type="radio" name="pickupType" value="curbside" checked> I'll park. Tap the button when I'm there.</label>
         <label style="display:block; margin-top:.3rem;"><input type="radio" name="pickupType" value="inside"> I'll come inside</label>
@@ -239,6 +250,7 @@
     $('signOutBtn').classList.remove('hidden');
     loadStores().then(() => { loadMenu(); loadSlots(); });
     loadOrders();
+    startOrderRefresh();
     loadOptions();
   }
 
@@ -352,6 +364,12 @@
     }
     if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
     if (!delivery && !$('slotBox').hidden && $('slotSel').value) body.pickupTime = $('slotSel').value;
+    if ($('planOn').checked) {
+      const fixedM = $('planFixedMethod').value, restM = $('planRestMethod').value, amt = Number($('planFixedAmount').value);
+      if (fixedM === restM) { $('orderErr').textContent = 'Pick two different ways to pay.'; return; }
+      if (!(amt > 0)) { $('orderErr').textContent = 'Enter the amount to pay with the first way.'; return; }
+      body.paymentPlan = [{ method: fixedM, amount: amt }, { method: restM, amount: 'rest' }];
+    }
     $('placeBtn').disabled = true;
     const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) {
@@ -401,6 +419,15 @@
       </div>`).join('');
   }
 
+  // The order list refreshes itself, so "ready" shows without a reload.
+  let refreshTimer = null;
+  function startOrderRefresh() {
+    if (!refreshTimer) refreshTimer = setInterval(() => { if (token() && !document.hidden) loadOrders(); }, 20000);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && token()) loadOrders(); });
+  const METHOD_NAME = { cash: 'cash', pin_debit: 'debit card', ach: 'bank transfer' };
+  const planText = plan => plan.map(p => `${METHOD_NAME[p.method] || p.method} ${p.amount === 'rest' ? '(the rest)' : money(p.amount)}`).join(', ');
+
   async function loadOrders() {
     const r = await call('/api/account/orders');
     if (r.status === 401) { signOut(); return; }
@@ -416,6 +443,7 @@
           <div class="spot">Spot ${o.spotNumber}</div>
           <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
           ${o.pickupLabel ? `<div class="muted">Pick up ${esc(o.pickupLabel)}</div>` : ''}
+          ${o.paymentPlan ? `<div class="muted">Plan: ${esc(planText(o.paymentPlan))}</div>` : ''}
           <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
         </div>
         ${pickupOpen && !o.onWayAt ? `<button class="btn small" onclick="onTheWay(${o.id})">I'm on my way</button>` : ''}

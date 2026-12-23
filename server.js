@@ -61,7 +61,7 @@ const { createFileStore } = require('./lib/file-store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 const { normalizeSplits, resolveRest, splitMatchesTotal } = require('./lib/split');
 const { computeReturn, reasonError } = require('./lib/returns');
-const { parseHoursText, hoursToText, hasHours, hasClosures, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ } = require('./lib/hours');
+const { parseHoursText, hoursToText, hasHours, hasClosures, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ, dateKey } = require('./lib/hours');
 
 const round2 = n => Math.round(n * 100) / 100;
 
@@ -343,6 +343,31 @@ let nextAccountId = 1;
 let company = null;                       // { name, createdAt }; null until setup is done
 const DEFAULT_FEATURES = { delivery: false, stateTracking: false, medical: false, phoneAi: false };
 // Which payment methods a store takes. Owners narrow this per store; all methods are on by default.
+// A customer's planned payment, for example cash for $20 and the rest on debit. Staff confirm it at the register.
+// At most one method takes "rest". Fixed amounts cannot be more than the subtotal, and each method must be one the store takes.
+function paymentPlanFor(plan, storeId, subtotal) {
+  if (!Array.isArray(plan) || plan.length < 1 || plan.length > 3) return { error: 'Pick one or two ways to pay' };
+  const methods = new Set();
+  let rests = 0, fixed = 0;
+  const clean = [];
+  for (const p of plan) {
+    const method = String((p && p.method) || '');
+    if (!['cash', 'pin_debit', 'ach'].includes(method)) return { error: 'Pay with cash, debit, or bank transfer' };
+    if (methods.has(method)) return { error: 'Each payment method can only be used once' };
+    if (!acceptsMethod(storeId, method)) return { error: 'This store does not take that payment method' };
+    methods.add(method);
+    if (p.amount === 'rest') { rests += 1; clean.push({ method, amount: 'rest' }); continue; }
+    const amount = Number(p.amount);
+    if (!(amount > 0)) return { error: 'Enter an amount above zero for each payment' };
+    fixed += round2(amount);
+    clean.push({ method, amount: round2(amount) });
+  }
+  // Tax is worked out at the register, so one payment must be "the rest" and the fixed ones cannot be more than the subtotal.
+  if (rests !== 1) return { error: 'Mark exactly one payment as the rest, so the total with tax is covered' };
+  if (fixed > subtotal + 0.005) return { error: 'The fixed payments are more than the order before tax' };
+  return clean;
+}
+
 const acceptsMethod = (storeId, method) => {
   const st = storeById(storeId) || {};
   return (st.paymentMethods || PAYMENT_METHODS).includes(method) && providerAllows(st, method);
@@ -731,6 +756,17 @@ app.get('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_mana
   const st = storeById(req.params.id);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   res.json({ text: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ, capacityPerSlot: st.pickupCapacity || null });
+});
+
+// Open or closed right now by the store's hours. The register warns, it does not block: staff may be open late on purpose.
+app.get('/api/v1/stores/:id(\\d+)/status', requireAdmin, (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const tz = st.timezone || DEFAULT_TZ;
+  const now = new Date();
+  if (!hasHours(st.hours)) return res.json({ open: true, reason: 'no_hours', timezone: tz });
+  if (st.hours.some(x => x.date === dateKey(now, tz))) return res.json({ open: false, reason: 'closed_today', timezone: tz });
+  res.json({ open: isOpenAt(st.hours, now, tz), reason: isOpenAt(st.hours, now, tz) ? 'open' : 'outside_hours', timezone: tz });
 });
 
 app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
@@ -1441,7 +1477,10 @@ app.get('/api/grower/requests', requireGrower, (req, res) => {
   const mine = new Set(wholesaleListings.filter(l => l.growerId === req.grower.id).map(l => l.id));
   res.json(wholesaleRequests.filter(r => mine.has(r.listingId)).slice().reverse().map(r => {
     const l = wholesaleListings.find(x => x.id === r.listingId);
-    return { id: r.id, listingId: r.listingId, strain: l ? l.strain : '', storeName: storeName(r.storeId), units: r.units, status: r.status, createdAt: r.createdAt };
+    const lot = r.lotId ? inventory.find(i => i.id === r.lotId) : null;
+    // Growers see the lab result of their own lot, and nothing else about the store's stock.
+    return { id: r.id, listingId: r.listingId, strain: l ? l.strain : '', storeName: storeName(r.storeId), units: r.units, status: r.status, createdAt: r.createdAt,
+      lab: lot ? (lot.labResult || 'Pending') : null, lotRecorded: !!lot };
   }));
 });
 
@@ -1650,6 +1689,12 @@ app.get('/api/grower/offers', requireGrower, (req, res) => {
 
 app.get('/api/v1/grower/offers', requireAdmin, (req, res) => {
   res.json(growerOffers.filter(o => o.status === 'waiting' && canSeeStore(req, o.storeId)));
+});
+
+// Lots still waiting on a lab result. Staff see these on the register so stock is not left unsold by accident.
+app.get('/api/v1/lots/awaiting-lab', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  res.json(inventory.filter(i => canSeeStore(req, i.storeId) && !i.demo && i.labResult === 'Pending' && i.quantity > 0)
+    .map(i => ({ id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, notes: i.notes || '', storeId: i.storeId })));
 });
 
 // Records the lab result for a lot. Only a 'Pass' lot can be sold or listed on the menu.
@@ -2600,7 +2645,7 @@ const publicOrder = o => ({
   id: o.id, spotNumber: o.spotNumber, status: o.status, arrived: !!o.arrived,
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
-  pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null,
+  pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null, paymentPlan: o.paymentPlan || null,
   onWayAt: o.onWayAt || null, readyAt: o.readyAt || null,
 });
 
@@ -2668,6 +2713,8 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
   const parsed = parseMedical(req.body.medical, storeById(sid), fulfilment);
   if (parsed.error) return res.status(parsed.status).json({ error: parsed.error });
   const medical = parsed.medical;
+  const plan = req.body.paymentPlan ? paymentPlanFor(req.body.paymentPlan, sid, round2(units.reduce((s, inv) => s + unitPrice(inv, sid), 0))) : null;
+  if (plan && plan.error) return res.status(400).json({ error: plan.error });
   const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
   const cap = medical ? Math.max(rules.onlinePurchaseLimitGrams, medical.supplyGrams) : rules.onlinePurchaseLimitGrams;
   if (totalGrams > cap) {
@@ -2695,6 +2742,7 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
     items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
     createdAt: new Date().toISOString(),
   };
+  if (plan) order.paymentPlan = plan;
   orders.push(order);
   let hereUrl = null;
   let email = null;

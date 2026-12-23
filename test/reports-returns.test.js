@@ -27,3 +27,13 @@ test('a return outside the report dates is not netted', () => {
   const r = groupedSales([cash], { by: 'payment', from: '2026-12-18', to: '2026-12-18', returns: [{ orderId: 1, refundAmount: 100, lines: [{ grams: 7 }], at: '2026-12-25T19:00:00Z' }] });
   assert.strictEqual(r.rows.find(x => x.group === 'cash').revenue, 100);
 });
+
+test('a return comes off the strain it was for, and off the day it was made', () => {
+  const ret = { orderId: 2, refundAmount: 50, lines: [{ line: 0, strain: 'B', grams: 3.5, refund: 50 }], at: '2026-12-18T19:00:00Z' };
+  const byStrain = groupedSales([card], { by: 'strain', returns: [ret] });
+  assert.strictEqual(byStrain.rows.find(x => x.group === 'B').revenue, 0);
+  assert.strictEqual(byStrain.rows.find(x => x.group === 'B').grams, 0);
+  const byDay = groupedSales([card], { by: 'day', returns: [{ ...ret, at: '2026-12-19T19:00:00Z' }] });
+  assert.strictEqual(byDay.rows.find(x => x.group === '2026-12-18').revenue, 50, 'the sale day keeps its revenue');
+  assert.strictEqual(byDay.rows.find(x => x.group === '2026-12-19').revenue, -50, 'the return day takes it back');
+});
