@@ -32,6 +32,8 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/v1/orders/:id(\#+)/receipt` | Staff login |
 | POST | `/api/v1/compliance/check` | Staff login |
 | GET | `/api/v1/ai/suggestions` | Staff login |
+| GET | `/api/v1/payment-providers` | Staff login, permission: settings_manage |
+| PUT | `/api/v1/stores/:id(\#+)/payment-provider` | Staff login, permission: settings_manage |
 | GET | `/api/v1/phone-ai/status` | Staff login, permission: reports_view |
 | POST | `/api/v1/phone-ai/ask` | Staff login, permission: reports_view |
 | POST | `/api/v1/ai/ask` | Staff login, permission: reports_view |

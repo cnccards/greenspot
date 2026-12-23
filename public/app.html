@@ -345,6 +345,7 @@
               <button role="radio" data-pay="pin_debit" onclick="setPay('pin_debit')">PIN debit</button>
               <button role="radio" data-pay="ach" onclick="setPay('ach')">Pay by bank</button>
             </div>
+            <div class="field" id="approvalBox" hidden><label for="approvalCode">Approval code from the card terminal or bank</label><input class="input" id="approvalCode" maxlength="12" autocomplete="off" placeholder="e.g. 4F2A9C"><div class="unit">Enter only the approval code. Never enter card or account numbers here.</div></div>
             <div class="row" style="margin-top:1.1rem; justify-content:space-between;">
               <span class="unit" id="payHint"></span>
               <button class="btn" id="chargeBtn" onclick="completeSale()" disabled>Complete sale</button>
@@ -401,6 +402,10 @@
           <div class="hint">One deal per line, as Title | Details. Example: 2 for $60 | Any 3.5 g flower.</div>
           <textarea class="input" id="dealsText" rows="5" aria-label="Deals" style="width:100%;"></textarea>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveDeals()">Save deals</button></div>
+          <h4 style="margin:1rem 0 .3rem;">Payments</h4>
+          <div class="hint" id="providerHint">Pick how this store takes card and bank payments. Each store uses its own processor account.</div>
+          <select class="input" id="providerSel" aria-label="Payment provider" style="width:100%;"></select>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveProvider()">Save payment provider</button></div>
           <h4 style="margin:1rem 0 .3rem;">Address</h4>
           <div class="hint">Shown to shoppers on the store list.</div>
           <input class="input" id="storeAddress" maxlength="120" aria-label="Store address" style="width:100%;">
@@ -1241,6 +1246,7 @@
   }
   function setPay(p) {
     PAY = p;
+    $('approvalBox').hidden = p === 'cash';
     document.querySelectorAll('#paySeg button').forEach(b => { const on = b.dataset.pay === p; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     renderCart();
   }
@@ -1262,7 +1268,7 @@
     const idScan = window.prompt("Scan the customer's ID for this sale. The scanner types it in, then Enter.");
     if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
-    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined }) });
+    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } }) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
       renderCart();
@@ -1896,6 +1902,7 @@
     const [lotsR, storesR] = await Promise.all([api('/api/v1/inventory' + scopeQ()), api('/api/v1/stores')]);
     const st = storesR.ok ? (storesR.data.find(s => String(s.id) === STORE_SCOPE) || {}) : {};
     $('storeAddress').value = st.address || '';
+    loadProviders(st.paymentProvider || 'cash');
     $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
@@ -1920,6 +1927,19 @@
     const r = await api(`/api/v1/stores/${STORE_SCOPE}/deals`, { method: 'PUT', body: JSON.stringify({ deals }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Saved ${r.data.deals.length} deal(s)`);
+  }
+  async function loadProviders(current) {
+    const r = await api('/api/v1/payment-providers');
+    if (!r.ok) return;
+    $('providerSel').innerHTML = r.data.filter(p => p.available).map(p => `<option value="${p.id}" ${p.id === current ? 'selected' : ''}>${esc(p.label)}</option>`).join('');
+    const pick = r.data.find(p => p.id === $('providerSel').value);
+    $('providerHint').textContent = pick ? pick.describe : 'Pick how this store takes card and bank payments.';
+    $('providerSel').onchange = () => { const x = r.data.find(p => p.id === $('providerSel').value); $('providerHint').textContent = x ? x.describe : ''; };
+  }
+  async function saveProvider() {
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}/payment-provider`, { method: 'PUT', body: JSON.stringify({ provider: $('providerSel').value }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast('Payment provider saved');
   }
   async function saveAddress() {
     const r = await api(`/api/v1/stores/${STORE_SCOPE}`, { method: 'PUT', body: JSON.stringify({ address: $('storeAddress').value }) });

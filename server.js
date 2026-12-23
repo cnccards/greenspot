@@ -36,6 +36,7 @@ const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
+const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
 const { timeSample } = require('./lib/switch-time');
@@ -324,7 +325,12 @@ let nextAccountId = 1;
 let company = null;                       // { name, createdAt }; null until setup is done
 const DEFAULT_FEATURES = { delivery: false, stateTracking: false, medical: false, phoneAi: false };
 // Which payment methods a store takes. Owners narrow this per store; all methods are on by default.
-const acceptsMethod = (storeId, method) => (((storeById(storeId) || {}).paymentMethods) || PAYMENT_METHODS).includes(method);
+const acceptsMethod = (storeId, method) => {
+  const st = storeById(storeId) || {};
+  return (st.paymentMethods || PAYMENT_METHODS).includes(method) && providerAllows(st, method);
+};
+// A store on the terminal provider approves by approval code only. Other stores keep the existing path.
+const payChosen = (store, args) => (store && store.paymentProvider === 'terminal' && args.method !== 'cash') ? takeTerminalPayment(args) : charge(args);
 let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } }];
 let staff = [];                           // { id, name, email, role, passwordHash, disabled, createdAt }
 let staffSessions = [];                   // { staffId, tokenHash, expiresAt }
@@ -384,7 +390,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, paymentProvider: st.paymentProvider || null, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -742,7 +748,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
   }
   if (!acceptsMethod(sid, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
-  const paid = charge({ method, payment: (req.body || {}).payment });
+  const paid = payChosen(store, { method, payment: (req.body || {}).payment });
   if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
@@ -893,6 +899,22 @@ function assistantContext(req) {
     suggestions: advise({ inventory: inventory.filter(i => i.storeId === sid), customers: customers.filter(c => !c.storeId || c.storeId === sid) }).dealSuggestions,
   };
 }
+
+// Payment providers: each store picks one. Under 'terminal', card and bank numbers are never sent to Green Spot.
+app.get('/api/v1/payment-providers', requireAdmin, requirePerm('settings_manage'), (req, res) => res.json(listProviders({ demo: isDemoMode() })));
+
+app.put('/api/v1/stores/:id(\\d+)/payment-provider', requireAdmin, requirePerm('settings_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const id = String((req.body || {}).provider || '');
+  const error = chooseError(id, { demo: isDemoMode() });
+  if (error) return res.status(400).json({ error });
+  const from = st.paymentProvider || null;
+  st.paymentProvider = id;
+  auditRecord('payment_provider', { storeId: st.id, by: who(req), summary: `Payment provider ${from || 'none'} -> ${id}`, details: { from, to: id } });
+  persist();
+  res.json({ storeId: st.id, paymentProvider: id });
+});
 
 // Phone answering: off unless the store has the phoneAi feature. No voice provider is connected yet.
 app.get('/api/v1/phone-ai/status', requireAdmin, requirePerm('reports_view'), (req, res) => {
@@ -2160,7 +2182,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const method = (req.body && req.body.paymentMethod) || 'cash';
   if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
   if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
-  const paid = charge({ method, payment: (req.body || {}).payment });
+  const paid = payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment });
   if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
