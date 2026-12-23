@@ -883,6 +883,7 @@ function assistantContext(req) {
   return {
     sid,
     store: storeById(sid) || {},
+    customers: customers.filter(c => !c.storeId || c.storeId === sid),
     stock: inventory.filter(i => i.storeId === sid),
     sales: orders.filter(o => o.storeId === sid),
     suggestions: advise({ inventory: inventory.filter(i => i.storeId === sid), customers: customers.filter(c => !c.storeId || c.storeId === sid) }).dealSuggestions,
@@ -894,7 +895,7 @@ app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res)
   if (!canSeeStore(req, ctx.sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
   const question = String((req.body || {}).question || '').trim().slice(0, 300);
   if (!question) return res.status(400).json({ error: 'Ask a question' });
-  res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions }) });
+  res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions, customers: ctx.customers }) });
 });
 
 // Purchase orders: a saved reorder draft. It moves draft -> sent -> received, or is cancelled. Nothing is sent to a supplier by the system.

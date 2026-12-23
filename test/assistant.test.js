@@ -1,7 +1,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
-const { ask, reorderDraft } = require('../lib/assistant');
+const { ask, reorderDraft, campaignDraft } = require('../lib/assistant');
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.DEMO_PASSWORD = 'test-demo-password-not-real';
@@ -106,4 +106,20 @@ test('purchase orders need a login, and saving with nothing to reorder is refuse
   const list = await fetch(base + '/api/v1/purchase-orders', { headers: admin });
   assert.strictEqual(list.status, 200);
   assert.ok(Array.isArray(await list.json()));
+});
+
+test('the win-back draft counts lapsed customers, never names them, and is not sent', () => {
+  const people = [
+    { name: 'Ana Smith', lastVisit: ago(5) },
+    { name: 'Ben Jones', lastVisit: ago(45) },
+    { name: 'Cy Lee', lastVisit: null },
+  ];
+  const d = campaignDraft({ customers: people, topStrain: 'Gelato', now });
+  assert.strictEqual(d.count, 2);
+  assert.ok(!d.text.includes('Ben') && !d.text.includes('Cy') && !d.text.includes('Ana'));
+  assert.ok(d.text.includes('Draft only. Nothing was sent.'));
+  const r = ask({ ...base, customers: people, question: 'Draft a win back email' });
+  assert.ok(r.answer.startsWith('2 customer(s)'));
+  assert.strictEqual(r.draft, d.text);
+  assert.ok(!r.draft.includes('Ben Jones') && !r.draft.includes('Cy Lee'));
 });
