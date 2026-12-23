@@ -330,7 +330,15 @@ const acceptsMethod = (storeId, method) => {
   return (st.paymentMethods || PAYMENT_METHODS).includes(method) && providerAllows(st, method);
 };
 // A store on the terminal provider approves by approval code only. Other stores keep the existing path.
-const payChosen = (store, args) => (store && store.paymentProvider === 'terminal' && args.method !== 'cash') ? takeTerminalPayment(args) : charge(args);
+// No provider chosen means cash only. The old card and bank path (which took account numbers and PINs) is no longer used
+// for live stores. It stays only for the demo site's test provider.
+const payChosen = (store, args) => {
+  if (args.method === 'cash') return charge(args);
+  const id = (store && store.paymentProvider) || 'cash';
+  if (id === 'terminal') return takeTerminalPayment(args);
+  if (id === 'sandbox' && isDemoMode()) return charge(args);
+  return { ok: false, error: 'This store has no card or bank payment provider connected. Take cash, or ask Green Spot to connect one.' };
+};
 let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } }];
 let staff = [];                           // { id, name, email, role, passwordHash, disabled, createdAt }
 let staffSessions = [];                   // { staffId, tokenHash, expiresAt }
@@ -390,7 +398,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, paymentProvider: st.paymentProvider || null, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, paymentProvider: st.paymentProvider || 'cash', rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -899,6 +907,48 @@ function assistantContext(req) {
     suggestions: advise({ inventory: inventory.filter(i => i.storeId === sid), customers: customers.filter(c => !c.storeId || c.storeId === sid) }).dealSuggestions,
   };
 }
+
+// Void a sale made today. It needs a reason, puts the grams back on the shelf, and is written to the compliance record.
+// Stores that report to the state system cannot void yet: void reporting is not built, so the void is refused.
+const sameDay = (iso, now = new Date()) => { const d = new Date(iso); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate(); };
+
+app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('sell'), (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!o) return res.status(404).json({ error: 'Sale not found' });
+  if (o.status !== 'completed') return res.status(409).json({ error: 'Only a completed sale can be voided' });
+  if (!sameDay(o.createdAt)) return res.status(409).json({ error: 'Only a sale from today can be voided. Ask the owner for a correction.' });
+  if (featureOn(o.storeId, 'stateTracking')) return res.status(409).json({ error: 'This store reports to the state system. Voids are not sent to the state yet, so this sale cannot be voided here.' });
+  const reason = String((req.body || {}).reason || '').trim();
+  if (reason.length < 5 || reason.length > 140) return res.status(400).json({ error: 'Give a reason of 5 to 140 characters' });
+  let restocked = 0;
+  for (const item of o.items || []) {
+    const lot = inventory.find(i => i.storeId === o.storeId && i.sku === item.sku);
+    if (lot) { lot.quantity = (Number(lot.quantity) || 0) + (Number(item.grams) || 0); restocked += 1; }
+  }
+  o.status = 'voided';
+  o.voidedAt = new Date().toISOString();
+  o.voidedBy = who(req);
+  o.voidReason = reason;
+  auditRecord('sale_voided', { storeId: o.storeId, by: who(req), summary: `Sale ${o.id} voided: ${reason}`, details: { saleId: o.id, total: o.total, reason, restockedLines: restocked } });
+  persist();
+  res.json({ id: o.id, status: o.status, restockedLines: restocked });
+});
+
+// Phone answering from an outside voice provider. Off unless PHONE_WEBHOOK_SECRET is set and the store has phoneAi on.
+app.post('/api/v1/phone-ai/inbound', (req, res) => {
+  const secret = process.env.PHONE_WEBHOOK_SECRET || '';
+  if (!secret) return res.status(404).json({ error: 'Not found' });
+  const got = Buffer.from(String(req.get('X-Phone-Secret') || ''));
+  const want = Buffer.from(secret);
+  if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return res.status(401).json({ error: 'Not allowed' });
+  const sid = Number((req.body || {}).storeId);
+  if (!storeById(sid) || !featureOn(sid, 'phoneAi')) return res.status(409).json({ error: 'Phone answering is switched off for this store' });
+  const question = String((req.body || {}).question || '').trim().slice(0, 300);
+  if (!question) return res.status(400).json({ error: 'Ask a question' });
+  const st = storeById(sid);
+  const menu = inventory.filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0).map(i => ({ name: i.strain || i.sku, price: i.price }));
+  res.json({ say: phoneAnswer({ question, store: st, menu, deals: st.deals || [] }) });
+});
 
 // Payment providers: each store picks one. Under 'terminal', card and bank numbers are never sent to Green Spot.
 app.get('/api/v1/payment-providers', requireAdmin, requirePerm('settings_manage'), (req, res) => res.json(listProviders({ demo: isDemoMode() })));

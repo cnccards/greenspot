@@ -1251,6 +1251,15 @@
     renderCart();
   }
 
+  // Void a sale from today: a reason is required, and the stock goes back on the shelf. Logged.
+  async function voidSale(id) {
+    const reason = window.prompt('Why is this sale being voided? (5 to 140 characters)');
+    if (reason === null) return;
+    const r = await api(`/api/v1/orders/${id}/void`, { method: 'POST', body: JSON.stringify({ reason }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(`Sale ${id} voided. Stock is back on the shelf.`);
+    $('receipt').innerHTML = `<div class="note-box warn">Sale ${id} was voided.</div>`;
+  }
   async function completeSale() {
     if (!CART.length) return;
     const items = CART.flatMap(l => Array.from({ length: l.qty }, () => ({ sku: l.sku, grams: UNIT_G })));
@@ -1285,7 +1294,7 @@
         <br>Subtotal ${money(o.subtotal)}${o.discount ? ` · Discount −${money(o.discount)}` : ''} · Tax ${money(o.tax)}${o.taxRateVerified ? '' : ' (placeholder rate)'}
         <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}
       </div>
-      <div class="row" style="margin-top:.6rem;"><button class="btn ghost sm" onclick="printReceipt()">Print receipt</button></div>`;
+      <div class="row" style="margin-top:.6rem; gap:.5rem;"><button class="btn ghost sm" onclick="printReceipt()">Print receipt</button><button class="btn ghost sm" onclick="voidSale(${o.id})">Void this sale</button></div>`;
     CART = [];
     PRODUCTS = [];
     loadProducts();
@@ -1405,6 +1414,14 @@
     // Medical orders: check the registry ID in the state's dispensing system, then confirm here.
     const all = await api('/api/v1/orders');
     const order = all.ok ? (all.data || []).find(o => o.id == id) : null;
+    // Card or bank orders need the approval code from the store's terminal or bank. Cash needs nothing.
+    const method = (order && order.paymentMethod) || 'cash';
+    if (method !== 'cash') {
+      const code = window.prompt(`Approval code for this ${method === 'ach' ? 'bank' : 'card'} payment, from the terminal or bank. Never type card or account numbers here.`);
+      if (!code || !code.trim()) { toast('Enter the approval code to finish this pickup', true); return; }
+      body.payment = { approvalCode: code.trim() };
+      body.paymentMethod = method;
+    }
     if (order && order.saleType === 'medical') {
       const last4 = order.medical && order.medical.registryLast4;
       const typed = window.prompt('Medical order. Type the last four characters of the registry ID on the certification to match it.');
