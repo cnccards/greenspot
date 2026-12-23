@@ -142,6 +142,8 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/v1/reports/summary` | Staff login, permission: reports_view |
 | POST | `/api/v1/reports/summary/email` | Staff login, permission: reports_view |
 | PUT | `/api/v1/stores/:id(\#+)/tracking` | Staff login, permission: stores_manage |
+| POST | `/api/v1/shadow/daily` | Staff login, permission: stores_manage |
+| GET | `/api/v1/shadow/daily` | Staff login, permission: reports_view |
 | POST | `/api/v1/shadow/sales` | Staff login, permission: stores_manage |
 | GET | `/api/v1/cash/close` | Staff login, permission: sell |
 | POST | `/api/v1/cash/close` | Staff login, permission: sell |

@@ -37,6 +37,7 @@ const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
+const { checkDailySales } = require('./lib/shadow-check');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
@@ -110,7 +111,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
   };
 }
@@ -138,6 +139,7 @@ function restore(s) {
   complianceRecords = s.complianceRecords || [];
   complianceQueue = s.complianceQueue || [];
   shadowSales = s.shadowSales || [];
+  shadowDays = s.shadowDays || [];
   cashCloses = s.cashCloses || [];
   platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
@@ -354,6 +356,7 @@ let complianceRecords = [];          // append-only compliance record, hash-chai
 let nextGrantId = 1;
 let platformConfirms = {};                 // CS confirmations of platform open items: { [itemId]: { at, by, note, source } }
 let cashCloses = [];                      // end-of-day cash counts: { storeId, date, expected, counted, difference, status, note, by, at }
+let shadowDays = [];                      // daily shadow checks: { storeId, day, uploadedAt, uploadedBy, totals, wouldBlock, needsReview, items }
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let growerOffers = [];
@@ -2422,6 +2425,35 @@ app.put('/api/v1/stores/:id(\\d+)/tracking', requireAdmin, requirePerm('stores_m
 });
 
 // Sales history from the store's old system. Read-only: it is used for the side-by-side check and never sent to the state.
+// Daily shadow check: the store's sales from its CURRENT system, run through OUR rules. Changes nothing live.
+app.post('/api/v1/shadow/daily', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this file is for' });
+  const st = storeById(sid);
+  const result = salesFromCsv((req.body || {}).csv);
+  if (result.error) return res.status(400).json({ error: result.error });
+  const lots = inventory.filter(i => i.storeId === sid && !i.demo);
+  const check = checkDailySales(result.rows, { lots, confirmed: st && st.rulesConfirmed ? st.rulesConfirmed : null });
+  const uploadedAt = new Date().toISOString();
+  for (const d of check.days) {
+    shadowDays = shadowDays.filter(x => !(x.storeId === sid && x.day === d.day));
+    shadowDays.push({ storeId: sid, day: d.day, uploadedAt, uploadedBy: who(req), totals: d.totals, wouldBlock: d.wouldBlock, needsReview: d.needsReview, items: d.items });
+    auditRecord('shadow_check', { storeId: sid, by: who(req), summary: `Daily check ${d.day}: ${d.totals.sales} sale(s), ${d.wouldBlock} would be blocked, ${d.needsReview} to review`, details: { day: d.day, sales: d.totals.sales, wouldBlock: d.wouldBlock, needsReview: d.needsReview } });
+  }
+  persist();
+  res.json({
+    days: check.days.map(({ items, ...rest }) => rest),
+    problemCount: result.problems.length,
+    note: check.note,
+  });
+});
+
+app.get('/api/v1/shadow/daily', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(shadowDays.filter(x => x.storeId === sid).sort((a, b) => (a.day < b.day ? 1 : -1)));
+});
+
 app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this history is for' });

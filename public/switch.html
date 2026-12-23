@@ -36,6 +36,14 @@
     <button id="importSales">Import sales history</button>
     <p id="salesMsg" class="muted"></p>
   </div>
+  <div class="card">
+    <h2>Daily shadow check</h2>
+    <p class="muted">Run each day's sales from your current system through our rules. Nothing changes in your register. Optional columns: "ID checked" (yes or no) and "medical" (yes or no).</p>
+    <input type="file" id="dailySales" accept=".csv,text/csv">
+    <button id="runDaily">Run the daily check</button>
+    <p id="dailyMsg" class="muted"></p>
+    <div id="dailyOut"></div>
+  </div>
 
   <div class="card">
     <h2>3. Side-by-side check</h2>
@@ -127,6 +135,30 @@
         const res = await post('/api/v1/shadow/sales', { csv });
         out.className = res.ok ? 'ok' : 'err';
         out.textContent = res.ok ? `Imported ${res.data.imported} sales.${res.data.problemCount ? ` ${res.data.problemCount} row(s) were skipped.` : ''}` : (res.data.error || 'Import failed');
+      } catch (e) { out.className = 'err'; out.textContent = e.message; }
+    };
+
+    const esc2 = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const renderDaily = (days) => {
+      document.getElementById('dailyOut').innerHTML = days.map(d => `
+        <div class="card" style="margin-top:.6rem;">
+          <b>${esc2(d.day)}</b> · ${d.totals.sales} sale(s), $${Number(d.totals.revenue).toLocaleString()}
+          <div><span style="color:#b00020;"><b>${d.wouldBlock}</b> we would have blocked</span> · <span><b>${d.needsReview}</b> to review</span></div>
+          <details style="margin-top:.4rem;"><summary>See each sale that needs attention</summary>
+            <ul>${(d.items || []).slice(0, 200).map(i => `<li>${i.receipt ? 'Receipt ' + esc2(i.receipt) + ': ' : ''}${esc2(i.reason)}${i.sku ? ' (' + esc2(i.sku) + ')' : ''} — <i>${i.kind === 'block' ? 'would block' : 'review'}</i></li>`).join('') || '<li>Nothing flagged.</li>'}</ul>
+          </details>
+        </div>`).join('');
+    };
+    document.getElementById('runDaily').onclick = async () => {
+      const out = document.getElementById('dailyMsg');
+      try {
+        const csv = await readFile(document.getElementById('dailySales'));
+        const res = await post('/api/v1/shadow/daily', { csv });
+        if (!res.ok) { out.className = 'err'; out.textContent = res.data.error || 'Check failed'; return; }
+        out.className = 'ok';
+        out.textContent = `Checked ${res.data.days.length} day(s).${res.data.problemCount ? ` ${res.data.problemCount} row(s) were skipped.` : ''} ${res.data.note}`;
+        const list = await (await fetch('/api/v1/shadow/daily', { headers })).json();
+        renderDaily(list.map(x => ({ day: x.day, totals: x.totals, wouldBlock: x.wouldBlock, needsReview: x.needsReview, items: x.items })));
       } catch (e) { out.className = 'err'; out.textContent = e.message; }
     };
 
