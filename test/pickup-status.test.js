@@ -1,4 +1,10 @@
 // Pickup updates: the customer says they are on the way, and staff say the order is ready (which emails the customer).
+const crypto = require('crypto');
+process.env.ADMIN_TOKEN = 'test-admin-token';
+process.env.DEMO_PASSWORD = 'test-demo-password-not-real';
+process.env.FILE_STORE = 'off';
+process.env.SALES_RULES_CHECK = 'off';
+process.env.SETTINGS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { setTransport } = require('../lib/mailer');
@@ -14,7 +20,7 @@ after(() => { setTransport(null); return new Promise(resolve => server.close(res
 
 const admin = { 'X-Admin-Token': 'test-admin-token', 'Content-Type': 'application/json' };
 const call = async (m, p, b, headers = admin) => {
-  const r = await fetch(base + p, { method: m, headers, body: b === undefined ? undefined : JSON.stringify(b) });
+  const r = await fetch(base + p, { method: m, headers, body: b === undefined || b === null ? undefined : JSON.stringify(b) });
   const text = await r.text();
   let body = null; try { body = JSON.parse(text); } catch (e) { body = null; }
   return { status: r.status, text, body };
@@ -31,7 +37,7 @@ test('the customer can say they are on the way once, and only for pickup', async
   await call('PUT', '/api/v1/store', { name: 'Ready Test Store', state: 'MI' });
   const a = await shopper(), other = await shopper();
   const o = await order(a.headers);
-  assert.strictEqual(o.status, 200, o.text);
+  assert.strictEqual(o.status, 201, o.text);
   assert.notStrictEqual(o.body.fulfilment, 'delivery', 'this order is for pickup');
 
   const wrongPerson = await call('POST', `/api/account/orders/${o.body.id}/on-the-way`, {}, other.headers);
