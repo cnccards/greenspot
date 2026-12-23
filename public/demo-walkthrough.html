@@ -3,117 +3,156 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Green Spot walkthrough</title>
+<title>Green Spot demo</title>
 <style>
-  body { margin: 0; font-family: system-ui, sans-serif; background: #f3f6f4; color: #14201a; padding: 1rem; }
-  h1 { font-size: 1.4rem; margin: .3rem 0 .4rem; }
-  .muted { color: #5d7266; font-size: .95rem; }
-  .card { background: #fff; border-radius: 16px; padding: 1.2rem; margin: 1rem 0; box-shadow: 0 10px 30px rgba(0,0,0,.08); }
-  .tag { display: inline-block; font-size: .75rem; letter-spacing: .05em; text-transform: uppercase; background: #e7eee9; color: #1f6b47; border-radius: 999px; padding: .2rem .6rem; margin-right: .3rem; }
-  .big { font-size: 1.15rem; font-weight: 600; margin: .6rem 0 .3rem; }
-  .btn { padding: .7rem 1rem; font-size: 1rem; border: 0; border-radius: 10px; background: #1f6b47; color: #fff; margin-right: .4rem; }
-  .btn.alt { background: #e7eee9; color: #14201a; }
-  .btn:disabled { opacity: .4; }
-  .bar { height: 6px; background: #e3ebe6; border-radius: 4px; margin-top: .8rem; }
-  .bar > div { height: 6px; background: #1f6b47; border-radius: 4px; }
-  .stopped { color: #a33; font-weight: 600; }
-  a { color: #1f6b47; font-weight: 600; }
+  :root { --green:#1f6b47; --ink:#14201a; --muted:#5d7266; --line:#e3ebe6; --bg:#eef3ef; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--ink); min-height:100vh; display:grid; place-items:center; padding:1rem; }
+  .wrap { width: min(460px, 100%); }
+  .top { display:flex; justify-content:space-between; align-items:center; font-size:.85rem; color:var(--muted); margin-bottom:.6rem; }
+  .bar { height:6px; background:#dbe6df; border-radius:4px; overflow:hidden; }
+  .bar > div { height:6px; background:var(--green); transition: width .3s; }
+  .phone { background:#fff; border-radius:24px; padding:1.2rem; margin-top:.8rem; box-shadow:0 18px 40px rgba(0,0,0,.1); min-height:430px; display:flex; flex-direction:column; }
+  .tag { font-size:.72rem; letter-spacing:.06em; text-transform:uppercase; color:var(--green); font-weight:700; }
+  h2 { margin:.3rem 0 .4rem; font-size:1.3rem; }
+  .muted { color:var(--muted); font-size:.92rem; }
+  .row { display:flex; justify-content:space-between; align-items:center; padding:.7rem 0; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .add { border:1px solid var(--green); background:#fff; color:var(--green); border-radius:999px; padding:.35rem .8rem; font-weight:600; }
+  .add.on { background:var(--green); color:#fff; }
+  .total { font-weight:700; font-size:1.1rem; }
+  .spots { display:grid; grid-template-columns:repeat(4,1fr); gap:.5rem; margin-top:.8rem; }
+  .spot { border:1px solid var(--line); border-radius:12px; padding:.7rem 0; text-align:center; background:#fff; font-weight:600; }
+  .spot.on { background:var(--green); color:#fff; border-color:var(--green); }
+  .ok { color:var(--green); font-weight:700; }
+  .foot { margin-top:auto; display:flex; gap:.5rem; padding-top:1rem; }
+  .btn { flex:1; padding:.8rem; font-size:1rem; border:0; border-radius:12px; background:var(--green); color:#fff; }
+  .btn.alt { background:#e7eee9; color:var(--ink); }
+  .btn:disabled { opacity:.35; }
+  .note { background:#f6f8f6; border-radius:14px; padding:1rem; margin-top:.6rem; line-height:1.5; }
+  .explain { margin-top:1rem; font-size:.9rem; color:var(--muted); }
+  .end { text-align:center; }
 </style>
 </head>
 <body>
-  <h1>How Green Spot works, start to finish</h1>
-  <p class="muted">Sample walkthrough. Nothing is sent or saved.</p>
+<div class="wrap">
+  <div class="top"><span>Green Spot demo · sample store</span><span id="counter"></span></div>
+  <div class="bar"><div id="progress" style="width:0%"></div></div>
+  <div class="phone" id="screen"></div>
+  <div class="explain" id="explain"></div>
+</div>
 
-  <div class="card" id="start">
-    <p>Press start to run one order through every screen. You'll move through it one step at a time.</p>
-    <button class="btn" id="go">Start the order</button>
-    <div id="status" class="muted" style="margin-top:.6rem;"></div>
-  </div>
+<script>
+  // Fixed sample data. Same every time. Nothing is saved, sent, or reported.
+  const PRODUCTS = [
+    { name: 'Gelato', size: '3.5 g flower', price: 40 },
+    { name: 'Blue Dream', size: '3.5 g flower', price: 35 },
+    { name: 'Wedding Cake', size: '1 g pre-roll', price: 14 },
+  ];
+  const EXCISE = 0.10, SALES_TAX = 0.06;
+  const TOTAL_STEPS = 7;
+  let step = 0, cart = { Gelato: 1 }, spot = null;
 
-  <div class="card" id="player" hidden>
-    <div><span class="tag" id="who"></span><span class="tag" id="where"></span></div>
-    <div class="big" id="title"></div>
-    <p id="detail" class="muted"></p>
-    <p><a id="screen" href="#" target="_blank">Open this screen</a></p>
-    <div class="bar"><div id="progress" style="width:0%"></div></div>
-    <p class="muted" id="count"></p>
-    <div style="margin-top:.8rem;">
-      <button class="btn alt" id="back">Back</button>
-      <button class="btn" id="next">Next</button>
-    </div>
-  </div>
+  const money = n => '$' + n.toFixed(2);
+  function totals() {
+    const subtotal = PRODUCTS.filter(p => cart[p.name]).reduce((s, p) => s + p.price * cart[p.name], 0);
+    const excise = Math.round(subtotal * EXCISE * 100) / 100;
+    const tax = Math.round((subtotal + excise) * SALES_TAX * 100) / 100;
+    return { subtotal, excise, tax, total: Math.round((subtotal + excise + tax) * 100) / 100 };
+  }
 
-  <div class="card" id="done" hidden>
-    <p class="big">The order went from start to finish.</p>
-    <p class="muted">Nothing was sent or saved.</p>
-    <button class="btn" id="again">Run it again</button>
-  </div>
+  const STEPS = [
+    {
+      who: 'Customer', where: 'Menu',
+      explain: 'The customer opens the store menu on their phone and adds a product to their cart.',
+      render() {
+        return `<div class="tag">Sample Store · Michigan</div><h2>Menu</h2><p class="muted">Pickup or delivery. Adult-use, 21+.</p>` +
+          PRODUCTS.map(p => `<div class="row"><div><b>${p.name}</b><div class="muted">${p.size}</div></div><div style="text-align:right"><div>${money(p.price)}</div><button class="add ${cart[p.name] ? 'on' : ''}" onclick="toggle('${p.name}')">${cart[p.name] ? 'In cart' : 'Add'}</button></div></div>`).join('') +
+          `<div class="note muted">Cart: ${Object.values(cart).reduce((a, b) => a + b, 0)} item</div>`;
+      },
+    },
+    {
+      who: 'Customer', where: 'Checkout',
+      explain: 'The customer picks curbside pickup. Michigan adds a 10% excise tax, then 6% sales tax on that amount. Green Spot adds both.',
+      render() {
+        const t = totals();
+        return `<div class="tag">Checkout</div><h2>Your order</h2>` +
+          `<div class="row"><span>Gelato, 3.5 g</span><span>${money(40)}</span></div>` +
+          `<div class="row"><span>Excise tax (10%)</span><span>${money(t.excise)}</span></div>` +
+          `<div class="row"><span>Sales tax (6%)</span><span>${money(t.tax)}</span></div>` +
+          `<div class="row total"><span>Total</span><span>${money(t.total)}</span></div>` +
+          `<div class="note"><b>Pickup:</b> Curbside, at the lot<br><b>Age check:</b> <span class="ok">Confirmed 21+</span><br><b>Payment:</b> Pay at pickup</div>`;
+      },
+    },
+    {
+      who: 'Customer', where: 'Order placed',
+      explain: 'The order is in. The store sees it right away, and the customer gets a pickup link.',
+      render() {
+        return `<div class="tag">Order #1027</div><h2 class="ok">Order placed</h2><p class="muted">Ready in about 10 minutes. Head to the lot when you're close.</p>` +
+          `<div class="note">Total due at pickup: <b>${money(totals().total)}</b><br>Pickup: Curbside, Sample Store</div>`;
+      },
+    },
+    {
+      who: 'Customer', where: 'Phone at the lot',
+      explain: 'The customer parks, then taps the spot number on the lot sign. Staff see the spot on their screen.',
+      render() {
+        return `<div class="tag">At the lot</div><h2>Where are you parked?</h2><p class="muted">Tap your spot number.</p>` +
+          `<div class="spots">${[1,2,3,4,5,6,7,8].map(n => `<div class="spot ${spot === n ? 'on' : ''}" onclick="pickSpot(${n})">${n}</div>`).join('')}</div>` +
+          (spot ? `<div class="note" style="margin-top:1rem;">Spot ${spot} sent to the store. Staff are on the way.</div>` : '');
+      },
+      canNext: () => spot !== null,
+    },
+    {
+      who: 'Staff', where: 'Staff app, at the car',
+      explain: 'Staff see order #1027 for spot 4. They check the ID, hand over the order, and record the cash.',
+      render() {
+        return `<div class="tag">Staff app · Order #1027</div><h2>Spot ${spot}: Demo Customer</h2>` +
+          `<div class="row"><span>ID checked, 21+</span><span class="ok">Yes</span></div>` +
+          `<div class="row"><span>Items</span><span>Gelato, 3.5 g</span></div>` +
+          `<div class="row total"><span>Cash to collect</span><span>${money(totals().total)}</span></div>` +
+          `<div class="note muted">Tap Hand over to close the order.</div>`;
+      },
+    },
+    {
+      who: 'Staff', where: 'Order closed',
+      explain: 'The sale is recorded with the time, the staff member, and the ID check. The same record goes into the compliance log.',
+      render() {
+        return `<div class="tag">Closed</div><h2 class="ok">Handed over</h2>` +
+          `<div class="note">Order #1027 · Spot ${spot}<br>Cash received: ${money(totals().total)}<br>ID checked · Sale recorded</div>`;
+      },
+    },
+    {
+      who: 'Customer', where: 'Thank-you note',
+      explain: 'The customer gets a thank-you note with what they picked up. Nothing is sent in this demo.',
+      render() {
+        return `<div class="tag">After the visit</div><h2>Thanks for coming by</h2>` +
+          `<div class="note"><p>Thanks for coming by.</p><p>You picked up Gelato.</p><p>If it goes on special, we'll tell you.</p></div>` +
+          `<p class="muted" style="font-size:.85rem;">Demo only. In the real product this note is sent to the customer after pickup.</p>`;
+      },
+    },
+  ];
 
-  <script>
-    const SCREENS = [
-      { who: 'Grower', where: 'Grower form', screen: '/grower.html', text: 'The grower posts the lot for the store to review.' },
-      { who: 'Store', where: 'Staff app', screen: '/app.html', text: 'Staff accept the lot. It goes on the stock list.' },
-      { who: 'Store', where: 'Lab results', screen: '/app.html', text: 'The lab result comes back. Only a Pass lot can be sold.' },
-      { who: 'Green Spot CS', where: 'Store setup', screen: '/store-setup.html', text: 'Green Spot confirms the store rules, so online orders are open.' },
-      { who: 'Customer', where: 'Account', screen: '/order.html', text: 'The customer creates an account and confirms their age.' },
-      { who: 'Customer', where: 'Order page', screen: '/order.html', text: 'The customer orders for curbside pickup.' },
-      { who: 'Customer', where: 'Phone at the lot', screen: '/here.html', text: 'The customer parks and taps their spot number.' },
-      { who: 'Staff', where: 'At the car', screen: '/app.html', text: 'Staff see the spot, check the ID, and hand the order over.' },
-      { who: 'Customer', where: 'Thank-you note', screen: '/note.html', text: 'The customer gets a note that names what they picked up.' },
-    ];
-    const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    let steps = [], i = 0;
+  function toggle(name) { cart[name] = cart[name] ? 0 : 1; if (!cart[name]) delete cart[name]; if (!Object.keys(cart).length) cart.Gelato = 1; render(); }
+  function pickSpot(n) { spot = n; render(); }
 
-    function show() {
-      const s = steps[i], meta = SCREENS[i] || { who: '', where: '', screen: '/', text: '' };
-      document.getElementById('who').textContent = meta.who;
-      document.getElementById('where').textContent = meta.where;
-      document.getElementById('title').textContent = `Step ${i + 1} of ${steps.length}: ${s.name}`;
-      document.getElementById('detail').innerHTML = (s.ok ? '' : '<span class="stopped">Stopped. </span>') + esc(meta.text) + '<br><br>Result: ' + esc(s.detail).replace(/\n/g, '<br>');
-      document.getElementById('screen').href = meta.screen;
-      document.getElementById('progress').style.width = `${((i + 1) / steps.length) * 100}%`;
-      document.getElementById('count').textContent = `Step ${i + 1} of ${steps.length}`;
-      document.getElementById('back').disabled = i === 0;
-      document.getElementById('next').textContent = i === steps.length - 1 ? 'Finish' : 'Next';
-    }
-
-    document.getElementById('go').addEventListener('click', async () => {
-      document.getElementById('status').textContent = 'Running the order…';
-      document.getElementById('go').disabled = true;
-      try {
-        // On the demo service the run goes through the real routes. On the main site it is a sample run in the browser, so nothing is written to the live data.
-        let data = null;
-        try {
-          const res = await fetch('/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
-          if (res.ok) data = await res.json();
-        } catch (e) { data = null; }
-        if (!data || !data.steps) {
-          data = { ok: true, steps: SCREENS.map(s => ({ name: s.text, ok: true, detail: 'Sample result. Nothing is saved.' })), sample: true };
-        }
-        steps = data.steps || [];
-        if (!steps.length) throw new Error('no steps');
-        i = 0;
-        document.getElementById('start').hidden = true;
-        document.getElementById('player').hidden = false;
-        show();
-        if (!data.ok) document.getElementById('next').textContent = 'Stop here';
-      } catch (e) {
-        document.getElementById('status').textContent = 'Could not run the order. Try again.';
-        document.getElementById('go').disabled = false;
-      }
-    });
-    document.getElementById('back').addEventListener('click', () => { if (i > 0) { i--; show(); } });
-    document.getElementById('next').addEventListener('click', () => {
-      if (i < steps.length - 1) { i++; show(); return; }
-      document.getElementById('player').hidden = true;
-      document.getElementById('done').hidden = false;
-    });
-    document.getElementById('again').addEventListener('click', () => {
-      document.getElementById('done').hidden = true;
-      document.getElementById('start').hidden = false;
-      document.getElementById('go').disabled = false;
-      document.getElementById('status').textContent = '';
-    });
-  </script>
+  function render() {
+    const s = STEPS[step];
+    document.getElementById('counter').textContent = `Step ${step + 1} of ${TOTAL_STEPS}`;
+    document.getElementById('progress').style.width = `${((step + 1) / TOTAL_STEPS) * 100}%`;
+    const canNext = s.canNext ? s.canNext() : true;
+    document.getElementById('screen').innerHTML = `<div style="flex:1">${s.render()}</div>` +
+      `<div class="foot"><button class="btn alt" onclick="back()" ${step === 0 ? 'disabled' : ''}>Back</button>` +
+      `<button class="btn" onclick="next()" ${canNext ? '' : 'disabled'}>${step === STEPS.length - 1 ? 'Finish' : 'Next'}</button></div>`;
+    document.getElementById('explain').innerHTML = `<b>${s.who}</b> · ${s.where}<br>${s.explain}`;
+  }
+  function next() {
+    if (step < STEPS.length - 1) { step++; render(); return; }
+    document.getElementById('screen').innerHTML = `<div class="end" style="margin:auto;"><div class="tag">Demo complete</div><h2>That's the whole order.</h2><p class="muted">Order to pickup to thank-you note, every time.</p><button class="btn" style="margin-top:1rem;" onclick="restart()">Start again</button></div>`;
+    document.getElementById('explain').textContent = '';
+  }
+  function back() { if (step > 0) { step--; render(); } }
+  function restart() { step = 0; cart = { Gelato: 1 }; spot = null; render(); }
+  render();
+</script>
 </body>
 </html>
