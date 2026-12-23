@@ -80,6 +80,7 @@
     <div class="tabs">
       <button data-tab="listings" class="on">My listings</button>
       <button data-tab="requests">Store requests</button>
+      <button data-tab="offers">Lots to stores</button>
       <button data-tab="specials">Specials</button>
     </div>
 
@@ -105,6 +106,21 @@
       <p class="hint">Confirming takes the units off your listing. Only confirm stock you can deliver.</p>
       <div id="requestsOut"></div>
       <div id="rMsg" class="msg"></div>
+    </div>
+
+    <div id="tab-offers" class="card hidden">
+      <h2>Offer a lot to a store</h2>
+      <p class="hint">The store sees your lot and taps Accept. An accepted lot waits in the store's list until their lab result is Pass before it can be sold or shown on the menu.</p>
+      <div class="row">
+        <div><label for="oStore">Store</label><select id="oStore"></select></div>
+        <div><label for="oStrain">Strain</label><input id="oStrain"></div>
+        <div><label for="oGrams">Grams</label><input id="oGrams" type="number" step="0.5" min="0"></div>
+        <div><label for="oPrice">Price ($)</label><input id="oPrice" type="number" step="0.01" min="0"></div>
+      </div>
+      <button id="oAdd">Send to store</button>
+      <div id="oMsg" class="msg"></div>
+      <h2 style="margin-top:22px">Your lots</h2>
+      <div id="offersOut"></div>
     </div>
 
     <div id="tab-specials" class="card hidden">
@@ -158,7 +174,7 @@ async function startSession(token, name) {
   sessionStorage.setItem(TOKEN_KEY, token);
   $('whoName').textContent = name || '';
   showSignedIn(true);
-  await Promise.all([loadListings(), loadRequests(), loadSpecials(), loadStores()]);
+  await Promise.all([loadListings(), loadRequests(), loadOffers(), loadSpecials(), loadStores()]);
 }
 
 // ---- Sign in and set up
@@ -189,7 +205,7 @@ $('signOut').onclick = async () => {
 // ---- Tabs
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  ['listings', 'requests', 'specials'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+  ['listings', 'requests', 'offers', 'specials'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
 });
 
 // ---- Listings
@@ -264,10 +280,38 @@ async function decideRequest(id, decision) {
 // ---- Specials
 async function loadStores() {
   const stores = await api('/api/grower/stores');
-  $('sStore').innerHTML = stores.length
+  const options = stores.length
     ? stores.map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.state ? ' (' + esc(s.state) + ')' : ''}</option>`).join('')
     : '<option value="">No open stores yet</option>';
+  $('sStore').innerHTML = options;
+  $('oStore').innerHTML = options;
 }
+
+// ---- Lots offered to stores
+async function loadOffers() {
+  const rows = await api('/api/grower/offers');
+  if (!rows.length) { $('offersOut').innerHTML = '<div class="empty">No lots offered yet.</div>'; return; }
+  $('offersOut').innerHTML = `<table><thead><tr><th>Store</th><th>Strain</th><th>Grams</th><th>Price</th><th>Store decision</th></tr></thead><tbody>${rows.map(o => `
+    <tr>
+      <td>${esc(o.storeName)}</td>
+      <td>${esc(o.strain)}</td>
+      <td>${esc(o.quantity)} g</td>
+      <td>${money(o.price)}</td>
+      <td><span class="pill ${o.status === 'accepted' ? 'ok' : (o.status === 'waiting' ? 'wait' : '')}">${esc(o.status)}</span></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+$('oAdd').onclick = async () => {
+  say('oMsg', '');
+  try {
+    await api('/api/grower/offers', { method: 'POST', body: {
+      storeId: $('oStore').value, strain: $('oStrain').value, quantity: $('oGrams').value, price: $('oPrice').value,
+    } });
+    ['oStrain', 'oGrams', 'oPrice'].forEach(id => $(id).value = '');
+    say('oMsg', 'Sent. The store can accept it.', true);
+    await loadOffers();
+  } catch (e) { say('oMsg', e.message); }
+};
 
 async function loadSpecials() {
   const rows = await api('/api/grower/specials');

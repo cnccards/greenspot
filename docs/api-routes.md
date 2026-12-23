@@ -80,6 +80,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/grower/lots` | Public |
 | POST | `/api/grower/lots` | Staff login, permission: stock_edit |
 | POST | `/api/grower/offers` | Public |
+| GET | `/api/grower/offers` | Public |
 | GET | `/api/v1/grower/offers` | Staff login |
 | PUT | `/api/v1/inventory/:id(\#+)/lab` | Staff login, permission: stock_edit |
 | POST | `/api/v1/grower/offers/:id(\#+)/accept` | Staff login, permission: stock_edit |

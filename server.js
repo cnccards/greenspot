@@ -1002,7 +1002,10 @@ app.post('/api/account/orders/:id(\\d+)/reorder', requireAccount, (req, res) => 
 const nextRecordId = list => list.reduce((m, x) => Math.max(m, x.id), 0) + 1;
 const isoOk = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
 
-app.get('/api/v1/growers', requireGreenSpotAdmin, (req, res) => res.json(growers));
+app.get('/api/v1/growers', requireGreenSpotAdmin, (req, res) => res.json(growers.map(g => {
+  const login = growerLogins.find(l => l.growerId === g.id);
+  return { ...g, hasLogin: !!login, loginEmail: login ? login.email : null };
+})));
 
 app.post('/api/v1/growers', requireGreenSpotAdmin, (req, res) => {
   const name = String((req.body || {}).name || '').trim();
@@ -1438,22 +1441,28 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
 });
 
 const offerPosts = createRateLimit({ max: 20, windowMs: 60 * 60 * 1000 });
-app.post('/api/grower/offers', (req, res) => {
+// Growers must sign in. The grower's name comes from their login, not from the form.
+app.post('/api/grower/offers', requireGrower, (req, res) => {
   if (!offerPosts.allow(req.ip || 'local')) return res.status(429).json({ error: 'Too many lots. Try again later.' });
   const b = req.body || {};
   const strain = String(b.strain || '').trim();
-  const grower = String(b.grower || '').trim();
+  const grower = req.grower.name;
   const qty = Number(b.quantity);
   const price = Number(b.price);
   const sid = Number(b.storeId) || defaultStoreId();
   if (!storeById(sid)) return res.status(400).json({ error: 'That store is not on Green Spot.' });
-  if (grower.length < 2 || grower.length > 80) return res.status(400).json({ error: 'Enter the grower name.' });
   if (strain.length < 2 || strain.length > 80) return res.status(400).json({ error: 'Enter the strain.' });
   if (!(qty > 0) || qty > 100000) return res.status(400).json({ error: 'Enter the grams.' });
   if (!(price >= 0) || price > 10000) return res.status(400).json({ error: 'Enter a price.' });
-  const offer = { id: nextGrowerOfferId++, storeId: sid, grower, strain, quantity: qty, price, status: 'waiting', createdAt: new Date().toISOString() };
+  const offer = { id: nextGrowerOfferId++, storeId: sid, growerId: req.grower.id, grower, strain, quantity: qty, price, status: 'waiting', createdAt: new Date().toISOString() };
   growerOffers.push(offer);
+  persist();
   res.status(201).json({ id: offer.id, status: 'waiting' });
+});
+
+// A grower sees their own lot offers and what each store did with them. Store names only.
+app.get('/api/grower/offers', requireGrower, (req, res) => {
+  res.json(growerOffers.filter(o => o.growerId === req.grower.id).slice().reverse().map(o => ({ id: o.id, storeName: storeName(o.storeId), strain: o.strain, quantity: o.quantity, price: o.price, status: o.status })));
 });
 
 app.get('/api/v1/grower/offers', requireAdmin, (req, res) => {
@@ -3054,7 +3063,22 @@ if (isDemoMode()) {
     const passed = (name, detail) => steps.push({ name, ok: true, detail });
 
     try {
-    const offer = await call('POST', '/api/grower/offers', { grower: 'Sample Farm', strain: 'Gelato', quantity: 500, price: 12, storeId: defaultStoreId() });
+    // The demo grower signs in with a fixed demo login. The first run creates it; later runs reuse it.
+    const DEMO_GROWER_EMAIL = 'sample-farm@demo.greenspot.example';
+    const DEMO_GROWER_PASS = 'sample-farm-demo-pass';
+    let growerTok = null;
+    const signIn = await call('POST', '/api/grower/login', { email: DEMO_GROWER_EMAIL, password: DEMO_GROWER_PASS });
+    if (signIn.status === 200) growerTok = signIn.data.token;
+    else {
+      const made = await call('POST', '/api/v1/growers', { name: 'Sample Farm' }, { admin: true });
+      if (made.status !== 201) return failed('Set up the sample grower', made);
+      await call('PUT', `/api/v1/growers/${made.data.id}/approve`, {}, { admin: true });
+      const inv = await call('POST', `/api/v1/growers/${made.data.id}/invite`, {}, { admin: true });
+      const act = await call('POST', '/api/grower/activate', { email: DEMO_GROWER_EMAIL, code: inv.data && inv.data.code, password: DEMO_GROWER_PASS });
+      if (act.status !== 201) return failed('Set up the sample grower', act);
+      growerTok = act.data.token;
+    }
+    const offer = await call('POST', '/api/grower/offers', { strain: 'Gelato', quantity: 500, price: 12, storeId: defaultStoreId() }, { token: growerTok });
     if (offer.status !== 201) return failed('A grower posts 500 g of Gelato', offer);
     passed('A grower posts 500 g of Gelato', 'Waiting for the store to accept');
 

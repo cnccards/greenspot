@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Growers · Green Spot support</title>
+<style>
+  :root { --green:#1f7a4d; --ink:#1d2421; --muted:#667068; --line:#dfe5e0; --bg:#f6f8f6; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 20px; }
+  header strong { font-size:18px; }
+  main { max-width:960px; margin:24px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:18px; }
+  h2 { margin:0 0 6px; font-size:18px; }
+  p.hint { color:var(--muted); margin:4px 0 14px; font-size:14px; line-height:1.5; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input { width:100%; padding:9px 10px; border:1px solid #c9d2cc; border-radius:7px; font-size:15px; }
+  button { background:var(--green); color:#fff; border:0; border-radius:7px; padding:8px 13px; font-size:14px; cursor:pointer; margin-top:10px; }
+  button.secondary { background:#fff; color:var(--ink); border:1px solid #c9d2cc; }
+  button.small { padding:5px 9px; font-size:13px; margin-top:0; }
+  .row { display:grid; grid-template-columns: 1fr auto; gap:10px; align-items:end; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; background:#eef2ef; color:var(--muted); }
+  .pill.ok { background:#e2f3ea; color:var(--green); }
+  .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:16px; background:#fff8e6; border:1px solid #f0d89a; padding:10px 12px; border-radius:8px; margin-top:8px; word-break:break-all; }
+  .msg { min-height:20px; margin-top:10px; font-size:14px; }
+  .msg.err { color:#b3261e; }
+  .msg.good { color:var(--green); }
+  .hidden { display:none; }
+  .empty { color:var(--muted); font-size:14px; padding:10px 0; }
+</style>
+</head>
+<body>
+<header><strong>Growers · Green Spot support</strong></header>
+<main>
+  <div id="noToken" class="card hidden">
+    <h2>Sign in first</h2>
+    <p class="hint">Growers are managed by Green Spot support. Sign in to the staff app as Green Spot support, then come back here.</p>
+    <a href="/app.html">Open the staff app</a>
+  </div>
+
+  <div id="main" class="hidden">
+    <div class="card">
+      <h2>Add a grower</h2>
+      <p class="hint">A new grower is not visible to stores until you approve them. Then you issue a one-time sign-up code and give it to them yourself.</p>
+      <div class="row">
+        <div><label for="newName">Grower name</label><input id="newName" maxlength="80"></div>
+        <button id="addBtn">Add grower</button>
+      </div>
+      <div id="addMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Growers</h2>
+      <div id="growersOut"><div class="empty">Loading…</div></div>
+      <div id="listMsg" class="msg"></div>
+    </div>
+  </div>
+</main>
+
+<script>
+const token = () => sessionStorage.getItem('gsAdminToken') || '';
+const $ = id => document.getElementById(id);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token() };
+  const r = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+function say(id, text, good) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'msg ' + (good ? 'good' : (text ? 'err' : ''));
+}
+
+async function load() {
+  const rows = await api('/api/v1/growers');
+  if (!rows.length) { $('growersOut').innerHTML = '<div class="empty">No growers yet.</div>'; return; }
+  $('growersOut').innerHTML = `<table><thead><tr><th>Grower</th><th>Approval</th><th>Sign-in</th><th></th></tr></thead><tbody>${rows.map(g => `
+    <tr>
+      <td>${esc(g.name)}</td>
+      <td><span class="pill ${g.approved ? 'ok' : ''}">${g.approved ? 'Approved' : 'Not approved'}</span></td>
+      <td>${g.hasLogin ? esc(g.loginEmail) : 'No login yet'}</td>
+      <td class="actions">
+        <button class="small ${g.approved ? 'secondary' : ''}" onclick="setApproved(${g.id}, ${!g.approved})">${g.approved ? 'Unapprove' : 'Approve'}</button>
+        ${g.approved && !g.hasLogin ? `<button class="small" onclick="invite(${g.id})">Issue sign-up code</button>` : ''}
+      </td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+async function setApproved(id, approved) {
+  try {
+    await api(`/api/v1/growers/${id}/approve`, { method: 'PUT', body: { approved } });
+    say('listMsg', approved ? 'Approved. The grower can now be given a sign-up code.' : 'Unapproved. Their listings and sign-in stop working.', true);
+    await load();
+  } catch (e) { say('listMsg', e.message); }
+}
+
+async function invite(id) {
+  try {
+    const d = await api(`/api/v1/growers/${id}/invite`, { method: 'POST', body: {} });
+    const when = new Date(d.expiresAt).toLocaleString();
+    $('listMsg').className = 'msg good';
+    $('listMsg').innerHTML = `Sign-up code (shown once; give it to the grower; expires ${esc(when)}):<div class="code">${esc(d.code)}</div>`;
+  } catch (e) { say('listMsg', e.message); }
+}
+
+$('addBtn').onclick = async () => {
+  say('addMsg', '');
+  try {
+    await api('/api/v1/growers', { method: 'POST', body: { name: $('newName').value } });
+    $('newName').value = '';
+    say('addMsg', 'Added. Approve them below when they are ready.', true);
+    await load();
+  } catch (e) { say('addMsg', e.message); }
+};
+
+if (!token()) { $('noToken').classList.remove('hidden'); }
+else { $('main').classList.remove('hidden'); load().catch(e => say('listMsg', e.message)); }
+</script>
+</body>
+</html>

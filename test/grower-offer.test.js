@@ -21,13 +21,32 @@ const json = (method, path, body, headers = {}) => fetch(base + path, {
   body: body === undefined ? undefined : JSON.stringify(body),
 }).then(async r => ({ status: r.status, body: await r.json() }));
 
-test('a grower lot waits for one tap and stays off the menu', async () => {
-  const made = await json('POST', '/api/grower/offers', { grower: 'North Lot', strain: 'Hidden Gelato', quantity: 200, price: 30 });
+// Approved grower who has set up a login. Returns a Bearer token for their portal.
+async function growerToken(name, email) {
+  const g = await json('POST', '/api/v1/growers', { name }, admin);
+  await json('PUT', `/api/v1/growers/${g.body.id}/approve`, {}, admin);
+  const inv = await json('POST', `/api/v1/growers/${g.body.id}/invite`, {}, admin);
+  const act = await json('POST', '/api/grower/activate', { email, code: inv.body.code, password: 'north-pass-123' });
+  assert.strictEqual(act.status, 201);
+  return act.body.token;
+}
+
+test('a lot offer needs a grower login, and the grower name comes from that login', async () => {
+  const anon = await json('POST', '/api/grower/offers', { grower: 'Nobody', strain: 'Anon Gelato', quantity: 10, price: 5 });
+  assert.strictEqual(anon.status, 401);
+  const t = await growerToken('North Lot', 'north@lot.example');
+  const auth = { Authorization: `Bearer ${t}` };
+  const made = await json('POST', '/api/grower/offers', { grower: 'Someone Else', strain: 'Hidden Gelato', quantity: 200, price: 30 }, auth);
   assert.strictEqual(made.status, 201);
+  const mine = await json('GET', '/api/grower/offers', undefined, auth);
+  const row = mine.body.find(o => o.id === made.body.id);
+  assert.ok(row && row.status === 'waiting');
+  assert.ok(!mine.body.some(o => o.strain === 'Anon Gelato'));
   const pub = await json('GET', '/api/grower/lots');
   assert.ok(!pub.body.some(l => l.strain === 'Hidden Gelato'));
   const waiting = await json('GET', '/api/v1/grower/offers', undefined, admin);
   assert.ok(waiting.body.some(o => o.id === made.body.id));
+  assert.strictEqual(waiting.body.find(o => o.id === made.body.id).grower, 'North Lot');
   const acc = await json('POST', `/api/v1/grower/offers/${made.body.id}/accept`, { metrcTag: '1A4060300000000000000001' }, admin);
   assert.strictEqual(acc.status, 200);
   assert.strictEqual(acc.body.lot.labResult, 'Pending');

@@ -147,3 +147,23 @@ test('a grower can sign out, and the old token stops working', async () => {
   assert.strictEqual((await call('POST', '/api/grower/logout', {}, asGrower(g.token))).status, 200);
   assert.strictEqual((await call('GET', '/api/grower/me', undefined, asGrower(g.token))).status, 401);
 });
+
+test('Green Spot sees which growers have a login, and a grower cannot read the admin list', async () => {
+  const g = await growerWithLogin('Listed Farm', 'listed@farm.example');
+  const all = await call('GET', '/api/v1/growers');
+  const row = all.body.find(x => x.id === g.id);
+  assert.strictEqual(row.hasLogin, true);
+  assert.strictEqual(row.loginEmail, 'listed@farm.example');
+  assert.strictEqual((await call('GET', '/api/v1/growers', undefined, asGrower(g.token))).status, 401);
+});
+
+test('a grower posts a lot to a store from the portal, and sees the store decision', async () => {
+  const g = await growerWithLogin('Lot Farm', 'lot@farm.example');
+  const made = await call('POST', '/api/grower/offers', { strain: 'Portal Lot', quantity: 50, price: 30, storeId: 1 }, asGrower(g.token));
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  const mine = await call('GET', '/api/grower/offers', undefined, asGrower(g.token));
+  assert.strictEqual(mine.body.find(o => o.id === made.body.id).status, 'waiting');
+  await call('POST', `/api/v1/grower/offers/${made.body.id}/accept`, { metrcTag: '1A4060300000000000000002' });
+  const after = await call('GET', '/api/grower/offers', undefined, asGrower(g.token));
+  assert.strictEqual(after.body.find(o => o.id === made.body.id).status, 'accepted');
+});
