@@ -64,11 +64,10 @@
   const STEPS = [
     {
       who: 'Customer', where: 'Menu',
-      explain: 'The customer opens the store menu on their phone and adds a product to their cart.',
+      explain: 'The customer browses the menu by category, looks at the deals, and adds products to the cart.',
       render() {
-        return `<div class="tag">Sample Store · Michigan</div><h2>Menu</h2><p class="muted">Pickup or delivery. Adult-use, 21+.</p>` +
-          PRODUCTS.map(p => `<div class="row"><div><b>${p.name}</b><div class="muted">${p.size}</div></div><div style="text-align:right"><div>${money(p.price)}</div><button class="add ${cart[p.name] ? 'on' : ''}" onclick="toggle('${p.name}')">${cart[p.name] ? 'In cart' : 'Add'}</button></div></div>`).join('') +
-          `<div class="note muted">Cart: ${Object.values(cart).reduce((a, b) => a + b, 0)} item</div>`;
+        return `<div class="tag">Sample Store · Menu</div>` +
+          `<iframe src="/menu.html" title="Sample menu" style="width:100%;height:440px;border:0;border-radius:14px;"></iframe>`;
       },
     },
     {
