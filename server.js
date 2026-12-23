@@ -34,6 +34,7 @@ const { buildSummary, summaryText } = require('./lib/insights');
 const { afterVisit } = require('./lib/after-visit');
 const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
+const { ask: askAssistant, reorderDraft } = require('./lib/assistant');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
 const { timeSample } = require('./lib/switch-time');
@@ -872,6 +873,32 @@ app.get('/api/v1/ai/suggestions', requireAdmin, (req, res) => {
   const stock = inventory.filter(i => !i.storeId || i.storeId === storeId);
   const people = customers.filter(c => !c.storeId || c.storeId === storeId);
   res.json({ ...advise({ inventory: stock, customers: people }), staff: staffReport(offerLog.filter(row => !row.storeId || row.storeId === storeId)) });
+});
+
+// The store assistant. Built-in rules over ONE store's data. Nothing is sent to an outside AI service.
+function assistantContext(req) {
+  const sid = resolveStore(req) || defaultStoreId();
+  return {
+    sid,
+    store: storeById(sid) || {},
+    stock: inventory.filter(i => i.storeId === sid),
+    sales: orders.filter(o => o.storeId === sid),
+    suggestions: advise({ inventory: inventory.filter(i => i.storeId === sid), customers: customers.filter(c => !c.storeId || c.storeId === sid) }).dealSuggestions,
+  };
+}
+
+app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const ctx = assistantContext(req);
+  if (!canSeeStore(req, ctx.sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  const question = String((req.body || {}).question || '').trim().slice(0, 300);
+  if (!question) return res.status(400).json({ error: 'Ask a question' });
+  res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions }) });
+});
+
+app.get('/api/v1/ai/reorder-draft', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const ctx = assistantContext(req);
+  if (!canSeeStore(req, ctx.sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(reorderDraft({ stock: ctx.stock, orders: ctx.sales }));
 });
 
 app.post('/api/v1/ai/offers', requireAdmin, (req, res) => {

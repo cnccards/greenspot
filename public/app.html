@@ -425,6 +425,11 @@
             <tbody id="invBody"></tbody>
           </table>
         </div>
+        <div class="card" style="margin-top:1rem;" id="assistCard">
+          <div class="between"><h3>Ask your store</h3><span class="unit">Built in. Uses only this store's data.</span></div>
+          <div class="row" style="gap:.5rem; margin-top:.5rem;"><input class="input" id="askQ" maxlength="300" placeholder="e.g. What is running low?" aria-label="Question for your store" style="flex:1;" onkeydown="if(event.key==='Enter')askStore()"><button class="btn" onclick="askStore()">Ask</button><button class="btn" onclick="askDraft()">Draft reorder</button></div>
+          <div id="askOut" style="margin-top:.7rem;"></div>
+        </div>
         <div class="card" style="margin-top:1rem;">
           <div class="between"><h3>Reorder suggestions</h3><span class="unit">Based on the last 14 days of sales</span></div>
           <div class="hint">Lots run out in 21 days or less are shown first. Lots awaiting lab results are held.</div>
@@ -1832,6 +1837,24 @@
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Saved ${r.data.updated} category change(s)`);
     loadInventory();
+  }
+  // Ask your store: the built-in assistant, over this store's data only.
+  function renderAsk(d) {
+    const lines = (d.lines || []).map(l => `<li>${esc(l)}</li>`).join('');
+    const draft = d.draft ? `<pre style="white-space:pre-wrap; margin:.5rem 0 0;">${esc(d.draft)}</pre>` : '';
+    $('askOut').innerHTML = `<div><b>${esc(d.answer)}</b></div>${lines ? `<ul style="margin:.4rem 0 0 1.1rem;">${lines}</ul>` : ''}${draft}`;
+  }
+  async function askStore() {
+    const q = $('askQ').value.trim();
+    if (!q) { toast('Type a question first', true); return; }
+    const r = await api('/api/v1/ai/ask' + scopeQ(), { method: 'POST', body: JSON.stringify({ question: q }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    renderAsk(r.data);
+  }
+  async function askDraft() {
+    const r = await api('/api/v1/ai/reorder-draft' + scopeQ());
+    if (!r.ok) { toast(errText(r), true); return; }
+    renderAsk({ answer: r.data.count ? `Reorder draft: ${r.data.count} line(s). Nothing was sent.` : 'Nothing needs a reorder right now.', lines: r.data.lines, draft: r.data.text });
   }
   // Shop menu: a category for each lab-passed lot, the store's deals, and its address. One store at a time.
   const MENU_CATS = ['Flower', 'Pre-Rolls', 'Vapes', 'Edibles', 'Concentrates', 'Tinctures'];
