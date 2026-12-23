@@ -214,3 +214,54 @@ test('cash change and pickup limits work over HTTP', async () => {
   await call('PUT', '/api/v1/stores/1/hours', { text: WEEK, capacityPerSlot: null });
   assert.strictEqual((await call('GET', '/api/v1/stores/1/hours')).body.capacityPerSlot, null);
 });
+
+test('an online pickup needs a listed time, a full slot is refused, and a cancelled booking frees it', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Test Store', state: 'MI' });
+  const ALL_DAY = 'Sun 00:00-23:59\nMon 00:00-23:59\nTue 00:00-23:59\nWed 00:00-23:59\nThu 00:00-23:59\nFri 00:00-23:59\nSat 00:00-23:59';
+  assert.strictEqual((await call('PUT', '/api/v1/stores/1/hours', { text: ALL_DAY, capacityPerSlot: 1 })).status, 200);
+  const shopper = async () => {
+    const acc = { name: 'Shopper', email: `slot-${Math.random().toString(36).slice(2)}@example.com`, phone: '555-0100', password: 'correct horse battery', ageConfirmed: true };
+    const reg = await call('POST', '/api/account/register', acc, { 'Content-Type': 'application/json' });
+    assert.strictEqual(reg.status, 201);
+    return { Authorization: 'Bearer ' + reg.body.token, 'Content-Type': 'application/json' };
+  };
+  const slots = (await (await fetch(base + '/api/v1/public/stores/1/pickup-slots')).json()).slots;
+  const pick = slots[0].at;
+  const a = await shopper(), b = await shopper();
+
+  const noTime = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, a);
+  assert.strictEqual(noTime.status, 409, 'a store with hours needs a time from the list');
+  const offList = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1, pickupTime: '2001-01-01T00:00:00Z' }, a);
+  assert.strictEqual(offList.status, 409);
+
+  const first = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1, pickupTime: pick }, a);
+  assert.strictEqual(first.status, 201, first.text);
+  assert.strictEqual(first.body.pickupAt, new Date(pick).toISOString());
+  assert.ok(first.body.pickupLabel, 'the label is shown to staff');
+
+  const full = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1, pickupTime: pick }, b);
+  assert.strictEqual(full.status, 409, 'the slot is full at one pickup');
+  const after = (await (await fetch(base + '/api/v1/public/stores/1/pickup-slots')).json()).slots;
+  assert.ok(!after.some(s => s.at === pick), 'the full slot is off the list');
+
+  const cancel = await call('POST', `/api/account/orders/${first.body.id}/cancel`, {}, a);
+  assert.strictEqual(cancel.status, 200, cancel.text);
+  const freed = await (await fetch(base + '/api/v1/public/stores/1/pickup-slots')).json();
+  assert.ok(freed.slots.some(s => s.at === pick), 'a cancelled booking frees the slot');
+  await call('PUT', '/api/v1/stores/1/hours', { text: '' });
+});
+
+test('the payment report counts a split sale under each method it used', () => {
+  const { groupedSales } = require('../lib/reports');
+  const orders = [
+    { id: 1, status: 'completed', createdAt: '2026-12-23T15:00:00Z', items: [{ strain: 'A', grams: 7, price: 30 }], subtotal: 30, discount: 0, total: 30, paymentMethod: 'split', payment: { splits: [{ method: 'cash', amount: 10 }, { method: 'pin_debit', amount: 20 }] } },
+    { id: 2, status: 'completed', createdAt: '2026-12-23T16:00:00Z', items: [{ strain: 'A', grams: 3.5, price: 10 }], subtotal: 10, discount: 0, total: 10, paymentMethod: 'cash' },
+  ];
+  const rep = groupedSales(orders, { by: 'payment' });
+  const byName = Object.fromEntries(rep.rows.map(r => [r.group, r]));
+  assert.strictEqual(byName.cash.sales, 2, 'cash appears on the split and the cash sale');
+  assert.strictEqual(byName.pin_debit.sales, 1);
+  assert.strictEqual(byName.cash.revenue, 20);
+  assert.strictEqual(byName.pin_debit.revenue, 20);
+  assert.strictEqual(rep.total, 40, 'the total is not double counted');
+});

@@ -412,6 +412,7 @@
         <div>
           <div class="spot">Spot ${o.spotNumber}</div>
           <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
+          ${o.pickupLabel ? `<div class="muted">Pick up ${esc(o.pickupLabel)}</div>` : ''}
           <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
         </div>
         ${o.pickupType === 'curbside' && open ? `<button class="btn small" onclick="imHere(${o.id})">I'm parked</button>` : ''}

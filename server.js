@@ -2525,6 +2525,7 @@ const publicOrder = o => ({
   id: o.id, spotNumber: o.spotNumber, status: o.status, arrived: !!o.arrived,
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
+  pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null,
 });
 
 app.get('/api/account/orders', requireAccount, (req, res) => {
