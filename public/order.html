@@ -90,6 +90,7 @@
       <div id="ageRow" class="hidden" style="margin-top:.7rem;">
         <label style="display:flex; gap:.5rem; align-items:flex-start; color:var(--ink);">
           <input type="checkbox" id="age" style="width:auto; margin-top:.2rem;"> I confirm I am 21 or older.
+          <label style="display:flex; gap:.5rem; font-size:.9rem; margin-top:.5rem;"><input type="checkbox" id="marketing" style="width:auto; margin-top:.2rem;"> Email me store news and offers. Optional, and you can change it later.</label>
         </label>
       </div>
       <p class="err" id="authErr"></p>
@@ -201,7 +202,7 @@
     const email = $('email').value.trim();
     const password = $('password').value;
     const r = mode === 'up'
-      ? await call('/api/account/register', { method: 'POST', body: JSON.stringify({ name: $('name').value.trim(), phone: $('phone').value.trim(), email, password, ageConfirmed: $('age').checked }) })
+      ? await call('/api/account/register', { method: 'POST', body: JSON.stringify({ name: $('name').value.trim(), phone: $('phone').value.trim(), email, password, ageConfirmed: $('age').checked, marketing: $('marketing').checked }) })
       : await call('/api/account/login', { method: 'POST', body: JSON.stringify({ email, password }) });
     $('authBtn').disabled = false;
     if (!r.ok) { $('authErr').textContent = errOf(r); return; }
