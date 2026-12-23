@@ -136,7 +136,7 @@
       <p>The store writes one note: a thank you, a discount, or their own words. When they park, the floor is still one number and one button.</p>
       <div class="btns">
         <a class="btn primary" href="#lots">See the lot</a>
-        <a class="btn ghost" href="/demo-walkthrough.html">See it in action</a>
+        <button class="btn ghost" type="button" onclick="openDemo()">See it in action</button>
         <a class="btn ghost" href="/request-demo.html">Request a demo</a>
         <a class="btn ghost" href="/order.html">Try the customer visit</a>
       </div>
@@ -314,5 +314,29 @@ Next time: Next eighth of the same thing is $5 off.</pre>
     }
     loadLots();
   </script>
+
+<div id="demoDialog" hidden style="position:fixed;inset:0;background:rgba(10,20,15,.55);display:grid;place-items:center;z-index:9999;">
+  <div style="background:#fff;color:#14201a;border-radius:18px;padding:1.4rem;width:min(380px,calc(100% - 2rem));font-family:system-ui,sans-serif;box-shadow:0 20px 50px rgba(0,0,0,.25);">
+    <h2 style="margin:0 0 .3rem;font-size:1.25rem;">See it in action</h2>
+    <p style="margin:0 0 1rem;color:#5d7266;font-size:.95rem;">Enter the demo password to see a customer order and pickup, start to finish.</p>
+    <form id="demoForm">
+      <input id="demoPw" type="password" placeholder="Demo password" autocomplete="current-password" required style="width:100%;box-sizing:border-box;padding:.7rem;font-size:1rem;border:1px solid #b9c7bf;border-radius:10px;">
+      <button type="submit" style="margin-top:.8rem;width:100%;padding:.75rem;font-size:1rem;border:0;border-radius:10px;background:#1f6b47;color:#fff;">Open the demo</button>
+      <div id="demoMsg" style="color:#a33;font-size:.9rem;min-height:1.2rem;margin-top:.5rem;"></div>
+    </form>
+    <p style="margin:.6rem 0 0;font-size:.9rem;">No password? <a href="/request-demo.html" style="color:#1f6b47;font-weight:600;">Request a demo</a></p>
+    <button type="button" onclick="closeDemo()" style="margin-top:.6rem;background:none;border:0;color:#5d7266;font-size:.9rem;cursor:pointer;">Close</button>
+  </div>
+</div>
+<script>
+  function openDemo() { document.getElementById('demoDialog').hidden = false; document.getElementById('demoPw').focus(); }
+  function closeDemo() { document.getElementById('demoDialog').hidden = true; }
+  document.getElementById('demoForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const res = await fetch('/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('demoPw').value }) });
+    if (res.ok) { location.href = '/demo-walkthrough.html'; return; }
+    document.getElementById('demoMsg').textContent = 'Wrong password. Request a demo if you do not have one.';
+  });
+</script>
 </body>
 </html>

@@ -65,6 +65,7 @@ test('the demo runs one whole order from start to finish', async () => {
 
 test('the landing page offers See it in action and Request a demo', () => {
   const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  assert.match(html, /href="\/demo-walkthrough\.html">See it in action/);
+  assert.match(html, />See it in action</);
+  assert.match(html, /id="demoForm"/);
   assert.match(html, /href="\/request-demo\.html">Request a demo/);
 });
