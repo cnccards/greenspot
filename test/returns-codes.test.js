@@ -118,3 +118,30 @@ test('growers see a store\'s product codes only when the store has chosen to sha
   await call('PUT', '/api/v1/stores/1/grower-codes', { shared: false });
   assert.strictEqual((await call('GET', '/api/grower/store-products?storeId=1', undefined, h)).status, 403, 'turning it off hides the codes again');
 });
+
+test('a card refund is recorded once, with the terminal approval code, and a cash refund has nothing to record', async () => {
+  const sold = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 7 }], paymentMethod: 'cash' });
+  assert.strictEqual(sold.status, 200, sold.text);
+  const cardReturn = await call('POST', `/api/v1/orders/${sold.body.id}/return`, { reason: 'Card refund test return', refundMethod: 'card' });
+  assert.strictEqual(cardReturn.status, 201);
+  assert.strictEqual(cardReturn.body.cardRefundDone, false);
+  assert.strictEqual((await call('PUT', `/api/v1/returns/${cardReturn.body.id}/card-refund`, { approvalCode: 'no' })).status, 400);
+  const done = await call('PUT', `/api/v1/returns/${cardReturn.body.id}/card-refund`, { approvalCode: 'rf99ab' });
+  assert.strictEqual(done.status, 200);
+  assert.strictEqual(done.body.cardRefundDone, true);
+  assert.strictEqual(done.body.cardRefundRef, 'RF99AB');
+  assert.strictEqual((await call('PUT', `/api/v1/returns/${cardReturn.body.id}/card-refund`, { approvalCode: 'RF99AB' })).status, 409, 'recorded only once');
+
+  const cashSale = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' });
+  const cashReturn = await call('POST', `/api/v1/orders/${cashSale.body.id}/return`, { reason: 'Cash refund test return', refundMethod: 'cash' });
+  assert.strictEqual((await call('PUT', `/api/v1/returns/${cashReturn.body.id}/card-refund`, { approvalCode: 'RF99AB' })).status, 409);
+});
+
+test('a return can name the lines that come back, and cannot name a line that is not on the sale', async () => {
+  const sold = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }, { sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' });
+  assert.strictEqual(sold.status, 200, sold.text);
+  assert.strictEqual((await call('POST', `/api/v1/orders/${sold.body.id}/return`, { reason: 'Wrong line test', refundMethod: 'cash', items: [{ line: 7, grams: 3.5 }] })).status, 409);
+  const one = await call('POST', `/api/v1/orders/${sold.body.id}/return`, { reason: 'Just the second unit', refundMethod: 'cash', items: [{ line: 1, grams: 3.5 }] });
+  assert.strictEqual(one.status, 201, one.text);
+  assert.strictEqual(one.body.lines[0].line, 1);
+});

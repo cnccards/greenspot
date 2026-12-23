@@ -265,3 +265,14 @@ test('the payment report counts a split sale under each method it used', () => {
   assert.strictEqual(byName.pin_debit.revenue, 20);
   assert.strictEqual(rep.total, 40, 'the total is not double counted');
 });
+
+test('a dated closure such as a holiday closes that day, and the rest of the week is unchanged', () => {
+  const { hours } = parseHoursText(WEEK + '\n2026-12-25 closed');
+  assert.ok(hours.some(h => h.date === '2026-12-25'));
+  assert.strictEqual(isOpenAt(hours, new Date('2026-12-25T16:00:00Z'), MI), false, 'closed on the 25th, 11am in Michigan');
+  assert.strictEqual(isOpenAt(hours, new Date('2026-12-26T16:00:00Z'), MI), true, 'open the day after');
+  assert.ok(!pickupSlots(hours, MI, new Date('2026-12-24T15:00:00Z')).some(s => require('../lib/hours').dateKey(new Date(s.at), MI) === '2026-12-25'), 'no pickup slots on the closed day, in Michigan time');
+  assert.strictEqual(hoursToText(hours).split('\n').slice(-1)[0], '2026-12-25 closed');
+  assert.ok(parseHoursText('2026-12-25 open').error, 'only closed works for a date');
+  assert.ok(parseHoursText('2026-12-25 closed\n2026-12-25 closed').error, 'no date twice');
+});

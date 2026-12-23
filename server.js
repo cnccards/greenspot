@@ -61,7 +61,7 @@ const { createFileStore } = require('./lib/file-store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 const { normalizeSplits, resolveRest, splitMatchesTotal } = require('./lib/split');
 const { computeReturn, reasonError } = require('./lib/returns');
-const { parseHoursText, hoursToText, hasHours, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ } = require('./lib/hours');
+const { parseHoursText, hoursToText, hasHours, hasClosures, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ } = require('./lib/hours');
 
 const round2 = n => Math.round(n * 100) / 100;
 
@@ -749,7 +749,7 @@ app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_mana
       capacity = n;
     }
   }
-  st.hours = hasHours(parsed.hours) ? parsed.hours : null;
+  st.hours = hasHours(parsed.hours) || hasClosures(parsed.hours) ? parsed.hours : null;
   st.timezone = tz;
   st.pickupCapacity = capacity;
   auditRecord('store_settings', { storeId: st.id, by: who(req), summary: 'Store hours updated', details: { hours: hoursToText(st.hours), timezone: tz, capacityPerSlot: capacity } });
@@ -987,11 +987,28 @@ app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('sell'), (
   const out = computeReturn(o, b.items, saleReturns);
   if (out.error) return res.status(409).json({ error: out.error });
   const now = new Date().toISOString();
-  const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, by: who(req), at: now, date: now.slice(0, 10) };
+  const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, cardRefundDone: b.refundMethod === 'card' ? false : null, by: who(req), at: now, date: now.slice(0, 10) };
   saleReturns.push(rec);
   auditRecord('sale_return', { storeId: o.storeId, by: who(req), summary: `Sale ${o.id} returned: $${out.refundAmount.toFixed(2)} refunded by ${b.refundMethod}. Not put back on the shelf.`, details: { returnId: rec.id, orderId: o.id, refundAmount: out.refundAmount, refundMethod: b.refundMethod, lines: out.lines.map(l => ({ sku: l.sku, grams: l.grams })) } });
   persist();
   res.status(201).json({ ...rec, note: b.refundMethod === 'card' ? 'Refund the card on the store terminal. Green Spot does not move card money.' : null });
+});
+
+// A card refund is done on the store's terminal. Staff record the refund's approval code here once it is done.
+app.put('/api/v1/returns/:id(\\d+)/card-refund', requireAdmin, requirePerm('sell'), (req, res) => {
+  const r = saleReturns.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!r) return res.status(404).json({ error: 'Return not found' });
+  if (r.refundMethod !== 'card') return res.status(409).json({ error: 'This refund was made in cash. Nothing to record on the terminal.' });
+  if (r.cardRefundDone) return res.status(409).json({ error: 'This card refund is already recorded' });
+  const code = String((req.body || {}).approvalCode || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,12}$/.test(code)) return res.status(400).json({ error: 'Enter the approval code the terminal printed for the refund' });
+  r.cardRefundDone = true;
+  r.cardRefundRef = code;
+  r.cardRefundAt = new Date().toISOString();
+  r.cardRefundBy = who(req);
+  auditRecord('sale_return', { storeId: r.storeId, by: who(req), summary: `Card refund for return ${r.id} recorded on the terminal`, details: { returnId: r.id, orderId: r.orderId, refundAmount: r.refundAmount } });
+  persist();
+  res.json(r);
 });
 
 app.get('/api/v1/returns', requireAdmin, requirePerm('sell'), (req, res) => {

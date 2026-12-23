@@ -32,6 +32,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | PUT | `/api/v1/data/demo` | Staff login, permission: sample_data_manage |
 | POST | `/api/v1/checkout` | Staff login, permission: sell |
 | POST | `/api/v1/orders/:id(\#+)/return` | Staff login, permission: sell |
+| PUT | `/api/v1/returns/:id(\#+)/card-refund` | Staff login, permission: sell |
 | GET | `/api/v1/returns` | Staff login, permission: sell |
 | GET | `/api/v1/orders` | Staff login |
 | GET | `/api/v1/orders/:id(\#+)/receipt` | Staff login |
