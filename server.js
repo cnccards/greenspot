@@ -106,7 +106,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers, uptimeDays: uptimeDays.export(),
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers, demoRequests, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
   };
 }
@@ -137,6 +137,7 @@ function restore(s) {
   platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
   growerOffers = s.growerOffers || [];
+  demoRequests = s.demoRequests || [];
   uptimeDays = createUptimeHistory(s.uptimeDays || {});
   staffSessions = s.staffSessions || [];
   const c = s.counters || {};
@@ -335,6 +336,7 @@ let cashCloses = [];                      // end-of-day cash counts: { storeId, 
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let growerOffers = [];
+let demoRequests = [];
 let nextGrowerOfferId = 1;
 let nextQueueId = 1;
 let supportIssues = [];                  // store questions and problems for Green Spot CS: { id, storeId, subject, status, messages }
@@ -2401,6 +2403,23 @@ async function closeStorage() {
 // Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
 // Loaded in memory first; initStorage() replaces it with saved data if any exists.
 if (isDemoMode() || process.env.DEMO_DATA !== 'off') loadDemoRecords();
+
+// Landing page "Request a demo" form. Saves the request for Green Spot to follow up.
+app.post('/api/v1/demo-requests', (req, res) => {
+  const b = req.body || {};
+  const clean = v => String(v || '').trim().slice(0, 200);
+  const name = clean(b.name), store = clean(b.store), contact = clean(b.contact), note = clean(b.note);
+  if (name.length < 2) return res.status(400).json({ error: 'Add your name' });
+  if (store.length < 2) return res.status(400).json({ error: 'Add your store name' });
+  if (contact.length < 5) return res.status(400).json({ error: 'Add an email or phone number to reach you' });
+  const item = { id: demoRequests.length + 1, at: new Date().toISOString(), name, store, contact, note };
+  demoRequests.push(item);
+  persist();
+  res.status(201).json({ ok: true, message: 'Thanks. Green Spot will reach out to set up a demo.' });
+});
+app.get('/api/v1/cs/demo-requests', requireGreenSpotAdmin, (req, res) => {
+  res.json({ requests: [...demoRequests].reverse() });
+});
 
 // Demo site only: runs one order from start to finish through the real routes, on sample data.
 // The staff token is read on the server and never sent to the browser.
