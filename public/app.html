@@ -1357,8 +1357,8 @@
     if (afterKind === 'custom') text = (line || 'Write the note.').split('ITEM').join(item);
     else if ((afterKind === 'discount' || afterKind === 'both') && !line) text = 'Write the discount in one line.';
     else if (afterKind === 'discount') text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nNext time: ${line}`;
-    else if (afterKind === 'both') text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nIf it goes on special, we'll tell you.\n\nNext time: ${line}`;
-    else text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nIf it goes on special, we'll tell you.${line ? '\n\n' + line : ''}`;
+    else if (afterKind === 'both') text = `Thanks for coming by.\n\nYou picked up ${item}.\n\nNext time: ${line}`;
+    else text = `Thanks for coming by.\n\nYou picked up ${item}.${line ? '\n\n' + line : ''}`;
     $('afterPreview').textContent = text;
   }
   async function saveThanks() {
