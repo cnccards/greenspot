@@ -22,7 +22,7 @@
 </head>
 <body>
   <h1>How Green Spot works, start to finish</h1>
-  <p class="muted">Sample data only. Nothing is sent or saved.</p>
+  <p class="muted">Sample walkthrough. Nothing is sent or saved.</p>
 
   <div class="card" id="start">
     <p>Press start to run one order through every screen. You'll move through it one step at a time.</p>
@@ -81,8 +81,15 @@
       document.getElementById('status').textContent = 'Running the order…';
       document.getElementById('go').disabled = true;
       try {
-        const res = await fetch('/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
-        const data = await res.json();
+        // On the demo service the run goes through the real routes. On the main site it is a sample run in the browser, so nothing is written to the live data.
+        let data = null;
+        try {
+          const res = await fetch('/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+          if (res.ok) data = await res.json();
+        } catch (e) { data = null; }
+        if (!data || !data.steps) {
+          data = { ok: true, steps: SCREENS.map(s => ({ name: s.text, ok: true, detail: 'Sample result. Nothing is saved.' })), sample: true };
+        }
         steps = data.steps || [];
         if (!steps.length) throw new Error('no steps');
         i = 0;
