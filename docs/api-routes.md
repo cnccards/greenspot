@@ -32,6 +32,8 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/v1/orders/:id(\#+)/receipt` | Staff login |
 | POST | `/api/v1/compliance/check` | Staff login |
 | GET | `/api/v1/ai/suggestions` | Staff login |
+| GET | `/api/v1/phone-ai/status` | Staff login, permission: reports_view |
+| POST | `/api/v1/phone-ai/ask` | Staff login, permission: reports_view |
 | POST | `/api/v1/ai/ask` | Staff login, permission: reports_view |
 | GET | `/api/v1/purchase-orders` | Staff login, permission: reports_view |
 | POST | `/api/v1/purchase-orders` | Staff login, permission: stock_edit |
@@ -116,6 +118,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | PUT | `/api/v1/store` | Staff login, permission: stores_manage |
 | POST | `/api/account/register` | Public |
 | POST | `/api/account/login` | Public |
+| PUT | `/api/account/preferences` | Public |
 | POST | `/api/account/logout` | Public |
 | GET | `/api/account/me` | Public |
 | GET | `/api/account/orders` | Public |

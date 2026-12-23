@@ -35,6 +35,7 @@ const { afterVisit } = require('./lib/after-visit');
 const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
+const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
 const { timeSample } = require('./lib/switch-time');
@@ -321,7 +322,9 @@ let nextAccountId = 1;
 // One deployment per dispensary. The company can hold several stores; each store has its own state,
 // stock and sales. Staff logins and the company name are set up once, on first run.
 let company = null;                       // { name, createdAt }; null until setup is done
-const DEFAULT_FEATURES = { delivery: false, stateTracking: false, medical: false };
+const DEFAULT_FEATURES = { delivery: false, stateTracking: false, medical: false, phoneAi: false };
+// Which payment methods a store takes. Owners narrow this per store; all methods are on by default.
+const acceptsMethod = (storeId, method) => (((storeById(storeId) || {}).paymentMethods) || PAYMENT_METHODS).includes(method);
 let stores = [{ id: 1, name: 'Main store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } }];
 let staff = [];                           // { id, name, email, role, passwordHash, disabled, createdAt }
 let staffSessions = [];                   // { staffId, tokenHash, expiresAt }
@@ -381,7 +384,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
@@ -738,6 +741,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (!PAYMENT_METHODS.includes(method)) {
     return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
   }
+  if (!acceptsMethod(sid, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
   const paid = charge({ method, payment: (req.body || {}).payment });
   if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // Every sale checks the customer's ID before anything is taken from stock.
@@ -889,6 +893,24 @@ function assistantContext(req) {
     suggestions: advise({ inventory: inventory.filter(i => i.storeId === sid), customers: customers.filter(c => !c.storeId || c.storeId === sid) }).dealSuggestions,
   };
 }
+
+// Phone answering: off unless the store has the phoneAi feature. No voice provider is connected yet.
+app.get('/api/v1/phone-ai/status', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json({ storeId: sid, enabled: featureOn(sid, 'phoneAi'), connected: false, note: 'No voice provider is connected yet.' });
+});
+
+app.post('/api/v1/phone-ai/ask', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  if (!featureOn(sid, 'phoneAi')) return res.status(409).json({ error: 'Phone answering is switched off for this store' });
+  const question = String((req.body || {}).question || '').trim().slice(0, 300);
+  if (!question) return res.status(400).json({ error: 'Ask a question' });
+  const menu = inventory.filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
+    .map(i => ({ name: i.strain || i.sku, price: i.price }));
+  res.json({ say: phoneAnswer({ question, store: storeById(sid) || {}, menu, deals: (storeById(sid) || {}).deals || [] }) });
+});
 
 app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const ctx = assistantContext(req);
@@ -1272,6 +1294,11 @@ function applyStoreFields(st, body) {
   if (body.address !== undefined) {
     if (typeof body.address !== 'string' || body.address.length > 120) return 'Address must be 120 characters or less';
     st.address = body.address.trim();
+  }
+  if (body.paymentMethods !== undefined) {
+    const list = body.paymentMethods;
+    if (!Array.isArray(list) || !list.length || list.some(m => !PAYMENT_METHODS.includes(m))) return `Pick at least one payment method: ${PAYMENT_METHODS.join(', ')}`;
+    st.paymentMethods = [...new Set(list)];
   }
   if (typeof body.thanksLine === 'string') {
     const line = body.thanksLine.trim();
@@ -1904,7 +1931,7 @@ function startSession(accountId) {
 }
 
 app.post('/api/account/register', (req, res) => {
-  const { name, email, phone, password, ageConfirmed } = req.body || {};
+  const { name, email, phone, password, ageConfirmed, marketing } = req.body || {};
   const rules = storeRules(stores.find(st => salesOpen(st)) || stores[0]);
   if (!rules.configured) return res.status(409).json({ error: 'Online accounts are not open yet. A store needs to set its state first.' });
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
@@ -1917,7 +1944,7 @@ app.post('/api/account/register', (req, res) => {
 
   const customer = {
     id: nextCustomerId++, name: name.trim(), phone: typeof phone === 'string' ? phone.trim() : '',
-    loyaltyPoints: 0, lastVisit: null, pastPurchases: [],
+    loyaltyPoints: 0, lastVisit: null, pastPurchases: [], marketingOptIn: marketing === true,
   };
   customers.push(customer);
   const account = {
@@ -1941,6 +1968,16 @@ app.post('/api/account/login', (req, res) => {
   signInThrottle.clear(throttleKey(req, email));
   const customer = customers.find(c => c.id === account.customerId);
   res.json({ token: startSession(account.id), name: customer ? customer.name : '' });
+});
+
+// Customers choose whether they agree to marketing email. Campaign drafts only count customers who said yes.
+app.put('/api/account/preferences', requireAccount, (req, res) => {
+  const customer = customers.find(c => c.id === req.account.customerId);
+  if (!customer) return res.status(404).json({ error: 'Account not found' });
+  if (typeof (req.body || {}).marketing !== 'boolean') return res.status(400).json({ error: 'marketing must be true or false' });
+  customer.marketingOptIn = req.body.marketing;
+  persist();
+  res.json({ marketing: customer.marketingOptIn });
 });
 
 app.post('/api/account/logout', requireAccount, (req, res) => {
@@ -2122,6 +2159,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (!o.items || !o.items.length) return res.status(400).json({ error: 'This spot has no items. Ring it up in the register instead.' });
   const method = (req.body && req.body.paymentMethod) || 'cash';
   if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
   const paid = charge({ method, payment: (req.body || {}).payment });
   if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // The customer's ID is checked at every handover, before the order is given out.

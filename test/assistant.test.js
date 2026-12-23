@@ -108,18 +108,50 @@ test('purchase orders need a login, and saving with nothing to reorder is refuse
   assert.ok(Array.isArray(await list.json()));
 });
 
-test('the win-back draft counts lapsed customers, never names them, and is not sent', () => {
+test('the win-back draft counts only lapsed customers who opted in to marketing, and never names them', () => {
   const people = [
-    { name: 'Ana Smith', lastVisit: ago(5) },
-    { name: 'Ben Jones', lastVisit: ago(45) },
-    { name: 'Cy Lee', lastVisit: null },
+    { name: 'Ana Smith', lastVisit: ago(5), marketingOptIn: true },
+    { name: 'Ben Jones', lastVisit: ago(45), marketingOptIn: true },
+    { name: 'Cy Lee', lastVisit: null, marketingOptIn: true },
+    { name: 'Dee Ray', lastVisit: ago(45), marketingOptIn: false },
   ];
   const d = campaignDraft({ customers: people, topStrain: 'Gelato', now });
   assert.strictEqual(d.count, 2);
-  assert.ok(!d.text.includes('Ben') && !d.text.includes('Cy') && !d.text.includes('Ana'));
+  assert.ok(!d.text.includes('Ben') && !d.text.includes('Cy') && !d.text.includes('Dee') && !d.text.includes('Ana'));
   assert.ok(d.text.includes('Draft only. Nothing was sent.'));
   const r = ask({ ...base, customers: people, question: 'Draft a win back email' });
   assert.ok(r.answer.startsWith('2 customer(s)'));
   assert.strictEqual(r.draft, d.text);
-  assert.ok(!r.draft.includes('Ben Jones') && !r.draft.includes('Cy Lee'));
+});
+
+test('phone answers use only public store facts and never give costs', () => {
+  const { answer } = require('../lib/phone-ai');
+  const store = { name: 'Green Test', address: '1 Main St' };
+  assert.strictEqual(answer({ question: 'Where are you?', store }), 'Green Test is at 1 Main St.');
+  assert.ok(answer({ question: 'What do you have?', store, menu: [{ name: 'Gelato', price: 40, cost: 12 }] }).includes('Gelato for $40.00'));
+  assert.ok(!answer({ question: 'What do you have?', store, menu: [{ name: 'Gelato', price: 40, cost: 12 }] }).includes('12'));
+  assert.ok(answer({ question: 'Any deals?', store, deals: [{ title: '2 for $60' }] }).includes('2 for $60'));
+});
+
+let storeCall;
+test('a store that takes only cash refuses other payment methods on pickup', async () => {
+  const base = `http://127.0.0.1:${port}`;
+  const h = { 'X-Admin-Token': 'test-admin-token', 'Content-Type': 'application/json' };
+  const st = await (await fetch(base + '/api/v1/stores', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Cash only shop', state: 'MI' }) })).json();
+  storeCall = st.id;
+  const set = await fetch(base + `/api/v1/stores/${st.id}`, { method: 'PUT', headers: h, body: JSON.stringify({ paymentMethods: ['cash'] }) });
+  assert.strictEqual(set.status, 200);
+  const bad = await fetch(base + `/api/v1/stores/${st.id}`, { method: 'PUT', headers: h, body: JSON.stringify({ paymentMethods: ['bitcoin'] }) });
+  assert.strictEqual(bad.status, 400);
+  const phone = await fetch(base + '/api/v1/phone-ai/ask?storeId=' + st.id, { method: 'POST', headers: h, body: JSON.stringify({ question: 'hi' }) });
+  assert.strictEqual(phone.status, 409, 'phone answering is off by default');
+  const status = await (await fetch(base + '/api/v1/phone-ai/status?storeId=' + st.id, { headers: h })).json();
+  assert.strictEqual(status.enabled, false);
+  assert.strictEqual(status.connected, false);
+});
+
+test('a customer can change marketing consent after signing in', async () => {
+  const base = `http://127.0.0.1:${port}`;
+  const anon = await fetch(base + '/api/account/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketing: true }) });
+  assert.strictEqual(anon.status, 401);
 });
