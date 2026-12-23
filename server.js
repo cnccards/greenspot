@@ -1106,6 +1106,11 @@ function decideWholesale(r, d) {
   if (d === 'confirm') {
     if (!l || l.unitsAvailable < r.units) return { status: 409, error: 'Not enough units left on this listing' };
     l.unitsAvailable -= r.units;
+    // The units arrive in the store's stock as a lot. Like a grower offer, it waits for a Pass lab result before any sale.
+    const grower = (growers.find(g => g.id === l.growerId) || {}).name || 'Grower';
+    const lot = { id: nextInventoryId++, storeId: r.storeId, sku: 'WHL-' + r.id, strain: l.strain, quantity: r.units * l.unitGrams, price: l.pricePerUnit, notes: 'Wholesale from ' + grower, thc: null, labResult: 'Pending', category: 'Flower', grower, metrcTag: null, wholesaleRequestId: r.id };
+    inventory.push(lot);
+    r.lotId = lot.id;
   }
   r.status = d === 'confirm' ? 'confirmed' : 'declined';
   r.decidedAt = new Date().toISOString();

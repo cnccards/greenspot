@@ -78,6 +78,12 @@ test('a grower posts a listing, a store asks for units, and the grower confirms'
   assert.strictEqual(listing.body.find(l => l.id === posted.body.id).unitsAvailable, 6);
   const again = await call('PUT', `/api/grower/requests/${req.body.id}/decision`, { decision: 'decline' }, asGrower(g.token));
   assert.strictEqual(again.status, 409);
+  const stock = await call('GET', '/api/v1/inventory?storeId=1');
+  const units = stock.body.find(x => x.sku === `WHL-${req.body.id}`);
+  assert.ok(units, 'confirmed units arrive as a lot in store stock');
+  assert.strictEqual(units.quantity, 4 * 3.5);
+  assert.strictEqual(units.labResult, 'Pending', 'no sale until the lab says Pass');
+  assert.strictEqual(units.price, 22);
 });
 
 test('growers see and change only their own listings and requests', async () => {
@@ -166,4 +172,18 @@ test('a grower posts a lot to a store from the portal, and sees the store decisi
   await call('POST', `/api/v1/grower/offers/${made.body.id}/accept`, { metrcTag: '1A4060300000000000000002' });
   const after = await call('GET', '/api/grower/offers', undefined, asGrower(g.token));
   assert.strictEqual(after.body.find(o => o.id === made.body.id).status, 'accepted');
+});
+
+test('the grower portal, grower post page, and Green Spot grower screen are served', async () => {
+  for (const [path, title] of [['/grower-portal.html', 'Grower portal'], ['/grower-admin.html', 'Growers']]) {
+    const r = await fetch(base + path);
+    assert.strictEqual(r.status, 200, path);
+    assert.ok((await r.text()).includes(title), path);
+  }
+});
+
+test('the old grower post page is still behind the demo password', async () => {
+  const r = await fetch(base + '/grower.html', { redirect: 'manual' });
+  assert.strictEqual(r.status, 302);
+  assert.ok((r.headers.get('location') || '').includes('demo-login'));
 });
