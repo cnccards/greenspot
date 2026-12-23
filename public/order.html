@@ -125,6 +125,10 @@
         <div class="row" style="gap:.4rem;"><input class="input" id="addrCity" placeholder="City" autocomplete="address-level2"><input class="input" id="addrZip" placeholder="ZIP" maxlength="10" autocomplete="postal-code" style="max-width:120px;"><input class="input" id="addrState" placeholder="State" maxlength="2" readonly style="max-width:80px;"></div>
         <div class="hint">We deliver only within the store's state.</div>
       </div>
+      <div id="slotBox" hidden style="margin-top:.5rem;">
+        <label style="display:block;">Pick-up time (the store's time)<select id="slotSel" style="width:100%; margin-top:.3rem;"></select></label>
+        <div class="hint" id="slotHint"></div>
+      </div>
       <div id="pickupTypeBox" style="margin-top:.5rem;">
         <label><input type="radio" name="pickupType" value="curbside" checked> I'll park. Tap the button when I'm there.</label>
         <label style="display:block; margin-top:.3rem;"><input type="radio" name="pickupType" value="inside"> I'll come inside</label>
@@ -233,7 +237,7 @@
     $('askCard').classList.remove('hidden');
     loadQuestions();
     $('signOutBtn').classList.remove('hidden');
-    loadStores().then(() => loadMenu());
+    loadStores().then(() => { loadMenu(); loadSlots(); });
     loadOrders();
     loadOptions();
   }
@@ -252,7 +256,20 @@
     STORE = id;
     localStorage.setItem('gsStoreId', id);
     CART = {};
-    loadMenu(); loadOptions();
+    loadMenu(); loadOptions(); loadSlots();
+  }
+  // Pickup times from the store's opening hours. Shown only when the store has hours set.
+  let SLOTS = [];
+  async function loadSlots() {
+    SLOTS = [];
+    if (STORE) {
+      const r = await fetch('/api/v1/public/stores/' + STORE + '/pickup-slots');
+      const data = r.ok ? await r.json() : { slots: [] };
+      SLOTS = data.slots || [];
+      $('slotSel').innerHTML = SLOTS.map(x => '<option value="' + x.at + '">' + x.label + '</option>').join('');
+      $('slotHint').textContent = SLOTS.length ? 'Times run every 30 minutes, from 30 minutes from now, for the next 7 days.' : '';
+    }
+    fulfilChanged();
   }
   async function loadMenu() {
     const r = await fetch('/api/grower/lots' + (STORE ? '?storeId=' + STORE : ''));
@@ -321,6 +338,7 @@
     const delivery = document.querySelector('input[name="fulfil"]:checked').value === 'delivery';
     $('addressBox').hidden = !delivery;
     $('pickupTypeBox').hidden = delivery;
+    $('slotBox').hidden = delivery || !SLOTS.length;
     $('placeBtn').textContent = delivery ? 'Place delivery order' : 'Place pickup order';
   }
   async function placeOrder() {
@@ -333,6 +351,7 @@
       body.medical = { registryId: $('medRegistry').value.trim(), role: $('medRole').value, supplyGrams: Number($('medSupply').value) };
     }
     if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
+    if (!delivery && !$('slotBox').hidden && $('slotSel').value) body.pickupTime = $('slotSel').value;
     $('placeBtn').disabled = true;
     const r = await call('/api/account/orders', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) {

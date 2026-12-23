@@ -25,6 +25,9 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | PUT | `/api/v1/stores/:id(\#+)/deals` | Staff login, permission: stores_manage |
 | GET | `/api/v1/public/stores` | Public |
 | GET | `/api/v1/public/stores/:id(\#+)/menu` | Public |
+| GET | `/api/v1/public/stores/:id(\#+)/pickup-slots` | Public |
+| GET | `/api/v1/stores/:id(\#+)/hours` | Staff login, permission: stores_manage |
+| PUT | `/api/v1/stores/:id(\#+)/hours` | Staff login, permission: stores_manage |
 | GET | `/api/v1/data/status` | Staff login |
 | PUT | `/api/v1/data/demo` | Staff login, permission: sample_data_manage |
 | POST | `/api/v1/checkout` | Staff login, permission: sell |

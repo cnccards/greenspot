@@ -344,8 +344,19 @@
               <button role="radio" data-pay="cash" class="on" onclick="setPay('cash')">Cash</button>
               <button role="radio" data-pay="pin_debit" onclick="setPay('pin_debit')">PIN debit</button>
               <button role="radio" data-pay="ach" onclick="setPay('ach')">Pay by bank</button>
+              <button role="radio" data-pay="split" onclick="setPay('split')">Split: cash + card</button>
             </div>
             <div class="field" id="approvalBox" hidden><label for="approvalCode">Approval code from the card terminal or bank</label><input class="input" id="approvalCode" maxlength="12" autocomplete="off" placeholder="e.g. 4F2A9C"><div class="unit">Enter only the approval code. Never enter card or account numbers here.</div></div>
+            <div class="field" id="splitBox" hidden>
+              <label for="splitMethod">Card or bank part</label>
+              <select class="input" id="splitMethod"><option value="pin_debit">PIN debit</option><option value="ach">Pay by bank</option></select>
+              <label for="splitAmount" style="margin-top:.6rem; display:block;">Amount paid by card or bank ($)</label>
+              <input class="input" id="splitAmount" type="number" min="0.01" step="0.01" oninput="renderCart()">
+              <div class="unit" id="splitRest" style="margin-top:.4rem;"></div>
+              <label for="splitCode" style="margin-top:.6rem; display:block;">Approval code for that part</label>
+              <input class="input" id="splitCode" maxlength="12" autocomplete="off" placeholder="e.g. 4F2A9C">
+              <div class="unit">The rest of the total is cash. Enter only the approval code, never card or bank numbers.</div>
+            </div>
             <div class="row" style="margin-top:1.1rem; justify-content:space-between;">
               <span class="unit" id="payHint"></span>
               <button class="btn" id="chargeBtn" onclick="completeSale()" disabled>Complete sale</button>
@@ -410,6 +421,10 @@
           <div class="hint">Shown to shoppers on the store list.</div>
           <input class="input" id="storeAddress" maxlength="120" aria-label="Store address" style="width:100%;">
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveAddress()">Save address</button></div>
+          <h4 style="margin:1rem 0 .3rem;">Opening hours</h4>
+          <div class="hint">One line per day in the store's time zone, as Mon 09:00-21:00 or Sun closed. Days left out are closed. Shoppers pick a pickup time from these hours. Leave it empty to take pickups at any time.</div>
+          <textarea class="input" id="hoursText" rows="7" aria-label="Opening hours" style="width:100%;" placeholder="Mon 09:00-21:00&#10;Tue 09:00-21:00&#10;Sun closed"></textarea>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveHours()">Save hours</button></div>
         </div>
         <div class="card" style="margin-bottom:1rem;" id="offerCard">
           <h3 style="margin-top:0;">From growers</h3>
@@ -900,7 +915,7 @@
     preferences_saved: 'Preferences saved'
   };
   const SECTION_IDS = { traceability: 'traceStatus', payments: 'payStatus', delivery: 'deliveryStatus', hardware: 'hwStatus' };
-  const PAY_LABEL = { cash: 'Cash', pin_debit: 'PIN debit', ach: 'Pay by bank' };
+  const PAY_LABEL = { cash: 'Cash', pin_debit: 'PIN debit', ach: 'Pay by bank', split: 'Split (cash + card or bank)' };
   const DAY = 86400000;
   const todayISO = () => new Date().toISOString().slice(0, 10);
   const shortDate = iso => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
@@ -1219,7 +1234,13 @@
       ? `<div class="note-box">${lines.filter(x => x.rule).length} item(s) discounted. Final amounts are confirmed by the server at checkout.</div>`
       : '';
     $('payHint').textContent = `${CART.reduce((s, l) => s + l.qty, 0)} unit(s) · ${PAY_LABEL[PAY]}`;
+    LAST_ESTIMATE = net + tax;
+    if (PAY === 'split') {
+      const card = Number($('splitAmount').value) || 0;
+      $('splitRest').textContent = card > 0 ? `Cash part (estimate): ${money(Math.max(0, LAST_ESTIMATE - card))}. The server sets the exact amount at checkout.` : 'Enter the amount paid by card or bank.';
+    }
   }
+  let LAST_ESTIMATE = 0;
   // Sale type: adult use, or medical where Green Spot has switched medical on for this store.
   let SALE_TYPE = 'adult';
   function storeInfo() {
@@ -1246,7 +1267,8 @@
   }
   function setPay(p) {
     PAY = p;
-    $('approvalBox').hidden = p === 'cash';
+    $('approvalBox').hidden = p === 'cash' || p === 'split';
+    $('splitBox').hidden = p !== 'split';
     document.querySelectorAll('#paySeg button').forEach(b => { const on = b.dataset.pay === p; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); });
     renderCart();
   }
@@ -1273,11 +1295,24 @@
       if (!$('medVerified').checked) { toast('Check the registry ID in the state dispensing system first', true); $('medVerified').focus(); return; }
       medical = { registryId, role: val('medRole'), supplyGrams, verifiedInSystem: true };
     }
+    // Split: the card or bank part is entered here; the cash part is the rest of the total, set by the server.
+    let splitBody = null;
+    if (PAY === 'split') {
+      const card = Number(val('splitAmount'));
+      const code = val('splitCode').trim();
+      if (!(card > 0)) { toast('Enter the amount paid by card or bank', true); $('splitAmount').focus(); return; }
+      if (LAST_ESTIMATE && card >= LAST_ESTIMATE) { toast('The card part must be less than the total. Use a plain card sale for the full amount.', true); $('splitAmount').focus(); return; }
+      if (!code) { toast('Enter the approval code for the card or bank part', true); $('splitCode').focus(); return; }
+      splitBody = [{ method: 'cash', amount: 'rest' }, { method: val('splitMethod'), amount: card, approvalCode: code }];
+    }
     // Every sale checks the customer's ID. The scanner types it in, then Enter.
     const idScan = window.prompt("Scan the customer's ID for this sale. The scanner types it in, then Enter.");
     if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
-    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify({ items, paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } }) });
+    const payBody = splitBody
+      ? { splits: splitBody, idScan, medical, storeId: STORE_SCOPE || undefined }
+      : { paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
+    const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
       renderCart();
@@ -1287,6 +1322,7 @@
     LAST_SALE = o.id;
     // Clear the registry details from the screen once the sale is recorded.
     if (medical) { $('medRegistry').value = ''; $('medSupply').value = ''; $('medVerified').checked = false; }
+    if (splitBody) { $('splitAmount').value = ''; $('splitCode').value = ''; }
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>
@@ -1359,7 +1395,8 @@
       else if (!o.arrived && o.fulfilment !== 'delivery') button = `<button class="btn huge" onclick="markArrived(${o.spotNumber})">They're here</button>`;
       else if (o.items && o.items.length) button = `<input class="id-scan" id="id-${o.id}" placeholder="Scan ID" autocomplete="off" onkeydown="if(event.key==='Enter')fulfil(${o.id})"><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
       const label = stall ? '' : '<p class="spot-order">On the way</p>';
-      return `<article class="spot-card">${num}${label}<p class="spot-order">${esc(what)}</p>${button}</article>`;
+      const when = o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '';
+      return `<article class="spot-card">${num}${label}${when}<p class="spot-order">${esc(what)}</p>${button}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
     const health = await api('/api/v1/health');
     if (health.ok && $('saveState')) {
@@ -1921,6 +1958,7 @@
     $('storeAddress').value = st.address || '';
     loadProviders(st.paymentProvider || 'cash');
     $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
+    api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) $('hoursText').value = h.data.text || ''; });
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
       ? lots.map(l => `<div class="row" style="justify-content:space-between; margin:.3rem 0; gap:.5rem;"><span><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="max-width:180px;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
@@ -1957,6 +1995,12 @@
     const r = await api(`/api/v1/stores/${STORE_SCOPE}/payment-provider`, { method: 'PUT', body: JSON.stringify({ provider: $('providerSel').value }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Payment provider saved');
+  }
+  async function saveHours() {
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    $('hoursText').value = r.data.text || '';
+    toast('Hours saved');
   }
   async function saveAddress() {
     const r = await api(`/api/v1/stores/${STORE_SCOPE}`, { method: 'PUT', body: JSON.stringify({ address: $('storeAddress').value }) });

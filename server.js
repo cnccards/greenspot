@@ -59,6 +59,8 @@ function signInLocked(req, res, email) {
 const { createStore } = require('./lib/store');
 const { createFileStore } = require('./lib/file-store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
+const { normalizeSplits, resolveRest, splitMatchesTotal } = require('./lib/split');
+const { parseHoursText, hoursToText, hasHours, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ } = require('./lib/hours');
 
 const round2 = n => Math.round(n * 100) / 100;
 
@@ -695,10 +697,40 @@ app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
     .filter(i => i.storeId === st.id && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
     .map(i => ({ id: i.id, name: i.strain || i.sku || 'Product', category: i.menuCategory || 'Other', price: i.price, thc: i.thc ?? null }));
   const specials = menuSpecials({ specials: growerSpecials, storeId: st.id, lots: inventory.filter(i => i.storeId === st.id && !i.demo), growers, now: new Date() });
-  res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '' }, categories: MENU_CATEGORIES, deals: st.deals || [], specials, products });
+  res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '', hours: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ }, categories: MENU_CATEGORIES, deals: st.deals || [], specials, products });
 });
 
 // ========== SAMPLE DATA (staff) ==========
+// Pickup times a shopper can choose, in the store's own time zone. Empty when the store has no hours set.
+app.get('/api/v1/public/stores/:id(\\d+)/pickup-slots', (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !salesOpen(st)) return res.status(404).json({ error: 'Store not found' });
+  const tz = st.timezone || DEFAULT_TZ;
+  res.json({ timezone: tz, hours: hoursToText(st.hours), slots: pickupSlots(st.hours, tz, new Date()) });
+});
+
+// Store hours for staff with store settings. One line per day, e.g. "Mon 09:00-21:00" or "Sun closed". Empty text clears them.
+app.get('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  res.json({ text: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ });
+});
+
+app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const b = req.body || {};
+  const parsed = parseHoursText(b.text);
+  if (parsed.error) return res.status(400).json({ error: parsed.error });
+  const tz = b.timezone ? String(b.timezone) : (st.timezone || DEFAULT_TZ);
+  if (!validTimezone(tz)) return res.status(400).json({ error: 'Unknown time zone. Use a name like America/Detroit.' });
+  st.hours = hasHours(parsed.hours) ? parsed.hours : null;
+  st.timezone = tz;
+  auditRecord('store_settings', { storeId: st.id, by: who(req), summary: 'Store hours updated', details: { hours: hoursToText(st.hours), timezone: tz } });
+  persist();
+  res.json({ text: hoursToText(st.hours), timezone: tz });
+});
+
 app.get('/api/v1/data/status', requireAdmin, (req, res) => res.json(dataStatus()));
 app.put('/api/v1/data/demo', requireAdmin, requirePerm('sample_data_manage'), (req, res) => {
   if (req.body && req.body.enabled === true) loadDemoRecords();
@@ -777,13 +809,25 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'items must be a non-empty array' });
   }
-  const method = paymentMethod || 'cash';
-  if (!PAYMENT_METHODS.includes(method)) {
-    return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+  // A sale can be split across methods (for example cash plus a debit part). Parts are checked now and approved later, once the total is known.
+  let splitParts = null;
+  if (req.body && req.body.splits !== undefined) {
+    const n = normalizeSplits(req.body.splits);
+    if (n.error) return res.status(400).json({ error: n.error });
+    for (const part of n.parts) {
+      if (!acceptsMethod(sid, part.method)) return res.status(409).json({ error: `This store does not take ${part.method.replace('_', ' ')}. Remove that part or choose another method.` });
+    }
+    splitParts = n.parts;
   }
-  if (!acceptsMethod(sid, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
-  const paid = payChosen(store, { method, payment: (req.body || {}).payment });
-  if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
+  const method = splitParts ? 'split' : (paymentMethod || 'cash');
+  if (!splitParts) {
+    if (!PAYMENT_METHODS.includes(method)) {
+      return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+    }
+    if (!acceptsMethod(sid, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
+  }
+  const paid = splitParts ? null : payChosen(store, { method, payment: (req.body || {}).payment });
+  if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
   const checked = verifyIdScan(req.body.idScan, store, !!(req.body && req.body.medical));
@@ -830,7 +874,6 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: unitPrice(inv, sid) })), discounts);
   let subtotal = 0, discountTotal = 0;
   const lineItems = lines.map(({ inv, grams }, idx) => {
-    inv.quantity -= grams;
     const d = decisions[idx];
     subtotal += unitPrice(inv, sid);
     discountTotal += d.discount;
@@ -845,6 +888,23 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
 
+  // Split sale: the parts must add up to the total. Each card or bank part is approved now. Only then is stock taken.
+  let takes = null;
+  if (splitParts) {
+    const filled = resolveRest(splitParts, total);
+    if (filled.error) return res.status(400).json({ error: filled.error });
+    const mismatch = splitMatchesTotal(filled.parts, total);
+    if (mismatch) return res.status(400).json({ error: mismatch });
+    takes = [];
+    for (const part of filled.parts) {
+      if (part.method === 'cash') { takes.push({ method: 'cash', amount: part.amount, processor: 'cash' }); continue; }
+      const r = payChosen(store, { method: part.method, payment: { approvalCode: part.approvalCode } });
+      if (!r.ok) return res.status(402).json({ error: r.error, live: false });
+      takes.push({ method: part.method, amount: part.amount, processor: r.processor, ref: r.ref, last4: r.last4 || null, live: r.live, status: r.status });
+    }
+  }
+  for (const { inv, grams } of lines) inv.quantity -= grams;
+
   const order = {
     id: nextOrderId++,
     spotNumber: nextSpot++,
@@ -856,7 +916,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
     taxRateVerified: rules.verified,
     jurisdiction: rules.state,
     paymentMethod: method,
-    payment: { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 },
+    payment: takes ? { splits: takes } : { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 },
     status: 'completed',
     createdAt: new Date().toISOString(),
     saleType: medical ? 'medical' : 'adult-use',
@@ -876,7 +936,10 @@ app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
   const o = orders.find(x => x.id == req.params.id);
   if (!o || !o.items) return res.status(404).json({ error: 'Sale not found' });
   const money = n => '$' + Number(n).toFixed(2);
-  const pay = { cash: 'Cash', pin_debit: 'Debit (PIN)', ach: 'ACH' }[o.paymentMethod] || o.paymentMethod;
+  const payName = { cash: 'Cash', pin_debit: 'Debit (PIN)', ach: 'ACH' };
+  const pay = o.paymentMethod === 'split'
+    ? ((o.payment && o.payment.splits) || []).map(p => `${payName[p.method] || p.method} ${money(p.amount)}`).join(' + ')
+    : (payName[o.paymentMethod] || o.paymentMethod);
   const lines = [
     'GREEN SPOT',
     `Spot ${o.spotNumber}  ·  Sale #${o.id}`,
@@ -2460,6 +2523,20 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
     for (let k = 0; k < qty; k++) units.push(inv);
   }
   const fulfilment = req.body.fulfilment === 'delivery' ? 'delivery' : 'pickup';
+  // Store hours: where a store has hours, a pickup takes a time from its list, or is placed while the store is open.
+  let pickupAt = null;
+  const hoursStore = storeById(sid);
+  if (fulfilment === 'pickup' && hasHours(hoursStore.hours)) {
+    const tz = hoursStore.timezone || DEFAULT_TZ;
+    const now = new Date();
+    if (req.body.pickupTime) {
+      const err = validPickup(hoursStore.hours, tz, req.body.pickupTime, now);
+      if (err) return res.status(409).json({ error: err });
+      pickupAt = new Date(req.body.pickupTime).toISOString();
+    } else if (!isOpenAt(hoursStore.hours, now, tz)) {
+      return res.status(409).json({ error: 'The store is closed right now. Choose a pickup time from the list.' });
+    }
+  }
   let deliveryAddress = null;
   if (fulfilment === 'delivery') {
     if (!featureOn(sid, 'delivery')) return res.status(409).json({ error: 'Delivery is not turned on for this store yet' });
@@ -2500,6 +2577,8 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
     customerId: req.account.customerId, accountId: req.account.id, source: 'online', fulfilment, deliveryAddress, deliveryConsent: fulfilment === 'delivery' ? new Date().toISOString() : null,
     saleType: medical ? 'medical' : 'adult-use', medical,
     pickupType: fulfilment === 'pickup' && req.body.pickupType === 'curbside' ? 'curbside' : 'inside',
+    pickupAt,
+    pickupLabel: pickupAt ? formatPickup(pickupAt, hoursStore.timezone || DEFAULT_TZ) : null,
     items: lineItems, subtotal: round2(lineItems.reduce((s, i) => s + i.price, 0)),
     createdAt: new Date().toISOString(),
   };

@@ -1,0 +1,171 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const { parseHoursText, hoursToText, isOpenAt, pickupSlots, validPickup, hasHours } = require('../lib/hours');
+const { normalizeSplits, resolveRest, splitMatchesTotal, cashPortion } = require('../lib/split');
+const { expectedCash } = require('../lib/cash-close');
+
+process.env.ADMIN_TOKEN = 'test-admin-token';
+process.env.DEMO_PASSWORD = 'test-demo-password-not-real';
+process.env.FILE_STORE = 'off';
+process.env.SALES_RULES_CHECK = 'off';
+process.env.SETTINGS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
+
+const MI = 'America/Detroit';
+const ID_CARD = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSMITH\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+const WEEK = 'Sun 10:00-18:00\nMon 09:00-21:00\nTue 09:00-21:00\nWed 09:00-21:00\nThu 09:00-21:00\nFri 09:00-21:00\nSat 10:00-20:00';
+
+// ---------- store hours (pure) ----------
+test('hours are read one line per day, with clear errors', () => {
+  const ok = parseHoursText(WEEK);
+  assert.ok(ok.hours && ok.hours.length === 7);
+  assert.strictEqual(ok.hours[1].open, '09:00');
+  assert.strictEqual(hoursToText(ok.hours).split('\n')[0], 'Sun 10:00-18:00');
+  assert.ok(parseHoursText('Mon 9-21').error, 'times need the HH:MM form');
+  assert.ok(parseHoursText('Mon 22:00-02:00').error, 'overnight hours are refused for now');
+  assert.ok(parseHoursText('Mon 09:00-21:00\nMon closed').error, 'a day can only be listed once');
+  assert.ok(parseHoursText('Funday 09:00-21:00').error);
+  assert.strictEqual(hasHours(parseHoursText('Sun closed').hours), false);
+});
+
+test('open and closed are judged in the store\'s own time zone', () => {
+  const { hours } = parseHoursText(WEEK);
+  // Monday 23 Dec is not used here: 2026-12-21 is a Monday. In December Michigan is UTC-5.
+  assert.strictEqual(isOpenAt(hours, new Date('2026-12-21T19:00:00Z'), MI), true, '2pm Monday in Michigan');
+  assert.strictEqual(isOpenAt(hours, new Date('2026-12-21T13:00:00Z'), MI), false, '8am Monday in Michigan');
+  assert.strictEqual(isOpenAt(hours, new Date('2026-12-22T02:00:00Z'), MI), false, '9pm Monday is already closed');
+  assert.strictEqual(isOpenAt(null, new Date('2026-12-21T13:00:00Z'), MI), true, 'no hours set means no limit');
+});
+
+test('pickup slots start 30 minutes out, every 30 minutes, only while open', () => {
+  const { hours } = parseHoursText(WEEK);
+  const now = new Date('2026-12-23T15:00:00Z'); // Wednesday 10:00 in Michigan
+  const slots = pickupSlots(hours, MI, now);
+  assert.strictEqual(slots[0].at, '2026-12-23T15:30:00.000Z');
+  assert.ok(slots.every(s => isOpenAt(hours, new Date(s.at), MI)), 'every slot is inside opening hours');
+  assert.ok(slots.every(s => new Date(s.at).getUTCMinutes() % 30 === 0), 'every slot sits on a half hour');
+  assert.ok(slots.length > 0 && slots.length <= 7 * 24 * 2);
+  assert.deepStrictEqual(pickupSlots(null, MI, now), [], 'no hours means no slots list');
+});
+
+test('a pickup time must be one of the slots', () => {
+  const { hours } = parseHoursText(WEEK);
+  const now = new Date('2026-12-23T15:00:00Z');
+  assert.strictEqual(validPickup(hours, MI, '2026-12-23T16:00:00Z', now), null);
+  assert.ok(validPickup(hours, MI, '2026-12-23T15:10:00Z', now), 'too soon');
+  assert.ok(validPickup(hours, MI, '2026-12-23T12:00:00Z', now), 'before the store opens (7am)');
+  assert.ok(validPickup(hours, MI, 'not a time', now));
+  assert.strictEqual(validPickup(null, MI, '2026-12-23T12:00:00Z', now), null, 'no hours set means any time is fine');
+});
+
+// ---------- split payments (pure) ----------
+test('split parts need two methods, valid amounts, and approval codes for card or bank', () => {
+  const good = normalizeSplits([{ method: 'cash', amount: 10 }, { method: 'pin_debit', amount: 25.5, approvalCode: 'ab12cd' }]);
+  assert.ok(good.parts);
+  assert.strictEqual(good.parts[1].approvalCode, 'AB12CD');
+  assert.ok(normalizeSplits([{ method: 'cash', amount: 10 }]).error, 'one part is not a split');
+  assert.ok(normalizeSplits([{ method: 'cash', amount: 10 }, { method: 'cash', amount: 5 }]).error, 'no method twice');
+  assert.ok(normalizeSplits([{ method: 'cash', amount: 0 }, { method: 'ach', amount: 5, approvalCode: 'XYZ123' }]).error);
+  assert.ok(normalizeSplits([{ method: 'cash', amount: 10 }, { method: 'pin_debit', amount: 5 }]).error, 'card part needs a code');
+  assert.ok(normalizeSplits([{ method: 'bitcoin', amount: 10 }, { method: 'cash', amount: 5 }]).error);
+});
+
+test('one part can take the rest of the total', () => {
+  const n = normalizeSplits([{ method: 'cash', amount: 'rest' }, { method: 'pin_debit', amount: 10, approvalCode: 'AB12CD' }]);
+  assert.ok(n.parts);
+  const filled = resolveRest(n.parts, 16.67);
+  assert.strictEqual(filled.parts[0].amount, 6.67);
+  assert.strictEqual(filled.parts[1].amount, 10);
+  assert.strictEqual(splitMatchesTotal(filled.parts, 16.67), null);
+  assert.ok(resolveRest(n.parts, 9).error, 'the card part is more than the total');
+  assert.ok(normalizeSplits([{ method: 'cash', amount: 'rest' }, { method: 'ach', amount: 'rest', approvalCode: 'XYZ123' }]).error, 'only one rest part');
+});
+
+test('split parts must add up to the total to the cent', () => {
+  const parts = [{ method: 'cash', amount: 10 }, { method: 'pin_debit', amount: 25.5 }];
+  assert.strictEqual(splitMatchesTotal(parts, 35.5), null);
+  assert.ok(splitMatchesTotal(parts, 35.51));
+});
+
+test('only the cash part of a split sale counts in the drawer', () => {
+  const order = { status: 'completed', paymentMethod: 'split', total: 35.5, payment: { splits: [{ method: 'cash', amount: 10 }, { method: 'pin_debit', amount: 25.5 }] } };
+  assert.strictEqual(cashPortion(order), 10);
+  assert.strictEqual(cashPortion({ status: 'completed', paymentMethod: 'cash', total: 12 }), 12);
+  assert.strictEqual(cashPortion({ status: 'completed', paymentMethod: 'pin_debit', total: 12 }), 0);
+  assert.strictEqual(cashPortion({ ...order, status: 'voided' }), 0, 'voided sales do not count');
+  const day = '2026-12-23';
+  const sales = [{ ...order, storeId: 1, createdAt: `${day}T15:00:00Z` }, { status: 'completed', storeId: 1, paymentMethod: 'cash', total: 4, createdAt: `${day}T16:00:00Z` }];
+  assert.deepStrictEqual(expectedCash(sales, 1, day), { expected: 14, salesCount: 2 });
+});
+
+// ---------- over HTTP ----------
+let server, base;
+before(async () => {
+  const { app } = require('../server');
+  await new Promise(resolve => { server = app.listen(0, () => { base = `http://127.0.0.1:${server.address().port}`; resolve(); }); });
+});
+after(() => new Promise(resolve => server.close(resolve)));
+const admin = { 'X-Admin-Token': 'test-admin-token', 'Content-Type': 'application/json' };
+const call = async (m, p, b, headers = admin) => {
+  const r = await fetch(base + p, { method: m, headers, body: b === undefined ? undefined : JSON.stringify(b) });
+  const text = await r.text();
+  let body = null; try { body = JSON.parse(text); } catch (e) { body = null; }
+  return { status: r.status, text, body };
+};
+
+test('store hours can be set and read back, and cleared', async () => {
+  const set = await call('PUT', '/api/v1/stores/1/hours', { text: WEEK });
+  assert.strictEqual(set.status, 200);
+  assert.strictEqual(set.body.timezone, MI);
+  const read = await call('GET', '/api/v1/stores/1/hours');
+  assert.ok(read.body.text.includes('Mon 09:00-21:00'));
+  assert.strictEqual((await call('PUT', '/api/v1/stores/1/hours', { text: 'Mon 22:00-02:00' })).status, 400);
+  assert.strictEqual((await call('PUT', '/api/v1/stores/1/hours', { text: WEEK, timezone: 'Nowhere/Land' })).status, 400);
+  const publicMenu = await (await fetch(base + '/api/v1/public/stores/1/menu')).json();
+  assert.ok(publicMenu.store.hours.includes('Mon 09:00-21:00'), 'shoppers see the hours');
+  const slots = await (await fetch(base + '/api/v1/public/stores/1/pickup-slots')).json();
+  assert.ok(slots.slots.length > 0);
+  assert.strictEqual(slots.timezone, MI);
+  await call('PUT', '/api/v1/stores/1/hours', { text: '' });
+  const cleared = await (await fetch(base + '/api/v1/public/stores/1/pickup-slots')).json();
+  assert.deepStrictEqual(cleared.slots, []);
+});
+
+test('a split sale takes stock only when the parts match, and the drawer counts only the cash part', async () => {
+  await call('PUT', '/api/v1/stores/1/payment-provider', { provider: 'terminal' });
+  const stockBefore = (await call('GET', '/api/v1/inventory?storeId=1')).body.find(i => i.sku === 'OG-002').quantity;
+  const today = new Date().toISOString().slice(0, 10);
+  const drawerBefore = (await call('GET', `/api/v1/cash/close?date=${today}`)).body.expected;
+
+  const wrong = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 7 }], splits: [{ method: 'cash', amount: 1 }, { method: 'pin_debit', amount: 1, approvalCode: 'AB12CD' }] });
+  assert.strictEqual(wrong.status, 400);
+  const totalMatch = wrong.body.error.match(/totals \$(\d+\.\d{2})/);
+  assert.ok(totalMatch, 'the refusal says what the sale totals');
+  const total = Number(totalMatch[1]);
+  assert.strictEqual((await call('GET', '/api/v1/inventory?storeId=1')).body.find(i => i.sku === 'OG-002').quantity, stockBefore, 'no stock taken on a refused split');
+
+  const card = Math.round(total / 2 * 100) / 100;
+  const cash = Math.round((total - card) * 100) / 100;
+  const sale = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 7 }], splits: [{ method: 'cash', amount: 'rest' }, { method: 'pin_debit', amount: card, approvalCode: 'AB12CD' }] });
+  assert.strictEqual(sale.status, 200, sale.text);
+  assert.strictEqual(sale.body.paymentMethod, 'split');
+  assert.strictEqual(sale.body.payment.splits.length, 2);
+  assert.strictEqual((await call('GET', '/api/v1/inventory?storeId=1')).body.find(i => i.sku === 'OG-002').quantity, stockBefore - 7);
+
+  const receipt = await fetch(base + `/api/v1/orders/${sale.body.id}/receipt`, { headers: admin });
+  assert.ok((await receipt.text()).includes('Debit (PIN)'));
+
+  const drawerAfter = (await call('GET', `/api/v1/cash/close?date=${today}`)).body.expected;
+  assert.ok(Math.abs((drawerAfter - drawerBefore) - cash) < 0.005, 'only the cash part went in the drawer');
+});
+
+test('a pickup time reads in the store\'s time zone', () => {
+  const { formatPickup } = require('../lib/hours');
+  assert.strictEqual(formatPickup('2026-12-23T15:30:00Z', MI), 'Wed 10:30 AM');
+});
+
+test('a card terminal store still takes cash', () => {
+  const { providerAllows } = require('../lib/payments');
+  assert.strictEqual(providerAllows({ paymentProvider: 'terminal' }, 'cash'), true);
+  assert.strictEqual(providerAllows({ paymentProvider: 'terminal' }, 'pin_debit'), true);
+});
