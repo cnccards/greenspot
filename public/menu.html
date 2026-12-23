@@ -69,6 +69,11 @@
     <option value="low">Price: low to high</option>
     <option value="high">Price: high to low</option>
   </select>
+  <select id="thc" aria-label="THC strength">
+    <option value="0">Any THC</option>
+    <option value="15">15% and up</option>
+    <option value="25">25% and up</option>
+  </select>
 </div>
 <section class="grid" id="grid"></section>
 <p class="empty" id="empty" hidden></p>
@@ -91,6 +96,7 @@
     { id: 11, cat: 'Concentrates', name: 'Live Rosin', size: '1 g', price: 45, thc: '80%', art: 'jar', color: '#f2c94c', tags: ['Hybrid'] },
     { id: 12, cat: 'Tinctures', name: 'Mint Drops', size: '30 mL', price: 42, thc: '1000 mg', art: 'drop', color: '#5fd3b5', tags: ['Indica'] },
   ];
+  SAMPLE_PRODUCTS.forEach(p => { p.thcNum = /%$/.test(p.thc) ? parseFloat(p.thc) : null; });
   const SAMPLE_CATS = ['Flower', 'Pre-Rolls', 'Vapes', 'Edibles', 'Concentrates', 'Tinctures'];
   const SAMPLE_DEALS = [
     { title: '2 for $60', sub: 'Any 3.5 g flower', color: '#c8f169', art: 'flower' },
@@ -118,7 +124,7 @@
 
   const storeId = new URLSearchParams(location.search).get('store');
   let products = SAMPLE_PRODUCTS, cats = ['All', ...SAMPLE_CATS], deals = SAMPLE_DEALS.map(d => ({ title: d.title, sub: d.sub, color: d.color, art: d.art }));
-  let active = 'All', cart = 0, query = '', sortBy = '';
+  let active = 'All', cart = 0, query = '', sortBy = '', minThc = 0;
 
   // A store's live menu: only its lab-passed, in-stock lots, shaped like the sample rows.
   async function loadLive() {
@@ -132,7 +138,7 @@
       document.getElementById('heroTitle').textContent = d.store.name;
       document.getElementById('heroSub').textContent = d.store.address || (d.store.state ? 'Michigan menu' : 'Menu');
       document.title = 'Menu | ' + d.store.name;
-      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.thc != null ? p.thc + '%' : '', art: LIVE_ART[p.category] || 'flower', color: PALETTE[i % PALETTE.length], tags: [] }));
+      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.thc != null ? p.thc + '%' : '', thcNum: p.thc != null ? Number(p.thc) : null, art: LIVE_ART[p.category] || 'flower', color: PALETTE[i % PALETTE.length], tags: [] }));
       deals = d.deals.map((x, i) => ({ title: x.title, sub: x.detail, color: DEAL_COLORS[i % DEAL_COLORS.length], art: DEAL_ART[i % DEAL_ART.length] }));
       const present = new Set(products.map(p => p.cat));
       cats = ['All', ...d.categories.filter(c => present.has(c)), ...(present.has('Other') ? ['Other'] : [])];
@@ -160,6 +166,7 @@
     const list = products
       .filter(p => active === 'All' || p.cat === active)
       .filter(p => !q || p.name.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
+      .filter(p => !minThc || (p.thcNum !== undefined && p.thcNum !== null && p.thcNum >= minThc))
       .slice()
       .sort((a, b) => sortBy === 'low' ? a.price - b.price : sortBy === 'high' ? b.price - a.price : 0);
     document.getElementById('empty').hidden = products.length > 0;
@@ -192,6 +199,7 @@
   });
   document.getElementById('find').addEventListener('input', e => { query = e.target.value; renderGrid(); });
   document.getElementById('sort').addEventListener('change', e => { sortBy = e.target.value; renderGrid(); });
+  document.getElementById('thc').addEventListener('change', e => { minThc = Number(e.target.value); renderGrid(); });
   document.getElementById('grid').addEventListener('click', e => {
     const b = e.target.closest('[data-add]');
     if (b) addToCart(Number(b.dataset.add));

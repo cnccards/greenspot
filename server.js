@@ -36,6 +36,7 @@ const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
+const { segments } = require('./lib/segments');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
@@ -948,6 +949,27 @@ app.post('/api/v1/phone-ai/inbound', (req, res) => {
   const st = storeById(sid);
   const menu = inventory.filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0).map(i => ({ name: i.strain || i.sku, price: i.price }));
   res.json({ say: phoneAnswer({ question, store: st, menu, deals: st.deals || [] }) });
+});
+
+// Owner: customer groups for this store, as counts only.
+app.get('/api/v1/customers/segments', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(segments({ customers: customers.filter(c => c.storeId === sid) }));
+});
+
+// Shopper: the lots from one of their past pickups that are still available, to add again. Places no order.
+app.post('/api/account/orders/:id(\\d+)/reorder', requireAccount, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && x.accountId === req.account.id);
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  const items = [];
+  const unavailable = [];
+  for (const it of o.items || []) {
+    const lot = inventory.find(i => i.storeId === o.storeId && i.sku === it.sku && !i.demo && i.labResult === LAB_CLEARED && i.quantity >= DEFAULT_UNIT_GRAMS);
+    if (lot) items.push({ sku: lot.sku, strain: lot.strain, price: lot.price });
+    else unavailable.push(it.strain || it.sku);
+  }
+  res.json({ storeId: o.storeId, items, unavailable });
 });
 
 // Payment providers: each store picks one. Under 'terminal', card and bank numbers are never sent to Green Spot.
@@ -2016,7 +2038,7 @@ app.post('/api/account/register', (req, res) => {
 
   const customer = {
     id: nextCustomerId++, name: name.trim(), phone: typeof phone === 'string' ? phone.trim() : '',
-    loyaltyPoints: 0, lastVisit: null, pastPurchases: [], marketingOptIn: marketing === true,
+    loyaltyPoints: 0, lastVisit: null, pastPurchases: [], marketingOptIn: marketing === true, storeId: (stores.find(st => salesOpen(st)) || stores[0]).id,
   };
   customers.push(customer);
   const account = {

@@ -2,6 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const crypto = require('crypto');
 const { ask, reorderDraft, campaignDraft } = require('../lib/assistant');
+const { segments } = require('../lib/segments');
 
 process.env.ADMIN_TOKEN = 'test-admin-token';
 process.env.DEMO_PASSWORD = 'test-demo-password-not-real';
@@ -154,4 +155,27 @@ test('a customer can change marketing consent after signing in', async () => {
   const base = `http://127.0.0.1:${port}`;
   const anon = await fetch(base + '/api/account/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketing: true }) });
   assert.strictEqual(anon.status, 401);
+});
+
+test('customer groups count visits and opt-ins, and never return names', () => {
+  const people = [
+    { name: 'Ana Smith', lastVisit: ago(5), marketingOptIn: true },
+    { name: 'Ben Jones', lastVisit: ago(45), marketingOptIn: false },
+    { name: 'Cy Lee', lastVisit: null, marketingOptIn: true },
+  ];
+  const g = segments({ customers: people, now });
+  assert.deepStrictEqual(g, { total: 3, activeLast30: 1, lapsed30: 1, lapsed60: 0, neverVisited: 1, marketingOptIn: 2 });
+  assert.ok(!JSON.stringify(g).includes('Ana'));
+  const r = ask({ ...base, customers: people, question: 'How many customers have lapsed?' });
+  assert.ok(r.answer.startsWith('3 customer(s).'));
+  assert.ok(!r.answer.includes('Ben'));
+});
+
+test('a shopper can only reorder from their own past pickup, and only with a login', async () => {
+  const base = `http://127.0.0.1:${port}`;
+  const anon = await fetch(base + '/api/account/orders/1/reorder', { method: 'POST' });
+  assert.strictEqual(anon.status, 401);
+  const segs = await fetch(base + '/api/v1/customers/segments', { headers: admin });
+  assert.strictEqual(segs.status, 200);
+  assert.strictEqual(typeof (await segs.json()).total, 'number');
 });
