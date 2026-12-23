@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grower portal · Green Spot</title>
+<style>
+  :root { --green:#1f7a4d; --ink:#1d2421; --muted:#667068; --line:#dfe5e0; --bg:#f6f8f6; --warn:#a4501c; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 20px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  header strong { font-size:18px; }
+  main { max-width:960px; margin:24px auto; padding:0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:18px; }
+  h2 { margin:0 0 6px; font-size:18px; }
+  p.hint { color:var(--muted); margin:4px 0 14px; font-size:14px; line-height:1.5; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:9px 10px; border:1px solid #c9d2cc; border-radius:7px; font-size:15px; background:#fff; }
+  button { background:var(--green); color:#fff; border:0; border-radius:7px; padding:9px 14px; font-size:14px; cursor:pointer; margin-top:12px; }
+  button.secondary { background:#fff; color:var(--ink); border:1px solid #c9d2cc; }
+  button.small { padding:5px 9px; font-size:13px; margin-top:0; }
+  .row { display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap:10px; align-items:end; }
+  .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; }
+  .tabs button { background:#fff; color:var(--ink); border:1px solid #c9d2cc; margin-top:0; }
+  .tabs button.on { background:var(--green); color:#fff; border-color:var(--green); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em; }
+  td input { width:110px; padding:5px 7px; font-size:14px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; background:#eef2ef; color:var(--muted); }
+  .pill.ok { background:#e2f3ea; color:var(--green); }
+  .pill.wait { background:#fdf0e6; color:var(--warn); }
+  .msg { min-height:20px; margin-top:10px; font-size:14px; }
+  .msg.err { color:#b3261e; }
+  .msg.good { color:var(--green); }
+  .hidden { display:none; }
+  .actions { display:flex; gap:6px; flex-wrap:wrap; }
+  .empty { color:var(--muted); font-size:14px; padding:10px 0; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Green Spot grower portal</strong>
+  <div id="who" class="hidden">
+    <span id="whoName"></span>
+    <button class="secondary small" id="signOut">Sign out</button>
+  </div>
+</header>
+
+<main>
+  <!-- Signed out -->
+  <section id="signedOut">
+    <div class="card">
+      <h2>Sign in</h2>
+      <p class="hint">Use the email and password you set up. Green Spot must approve your account before you can sign in.</p>
+      <label for="loginEmail">Email</label>
+      <input id="loginEmail" type="email" autocomplete="username">
+      <label for="loginPass">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password">
+      <button id="loginBtn">Sign in</button>
+      <div id="loginMsg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>First time? Set up your account</h2>
+      <p class="hint">Green Spot gives you a one-time sign-up code after they approve you. It works once and expires after 7 days.</p>
+      <label for="actEmail">Email</label>
+      <input id="actEmail" type="email" autocomplete="username">
+      <label for="actCode">Sign-up code</label>
+      <input id="actCode" autocomplete="off">
+      <label for="actPass">Choose a password (at least 8 characters)</label>
+      <input id="actPass" type="password" autocomplete="new-password">
+      <button id="actBtn">Set up account</button>
+      <div id="actMsg" class="msg"></div>
+    </div>
+  </section>
+
+  <!-- Signed in -->
+  <section id="signedIn" class="hidden">
+    <div class="tabs">
+      <button data-tab="listings" class="on">My listings</button>
+      <button data-tab="requests">Store requests</button>
+      <button data-tab="specials">Specials</button>
+    </div>
+
+    <div id="tab-listings" class="card">
+      <h2>Post wholesale stock</h2>
+      <p class="hint">Stores see these listings. A store asks for units, and you confirm or decline. Pause a listing to hide it from stores.</p>
+      <div class="row">
+        <div><label for="lStrain">Strain</label><input id="lStrain"></div>
+        <div><label for="lGrams">Grams per unit</label><input id="lGrams" type="number" step="0.5" min="0" value="3.5"></div>
+        <div><label for="lPrice">Price per unit ($)</label><input id="lPrice" type="number" step="0.01" min="0"></div>
+        <div><label for="lUnits">Units available</label><input id="lUnits" type="number" step="1" min="1"></div>
+      </div>
+      <label for="lCoa">Lab report link (https, optional)</label>
+      <input id="lCoa" placeholder="https://">
+      <button id="lAdd">Post listing</button>
+      <div id="lMsg" class="msg"></div>
+      <h2 style="margin-top:22px">Your listings</h2>
+      <div id="listingsOut"></div>
+    </div>
+
+    <div id="tab-requests" class="card hidden">
+      <h2>Store requests</h2>
+      <p class="hint">Confirming takes the units off your listing. Only confirm stock you can deliver.</p>
+      <div id="requestsOut"></div>
+      <div id="rMsg" class="msg"></div>
+    </div>
+
+    <div id="tab-specials" class="card hidden">
+      <h2>Propose a special</h2>
+      <p class="hint">A special shows on a store's menu only after that store accepts it. Enter the product code (sku) the store gave you for the product.</p>
+      <div class="row">
+        <div><label for="sStore">Store</label><select id="sStore"></select></div>
+        <div><label for="sSku">Product code (sku)</label><input id="sSku"></div>
+        <div><label for="sTitle">Title</label><input id="sTitle" placeholder="Spring deal"></div>
+        <div><label for="sOff">Amount off ($)</label><input id="sOff" type="number" step="0.01" min="0"></div>
+        <div><label for="sStart">Starts</label><input id="sStart" type="date"></div>
+        <div><label for="sEnd">Ends</label><input id="sEnd" type="date"></div>
+      </div>
+      <button id="sAdd">Send to store</button>
+      <div id="sMsg" class="msg"></div>
+      <h2 style="margin-top:22px">Your specials</h2>
+      <div id="specialsOut"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const TOKEN_KEY = 'gsGrowerToken';
+const $ = id => document.getElementById(id);
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => '$' + Number(n || 0).toFixed(2);
+const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
+
+async function api(path, opts = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token()) headers.Authorization = 'Bearer ' + token();
+  const r = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Something went wrong');
+  return data;
+}
+
+function say(id, text, good) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'msg ' + (good ? 'good' : (text ? 'err' : ''));
+}
+
+function showSignedIn(on) {
+  $('signedOut').classList.toggle('hidden', on);
+  $('signedIn').classList.toggle('hidden', !on);
+  $('who').classList.toggle('hidden', !on);
+}
+
+async function startSession(token, name) {
+  sessionStorage.setItem(TOKEN_KEY, token);
+  $('whoName').textContent = name || '';
+  showSignedIn(true);
+  await Promise.all([loadListings(), loadRequests(), loadSpecials(), loadStores()]);
+}
+
+// ---- Sign in and set up
+$('loginBtn').onclick = async () => {
+  say('loginMsg', '');
+  try {
+    const d = await api('/api/grower/login', { method: 'POST', body: { email: $('loginEmail').value, password: $('loginPass').value } });
+    $('loginPass').value = '';
+    await startSession(d.token, d.name);
+  } catch (e) { say('loginMsg', e.message); }
+};
+
+$('actBtn').onclick = async () => {
+  say('actMsg', '');
+  try {
+    const d = await api('/api/grower/activate', { method: 'POST', body: { email: $('actEmail').value, code: $('actCode').value, password: $('actPass').value } });
+    $('actPass').value = ''; $('actCode').value = '';
+    await startSession(d.token, d.name);
+  } catch (e) { say('actMsg', e.message); }
+};
+
+$('signOut').onclick = async () => {
+  try { await api('/api/grower/logout', { method: 'POST' }); } catch (e) { /* signing out anyway */ }
+  sessionStorage.removeItem(TOKEN_KEY);
+  showSignedIn(false);
+};
+
+// ---- Tabs
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  ['listings', 'requests', 'specials'].forEach(t => $('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab));
+});
+
+// ---- Listings
+async function loadListings() {
+  const rows = await api('/api/grower/listings');
+  if (!rows.length) { $('listingsOut').innerHTML = '<div class="empty">No listings yet.</div>'; return; }
+  $('listingsOut').innerHTML = `<table><thead><tr><th>Strain</th><th>Grams / unit</th><th>Price / unit</th><th>Units left</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(l => `
+    <tr>
+      <td>${esc(l.strain)}${l.coaUrl ? ` · <a href="${esc(l.coaUrl)}" target="_blank" rel="noopener">lab report</a>` : ''}</td>
+      <td>${esc(l.unitGrams)} g</td>
+      <td><input type="number" step="0.01" min="0" value="${esc(l.pricePerUnit)}" id="p${l.id}"></td>
+      <td><input type="number" step="1" min="0" value="${esc(l.unitsAvailable)}" id="u${l.id}"></td>
+      <td><span class="pill ${l.status === 'active' ? 'ok' : ''}">${l.status === 'active' ? 'Showing' : 'Paused'}</span></td>
+      <td class="actions">
+        <button class="small" onclick="saveListing(${l.id})">Save</button>
+        <button class="small secondary" onclick="toggleListing(${l.id}, '${l.status === 'active' ? 'paused' : 'active'}')">${l.status === 'active' ? 'Pause' : 'Show'}</button>
+      </td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+async function saveListing(id) {
+  try {
+    await api('/api/grower/listings/' + id, { method: 'PUT', body: { pricePerUnit: $('p' + id).value, unitsAvailable: $('u' + id).value } });
+    say('lMsg', 'Listing saved.', true);
+    await loadListings();
+  } catch (e) { say('lMsg', e.message); }
+}
+
+async function toggleListing(id, status) {
+  try {
+    await api('/api/grower/listings/' + id, { method: 'PUT', body: { status } });
+    await loadListings();
+  } catch (e) { say('lMsg', e.message); }
+}
+
+$('lAdd').onclick = async () => {
+  say('lMsg', '');
+  try {
+    await api('/api/grower/listings', { method: 'POST', body: {
+      strain: $('lStrain').value, unitGrams: $('lGrams').value, pricePerUnit: $('lPrice').value, unitsAvailable: $('lUnits').value, coaUrl: $('lCoa').value.trim() || null,
+    } });
+    ['lStrain', 'lPrice', 'lUnits', 'lCoa'].forEach(id => $(id).value = '');
+    say('lMsg', 'Listing posted. Stores can see it now.', true);
+    await loadListings();
+  } catch (e) { say('lMsg', e.message); }
+};
+
+// ---- Requests
+async function loadRequests() {
+  const rows = await api('/api/grower/requests');
+  if (!rows.length) { $('requestsOut').innerHTML = '<div class="empty">No store requests yet.</div>'; return; }
+  $('requestsOut').innerHTML = `<table><thead><tr><th>Store</th><th>Strain</th><th>Units</th><th>Status</th><th></th></tr></thead><tbody>${rows.map(r => `
+    <tr>
+      <td>${esc(r.storeName)}</td>
+      <td>${esc(r.strain)}</td>
+      <td>${esc(r.units)}</td>
+      <td><span class="pill ${r.status === 'confirmed' ? 'ok' : (r.status === 'requested' ? 'wait' : '')}">${esc(r.status)}</span></td>
+      <td class="actions">${r.status === 'requested' ? `
+        <button class="small" onclick="decideRequest(${r.id}, 'confirm')">Confirm</button>
+        <button class="small secondary" onclick="decideRequest(${r.id}, 'decline')">Decline</button>` : ''}</td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+async function decideRequest(id, decision) {
+  try {
+    await api(`/api/grower/requests/${id}/decision`, { method: 'PUT', body: { decision } });
+    say('rMsg', decision === 'confirm' ? 'Confirmed. The units are taken off your listing.' : 'Declined.', true);
+    await Promise.all([loadRequests(), loadListings()]);
+  } catch (e) { say('rMsg', e.message); }
+}
+
+// ---- Specials
+async function loadStores() {
+  const stores = await api('/api/grower/stores');
+  $('sStore').innerHTML = stores.length
+    ? stores.map(s => `<option value="${esc(s.id)}">${esc(s.name)}${s.state ? ' (' + esc(s.state) + ')' : ''}</option>`).join('')
+    : '<option value="">No open stores yet</option>';
+}
+
+async function loadSpecials() {
+  const rows = await api('/api/grower/specials');
+  if (!rows.length) { $('specialsOut').innerHTML = '<div class="empty">No specials yet.</div>'; return; }
+  $('specialsOut').innerHTML = `<table><thead><tr><th>Store</th><th>Title</th><th>Off</th><th>Dates</th><th>Store decision</th></tr></thead><tbody>${rows.map(s => `
+    <tr>
+      <td>${esc(s.storeName)}</td>
+      <td>${esc(s.title)}</td>
+      <td>${money(s.amountOff)}</td>
+      <td>${esc(s.startsOn)} to ${esc(s.endsOn)}</td>
+      <td><span class="pill ${s.status === 'accepted' ? 'ok' : (s.status === 'proposed' ? 'wait' : '')}">${esc(s.status)}</span></td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
+$('sAdd').onclick = async () => {
+  say('sMsg', '');
+  try {
+    await api('/api/grower/specials', { method: 'POST', body: {
+      storeId: $('sStore').value, sku: $('sSku').value.trim(), title: $('sTitle').value, amountOff: $('sOff').value, startsOn: $('sStart').value, endsOn: $('sEnd').value,
+    } });
+    ['sSku', 'sTitle', 'sOff'].forEach(id => $(id).value = '');
+    say('sMsg', 'Sent. The store will accept or decline it.', true);
+    await loadSpecials();
+  } catch (e) { say('sMsg', e.message); }
+};
+
+// Come back in if this browser already has a session.
+(async () => {
+  if (!token()) return;
+  try {
+    const me = await api('/api/grower/me');
+    await startSession(token(), me.name);
+  } catch (e) { sessionStorage.removeItem(TOKEN_KEY); }
+})();
+</script>
+</body>
+</html>
