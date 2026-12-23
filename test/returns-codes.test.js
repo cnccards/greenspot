@@ -145,3 +145,19 @@ test('a return can name the lines that come back, and cannot name a line that is
   assert.strictEqual(one.status, 201, one.text);
   assert.strictEqual(one.body.lines[0].line, 1);
 });
+
+test('the leadership figures show returns, and the favicon is answered without a 404', async () => {
+  const sold = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' });
+  assert.strictEqual(sold.status, 200, sold.text);
+  const ret = await call('POST', `/api/v1/orders/${sold.body.id}/return`, { reason: 'Leadership figure test', refundMethod: 'cash' });
+  assert.strictEqual(ret.status, 201);
+  // Wide window so the store's local day and the UTC day both fall inside it.
+  const d = Date.now(), day = n => new Date(d + n * 86400000).toISOString().slice(0, 10);
+  const rep = await call('GET', `/api/v1/reports/leadership?from=${day(-2)}&to=${day(2)}`);
+  assert.strictEqual(rep.status, 200);
+  assert.ok(rep.body.kpis.returns >= 1);
+  assert.ok(rep.body.kpis.refunds > 0);
+  assert.strictEqual(rep.body.kpis.netRevenue, Math.round((rep.body.kpis.revenue - rep.body.kpis.refunds) * 100) / 100);
+  const icon = await call('GET', '/favicon.ico');
+  assert.strictEqual(icon.status, 204);
+});

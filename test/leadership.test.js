@@ -91,3 +91,20 @@ test('the owner email carries the headline figures and what needs attention', ()
   assert.ok(text.includes('Needs attention:'));
   assert.ok(text.includes('sales are closed'));
 });
+
+test('returns come off revenue on the day they were made, before tax', () => {
+  // A $90 revenue sale ($103.50 total with tax). A full return refunds $103.50 with tax, which is $90 before tax.
+  const o = sale(5, '2026-12-18T16:00:00Z');
+  const ret = { orderId: 5, refundAmount: 103.5, at: '2026-12-18T17:00:00Z' };
+  const r = leadershipReport({ orders: [o], returns: [ret], tz: 'America/New_York', from: '2026-12-18', to: '2026-12-18' });
+  assert.strictEqual(r.kpis.revenue, 90);
+  assert.strictEqual(r.kpis.refunds, 90);
+  assert.strictEqual(r.kpis.returns, 1);
+  assert.strictEqual(r.kpis.netRevenue, 0);
+  // A return on a later day does not change this day, and shows in the later window.
+  const later = leadershipReport({ orders: [o], returns: [{ ...ret, at: '2026-12-20T17:00:00Z' }], tz: 'America/New_York', from: '2026-12-18', to: '2026-12-18' });
+  assert.strictEqual(later.kpis.netRevenue, 90);
+  const next = leadershipReport({ orders: [o], returns: [{ ...ret, at: '2026-12-20T17:00:00Z' }], tz: 'America/New_York', from: '2026-12-20', to: '2026-12-20' });
+  assert.strictEqual(next.kpis.refunds, 90);
+  assert.strictEqual(next.kpis.netRevenue, -90);
+});

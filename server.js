@@ -102,6 +102,8 @@ app.use((req, res, next) => {
   });
 });
 app.use(express.static(path.join(__dirname, 'public')));
+// Browsers ask for a site icon on every page. There is none, so answer with nothing instead of a 404.
+app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 // ========== SAVING (Postgres) ==========
 // Every successful write saves a full snapshot. Saves run one at a time, in order.
@@ -3133,7 +3135,7 @@ app.post('/api/v1/reports/send-weekly', async (req, res) => {
   const brokenNow = recordBreak(complianceRecords);
   const lastCheck = complianceRecords.filter(r => r.kind === 'record_check_emailed');
   const leadershipSummary = leadershipText(leadershipReport({
-    orders, lots: inventory, reorder: reorderSuggestions(inventory, orders, { now: new Date() }),
+    orders, returns: saleReturns, lots: inventory, reorder: reorderSuggestions(inventory, orders, { now: new Date() }),
     stores: stores.map(st => ({ id: st.id, name: st.name, salesOpen: salesOpen(st), features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, setupItems: setupView(st) })),
     records: { count: complianceRecords.length, chainOk: brokenNow === -1, brokenAt: brokenNow === -1 ? null : complianceRecords[brokenNow].id, lastCheckpointAt: lastCheck.length ? lastCheck[lastCheck.length - 1].at : null },
     tz: DEFAULT_TIMEZONE, from, to,
@@ -3169,12 +3171,13 @@ app.get('/api/v1/reports/leadership', requireAdmin, requirePerm('reports_view'),
   const inStore = id => inScope(req, id) && (!sid || id === sid);
   const storesIn = stores.filter(st => canSeeStore(req, st.id) && (!sid || st.id === sid));
   const orderList = orders.filter(o => inStore(o.storeId));
+  const returnList = saleReturns.filter(r => inStore(r.storeId));
   const lots = inventory.filter(i => inStore(i.storeId));
   const reorder = reorderSuggestions(lots, orderList, { now: new Date() });
   const brokenAt = recordBreak(complianceRecords);
   const checkpoints = complianceRecords.filter(r => r.kind === 'record_check_emailed');
   res.json(leadershipReport({
-    orders: orderList, lots, reorder,
+    orders: orderList, returns: returnList, lots, reorder,
     stores: storesIn.map(st => ({ id: st.id, name: st.name, salesOpen: salesOpen(st), features: { ...DEFAULT_FEATURES, ...(st.features || {}) }, setupItems: setupView(st) })),
     records: {
       count: recordsInScope(req).length, chainOk: brokenAt === -1,

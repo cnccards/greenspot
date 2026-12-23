@@ -1411,7 +1411,9 @@
   async function loadQueue() {
     const r = await api('/api/v1/orders');
     const all = r.ok ? r.data : [];
-    const waiting = all.filter(isOpenPickup).sort((a, b) => a.spotNumber - b.spotNumber);
+    // Online orders with a booked time go in time order first; everyone else keeps spot order.
+    const due = o => (o.pickupAt ? Date.parse(o.pickupAt) : Infinity);
+    const waiting = all.filter(isOpenPickup).sort((a, b) => (due(a) - due(b)) || (a.spotNumber - b.spotNumber));
     $('queue').innerHTML = waiting.length ? waiting.map(o => {
       const stall = o.parkingSpot;
       const num = stall ? `<div class="spot-num">${stall}</div>` : '';
@@ -2054,7 +2056,11 @@
     if (!box) return;
     const r = await api('/api/v1/returns' + scopeQ());
     const open = r.ok ? r.data.filter(x => x.refundMethod === 'card' && !x.cardRefundDone) : [];
-    box.innerHTML = open.length ? `<div class="note-box warn"><b>${open.length} card refund${open.length === 1 ? '' : 's'} to do on the terminal</b>${open.map(x => `<div style="margin-top:.4rem;">Return ${x.id} · ${money(x.refundAmount)} · <button class="btn ghost sm" onclick="markCardRefund(${x.id})">Record approval code</button></div>`).join('')}</div>` : '';
+    const recent = r.ok ? r.data.slice(0, 10) : [];
+    const pending = open.length ? `<div class="note-box warn"><b>${open.length} card refund${open.length === 1 ? '' : 's'} to do on the terminal</b>${open.map(x => `<div style="margin-top:.4rem;">Return ${x.id} · ${money(x.refundAmount)} · <button class="btn ghost sm" onclick="markCardRefund(${x.id})">Record approval code</button></div>`).join('')}</div>` : '';
+    const rows = recent.map(x => `<tr><td>${esc(String(x.at || '').slice(0, 16).replace('T', ' '))}</td><td>Sale ${x.orderId}</td><td>${money(x.refundAmount)}</td><td>${esc(x.refundMethod)}${x.refundMethod === 'card' ? (x.cardRefundDone ? ' · recorded' : ' · pending') : ''}</td><td>${esc(x.reason)}</td></tr>`).join('');
+    const list = recent.length ? `<details style="margin-top:.6rem;"><summary>Recent returns (${recent.length})</summary><table class="table"><thead><tr><th>When</th><th>Sale</th><th>Refund</th><th>Method</th><th>Reason</th></tr></thead><tbody>${rows}</tbody></table></details>` : '';
+    box.innerHTML = pending + list;
   }
   async function markCardRefund(id) {
     const code = window.prompt('Enter the approval code the terminal printed for this refund. Never enter card numbers.');
