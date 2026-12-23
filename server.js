@@ -2601,6 +2601,7 @@ const publicOrder = o => ({
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, price: i.price })),
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
   pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null,
+  onWayAt: o.onWayAt || null, readyAt: o.readyAt || null,
 });
 
 app.get('/api/account/orders', requireAccount, (req, res) => {
@@ -2737,6 +2738,42 @@ app.post('/api/account/orders/:id(\\d+)/arrived', requireAccount, (req, res) => 
   if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order is already ready or closed' });
   o.arrived = true; o.status = 'arrived';
   res.json(publicOrder(o));
+});
+
+// On my way: the customer tells the store they are coming. Shows on the staff queue; nothing is sent to the customer.
+app.post('/api/account/orders/:id(\\d+)/on-the-way', requireAccount, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && x.accountId === req.account.id);
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.fulfilment === 'delivery') return res.status(409).json({ error: 'This order is being delivered to you. No need to tell us you are on the way.' });
+  if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order is already ready or closed' });
+  if (o.onWayAt) return res.status(409).json({ error: 'The shop already knows you are on your way' });
+  o.onWayAt = new Date().toISOString();
+  persist();
+  res.json(publicOrder(o));
+});
+
+// Order ready: staff say the order is bagged and waiting. The customer gets an email, and the order page shows it too.
+app.post('/api/v1/orders/:id(\\d+)/ready', requireAdmin, requirePerm('pickup'), async (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.fulfilment === 'delivery') return res.status(409).json({ error: 'Delivery orders go out with the driver, not a ready call.' });
+  if (!['pending', 'arrived'].includes(o.status)) return res.status(409).json({ error: 'This order is already closed' });
+  if (o.readyAt) return res.status(409).json({ error: 'The customer was already told this order is ready' });
+  o.readyAt = new Date().toISOString();
+  persist();
+  const st = stores.find(x => x.id === o.storeId) || {};
+  const account = accounts.find(a => a.id === o.accountId);
+  let emailed = false;
+  if (account && account.email) {
+    const where = st.name || 'the shop';
+    const when = o.pickupLabel ? ` Pick up ${o.pickupLabel}.` : '';
+    const spot = o.spotNumber ? ` You are in spot ${o.spotNumber}.` : '';
+    try {
+      const r = await sendEmail({ to: account.email, subject: `Your order is ready at ${where}`, text: `Your order is ready for pickup at ${where}.${when}${spot} Have your ID ready.` });
+      emailed = !!r.sent || !!r.demo;
+    } catch (e) { emailed = false; }
+  }
+  res.json({ ...publicOrder(o), emailed });
 });
 
 // Cancelling gives the stock back. Allowed only before the customer has arrived.

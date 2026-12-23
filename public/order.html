@@ -407,7 +407,10 @@
     const list = r.ok ? r.data : [];
     $('orders').innerHTML = list.length ? list.map(o => {
       const open = o.status === 'pending' && !o.arrived;
-      const label = { pending: o.arrived ? 'Ready for you' : 'Waiting for pickup', completed: 'Picked up', cancelled: 'Cancelled' }[o.status] || o.status;
+      const pickupOpen = open && o.fulfilment !== 'delivery';
+      let label = { pending: o.arrived ? 'Ready for you' : 'Waiting for pickup', completed: 'Picked up', cancelled: 'Cancelled' }[o.status] || o.status;
+      if (o.readyAt && o.status === 'pending') label = 'Ready for pickup';
+      else if (o.onWayAt && pickupOpen) label = 'We know you are on the way';
       return `<div class="row">
         <div>
           <div class="spot">Spot ${o.spotNumber}</div>
@@ -415,10 +418,17 @@
           ${o.pickupLabel ? `<div class="muted">Pick up ${esc(o.pickupLabel)}</div>` : ''}
           <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
         </div>
+        ${pickupOpen && !o.onWayAt ? `<button class="btn small" onclick="onTheWay(${o.id})">I'm on my way</button>` : ''}
         ${o.pickupType === 'curbside' && open ? `<button class="btn small" onclick="imHere(${o.id})">I'm parked</button>` : ''}
         ${open ? `<button class="btn small" onclick="cancelOrder(${o.id})">Cancel</button>` : ''}
       </div>`;
     }).join('') : '<p class="muted">No orders yet.</p>';
+  }
+
+  async function onTheWay(id) {
+    const r = await call(`/api/account/orders/${id}/on-the-way`, { method: 'POST' });
+    if (!r.ok) { alert((r.data && r.data.error) || 'Could not tell the shop'); return; }
+    await loadOrders();
   }
 
   async function imHere(id) {

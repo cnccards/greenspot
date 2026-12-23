@@ -166,6 +166,8 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/account/orders` | Public |
 | POST | `/api/here` | Public |
 | POST | `/api/account/orders/:id(\#+)/arrived` | Public |
+| POST | `/api/account/orders/:id(\#+)/on-the-way` | Public |
+| POST | `/api/v1/orders/:id(\#+)/ready` | Staff login, permission: pickup |
 | POST | `/api/account/issues` | Public |
 | GET | `/api/account/issues` | Public |
 | POST | `/api/account/orders/:id(\#+)/cancel` | Public |

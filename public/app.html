@@ -1424,7 +1424,10 @@
       else if (o.items && o.items.length) button = `<input class="id-scan" id="id-${o.id}" placeholder="Scan ID" autocomplete="off" onkeydown="if(event.key==='Enter')fulfil(${o.id})"><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
       const label = stall ? '' : '<p class="spot-order">On the way</p>';
       const when = o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '';
-      return `<article class="spot-card">${num}${label}${when}<p class="spot-order">${esc(what)}</p>${button}</article>`;
+      // Customer said they are on the way, or the order is already bagged and the customer was told.
+      const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : ''].join('');
+      const readyBtn = o.fulfilment !== 'delivery' && !o.readyAt && o.accountId ? `<button class="btn huge" onclick="markReady(${o.id})">Order is ready</button>` : '';
+      return `<article class="spot-card">${num}${label}${when}${status}<p class="spot-order">${esc(what)}</p>${readyBtn}${button}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
     const health = await api('/api/v1/health');
     if (health.ok && $('saveState')) {
@@ -1517,6 +1520,13 @@
     const r = await api('/api/orders', { method: 'POST', body: '{}' });
     if (!r.ok) { toast('Could not issue a spot', true); return; }
     toast('Spot ' + r.data.spotNumber + ' issued');
+    loadQueue();
+  }
+  // Tell the customer by email that their order is ready for pickup.
+  async function markReady(id) {
+    const r = await api(`/api/v1/orders/${id}/ready`, { method: 'POST' });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(r.data.emailed ? 'Customer emailed that the order is ready' : 'Marked ready. No email went out (the customer has no email on file, or email is off).');
     loadQueue();
   }
   async function markArrived(spot) {
