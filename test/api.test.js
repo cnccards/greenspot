@@ -879,7 +879,7 @@ test('delivery and state tracking stay off until Green Spot turns them on for a 
   const ownerTry = await json('PUT', '/api/v1/stores/1/features', { delivery: true }, bearer(owner.body.token));
   assert.strictEqual(ownerTry.status, 401, 'an owner cannot switch features on');
   const st = (await json('GET', '/api/v1/stores', undefined, admin)).body.find(x => x.id === 1);
-  assert.deepStrictEqual(st.features, { delivery: false, stateTracking: false, medical: false });
+  assert.deepStrictEqual(st.features, { delivery: false, stateTracking: false, medical: false, phoneAi: false });
   const bad = await json('PUT', '/api/v1/stores/1/features', { delivery: 'yes' }, admin);
   assert.strictEqual(bad.status, 400);
   await confirmSetup(1, DELIVERY_SETUP);
