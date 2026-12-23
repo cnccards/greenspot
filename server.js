@@ -1019,7 +1019,7 @@ app.get('/api/v1/returns', requireAdmin, requirePerm('sell'), (req, res) => {
   res.json(saleReturns.filter(r => r.storeId === sid).slice().reverse());
 });
 
-app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId))));
+app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId()))));
 
 // Plain-text receipt for a completed sale. Staff only, since it lists purchases.
 app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
@@ -1069,9 +1069,9 @@ app.post('/api/v1/compliance/check', requireAdmin, (req, res) => {
 // ========== NATIVE AI ==========
 app.get('/api/v1/ai/suggestions', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
-  const stock = inventory.filter(i => !i.storeId || i.storeId === storeId);
-  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
-  res.json({ ...advise({ inventory: stock, customers: people }), staff: staffReport(offerLog.filter(row => !row.storeId || row.storeId === storeId)) });
+  const stock = inventory.filter(i => (i.storeId || defaultStoreId()) === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
+  res.json({ ...advise({ inventory: stock, customers: people }), staff: staffReport(offerLog.filter(row => (row.storeId || defaultStoreId()) === storeId)) });
 });
 
 // The store assistant. Built-in rules over ONE store's data. Nothing is sent to an outside AI service.
@@ -1080,10 +1080,10 @@ function assistantContext(req) {
   return {
     sid,
     store: storeById(sid) || {},
-    customers: customers.filter(c => !c.storeId || c.storeId === sid),
-    stock: inventory.filter(i => i.storeId === sid),
+    customers: customers.filter(c => (c.storeId || defaultStoreId()) === sid),
+    stock: inventory.filter(i => (i.storeId || defaultStoreId()) === sid),
     sales: orders.filter(o => o.storeId === sid),
-    suggestions: advise({ inventory: inventory.filter(i => i.storeId === sid), customers: customers.filter(c => !c.storeId || c.storeId === sid) }).dealSuggestions,
+    suggestions: advise({ inventory: inventory.filter(i => (i.storeId || defaultStoreId()) === sid), customers: customers.filter(c => (c.storeId || defaultStoreId()) === sid) }).dealSuggestions,
   };
 }
 
@@ -1586,7 +1586,7 @@ app.post('/api/v1/settings/:section/test', requireAdmin, requirePerm('settings_m
 // Real runs: the orders out now for this store, and a daily log with driver, times, and ID checks.
 app.get('/api/v1/delivery', requireAdmin, requirePerm('pickup'), (req, res) => {
   const sid = resolveStore(req);
-  res.json(openRuns(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId)), sid));
+  res.json(openRuns(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())), sid));
 });
 
 app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req, res) => {
@@ -1594,7 +1594,7 @@ app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req,
   if (!sid) return res.status(400).json({ error: 'Choose which store to show' });
   const date = req.query.date || new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
-  res.json({ storeId: sid, ...deliveryLog(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId)), sid, date) });
+  res.json({ storeId: sid, ...deliveryLog(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())), sid, date) });
 });
 
 // ========== OFFLINE SYNC ==========
@@ -1704,7 +1704,7 @@ app.post('/api/campaigns', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const strain = String(req.body.strain || '').trim();
   const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
-  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
   const reached = strain ? matchBuyers(strain, people, audience) : [];
   const camp = {
     id: campaigns.length + 1,
@@ -1727,7 +1727,7 @@ app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns));
 app.get('/api/marketing/insights', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
-  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
   const ranked = stock.map(i => ({ strain: i.strain, buyers: matchBuyers(i.strain, people, 'strain').length }))
     .sort((a, b) => b.buyers - a.buyers);
   const top = ranked.find(r => r.buyers > 0) || null;
@@ -1744,7 +1744,7 @@ app.get('/api/marketing/insights', requireAdmin, (req, res) => {
 app.get('/api/v1/deals', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
-  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
   const strain = typeof req.query.strain === 'string' ? req.query.strain : '';
   const audience = ['strain', 'lapsed', 'flower'].includes(req.query.audience) ? req.query.audience : 'strain';
   const lot = stock.find(i => i.strain === strain);
@@ -1761,7 +1761,7 @@ app.post('/api/v1/deals/specials', requireAdmin, (req, res) => {
   const strain = String(req.body.strain || '').trim();
   if (!strain) return res.status(400).json({ error: 'Name the strain.' });
   const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
-  const people = customers.filter(c => !c.storeId || c.storeId === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
   const reached = matchBuyers(strain, people, audience);
   const camp = {
     id: campaigns.length + 1,
@@ -2711,7 +2711,7 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
     email = sent.sent ? 'sent' : sent.reason;
   }
   const buyer = customers.find(c => c.id === order.customerId);
-  const note = noteFor(buyer, inventory.filter(i => i.storeId === sid));
+  const note = noteFor(buyer, inventory.filter(i => (i.storeId || defaultStoreId()) === sid));
   res.status(201).json({ ...publicOrder(order), note, hereUrl, email });
 });
 
@@ -3058,7 +3058,7 @@ app.get('/api/v1/shadow/report', requireAdmin, requirePerm('reports_view'), (req
   const hist = shadowSales.find(x => x.storeId === sid);
   if (!hist) return res.status(404).json({ error: 'Import the sales history first' });
   const st = storeById(sid);
-  const products = inventory.filter(i => i.storeId === sid);
+  const products = inventory.filter(i => (i.storeId || defaultStoreId()) === sid);
   res.json({ storeId: sid, importedAt: hist.importedAt, ...shadowReport(hist.sales, { products, confirmed: st && st.rulesConfirmed ? st.rulesConfirmed : null }) });
 });
 
