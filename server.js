@@ -60,6 +60,7 @@ const { createStore } = require('./lib/store');
 const { createFileStore } = require('./lib/file-store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 const { normalizeSplits, resolveRest, splitMatchesTotal } = require('./lib/split');
+const { computeReturn, reasonError } = require('./lib/returns');
 const { parseHoursText, hoursToText, hasHours, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ } = require('./lib/hours');
 
 const round2 = n => Math.round(n * 100) / 100;
@@ -114,8 +115,8 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, growers, growerLogins, growerSessions, growerInvites, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
-    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, saleReturns, growers, growerLogins, growerSessions, growerInvites, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
+    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId, nextReturnId },
   };
 }
 
@@ -154,6 +155,7 @@ function restore(s) {
   platformConfirms = s.platformConfirms || {};
   supportIssues = s.supportIssues || [];
   growerOffers = s.growerOffers || [];
+  saleReturns = s.saleReturns || [];
   demoRequests = s.demoRequests || [];
   uptimeDays = createUptimeHistory(s.uptimeDays || {});
   staffSessions = s.staffSessions || [];
@@ -171,6 +173,7 @@ function restore(s) {
   nextCustomerId = c.nextCustomerId || 1;
   nextDiscountId = c.nextDiscountId || 1;
   nextGrowerOfferId = c.nextGrowerOfferId || (Math.max(0, ...growerOffers.map(x => x.id)) + 1);
+  nextReturnId = c.nextReturnId || (Math.max(0, ...saleReturns.map(x => x.id)) + 1);
 }
 
 // Captures the state now, then queues the write. Returns a promise for the write.
@@ -379,6 +382,8 @@ let complianceQueue = [];                // sales waiting to go to the state tra
 let growerOffers = [];
 let demoRequests = [];
 let nextGrowerOfferId = 1;
+let saleReturns = [];                     // { id, storeId, orderId, lines, reason, refundMethod, refundAmount, restocked, by, at, date }
+let nextReturnId = 1;
 let nextQueueId = 1;
 let supportIssues = [];                  // store questions and problems for Green Spot CS: { id, storeId, subject, status, messages }
 let nextIssueId = 1;
@@ -969,6 +974,32 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   res.json(order);
 });
 
+// Returns: refunds part or all of a completed sale. Product is NOT put back on the shelf: returned cannabis needs
+// compliance sign-off first, so the record says restocked: false. Cash refunds come out of the day's drawer.
+app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('sell'), (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!o) return res.status(404).json({ error: 'Sale not found' });
+  if (featureOn(o.storeId, 'stateTracking')) return res.status(409).json({ error: 'Returns are not recorded for state reporting yet. Handle this return in your state system.' });
+  const b = req.body || {};
+  const reasonErr = reasonError(b.reason);
+  if (reasonErr) return res.status(400).json({ error: reasonErr });
+  if (b.refundMethod !== 'cash' && b.refundMethod !== 'card') return res.status(400).json({ error: 'Refund by cash or by card' });
+  const out = computeReturn(o, b.items, saleReturns);
+  if (out.error) return res.status(409).json({ error: out.error });
+  const now = new Date().toISOString();
+  const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, by: who(req), at: now, date: now.slice(0, 10) };
+  saleReturns.push(rec);
+  auditRecord('sale_return', { storeId: o.storeId, by: who(req), summary: `Sale ${o.id} returned: $${out.refundAmount.toFixed(2)} refunded by ${b.refundMethod}. Not put back on the shelf.`, details: { returnId: rec.id, orderId: o.id, refundAmount: out.refundAmount, refundMethod: b.refundMethod, lines: out.lines.map(l => ({ sku: l.sku, grams: l.grams })) } });
+  persist();
+  res.status(201).json({ ...rec, note: b.refundMethod === 'card' ? 'Refund the card on the store terminal. Green Spot does not move card money.' : null });
+});
+
+app.get('/api/v1/returns', requireAdmin, requirePerm('sell'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(saleReturns.filter(r => r.storeId === sid).slice().reverse());
+});
+
 app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => !o.storeId || canSeeStore(req, o.storeId))));
 
 // Plain-text receipt for a completed sale. Staff only, since it lists purchases.
@@ -1318,9 +1349,34 @@ app.get('/api/grower/me', requireGrower, (req, res) => {
   res.json({ id: req.grower.id, name: req.grower.name, email: login ? login.email : '' });
 });
 
-// Stores a grower can send a special to: open stores only, name and state only.
+// Stores a grower can send a special to: open stores only, name, state, and whether the store shares product codes.
 app.get('/api/grower/stores', requireGrower, (req, res) => {
-  res.json(stores.filter(salesOpen).map(st => ({ id: st.id, name: st.name, state: st.state })));
+  res.json(stores.filter(salesOpen).map(st => ({ id: st.id, name: st.name, state: st.state, sharesCodes: !!st.shareCodes })));
+});
+
+// Product codes a store has chosen to share with growers. Only the code, strain and category are shared:
+// never quantity, price, lab notes or customers.
+app.get('/api/grower/store-products', requireGrower, (req, res) => {
+  const st = storeById(req.query.storeId);
+  if (!st || !salesOpen(st) || !st.shareCodes) return res.status(403).json({ error: 'This store is not sharing product codes' });
+  res.json(inventory.filter(i => i.storeId === st.id && !i.demo && i.sku).map(i => ({ sku: i.sku, strain: i.strain, category: i.menuCategory || i.category || 'Other' })));
+});
+
+// A store chooses whether approved growers can see its product codes.
+app.put('/api/v1/stores/:id(\\d+)/grower-codes', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  if (typeof (req.body || {}).shared !== 'boolean') return res.status(400).json({ error: 'shared must be true or false' });
+  st.shareCodes = req.body.shared;
+  auditRecord('store_settings', { storeId: st.id, by: who(req), summary: `Product codes ${st.shareCodes ? 'shared with' : 'hidden from'} growers`, details: { shareCodes: st.shareCodes } });
+  persist();
+  res.json({ shared: st.shareCodes });
+});
+
+app.get('/api/v1/stores/:id(\\d+)/grower-codes', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = storeById(req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  res.json({ shared: !!st.shareCodes });
 });
 
 app.get('/api/grower/listings', requireGrower, (req, res) => {
@@ -2916,7 +2972,7 @@ app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
   const date = req.query.date || new Date().toISOString().slice(0, 10);
-  const { expected, salesCount } = expectedCash(orders, sid, date);
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns);
   const done = cashCloses.find(c => c.storeId === sid && c.date === date) || null;
   res.json({ storeId: sid, date, expected, salesCount, alreadyCounted: !!done, close: done });
 });
@@ -2930,7 +2986,7 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   if (cashCloses.some(c => c.storeId === sid && c.date === date)) return res.status(409).json({ error: 'This day is already counted' });
   const parsed = parseCount(body.counted);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
-  const { expected, salesCount } = expectedCash(orders, sid, date);
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns);
   const result = varianceResult(expected, parsed.counted);
   const note = String(body.note || '').trim().slice(0, 500);
   if (result.needsNote && !note) return res.status(400).json({ error: 'The drawer is off by more than $2. Add a short note saying why.', ...result });

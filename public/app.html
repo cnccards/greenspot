@@ -433,6 +433,9 @@
           <textarea class="input" id="hoursText" rows="7" aria-label="Opening hours" style="width:100%;" placeholder="Mon 09:00-21:00&#10;Tue 09:00-21:00&#10;Sun closed"></textarea>
           <label class="hint" for="hoursCap" style="display:block; margin-top:.5rem;">Most pickups in one 30-minute slot (empty for no limit)</label>
           <input class="input" id="hoursCap" type="number" min="1" max="50" step="1" aria-label="Pickups per slot" style="width:100%;">
+          <h4 style="margin:1rem 0 .3rem;">Growers</h4>
+          <label class="hint" style="display:flex; gap:.5rem; align-items:flex-start;"><input type="checkbox" id="shareCodes" style="width:auto; margin-top:.2rem;"> Let approved growers see this store's product codes, strains and categories (never quantities, prices or customers), so they can propose specials.</label>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveShareCodes()">Save grower setting</button></div>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveHours()">Save hours</button></div>
         </div>
         <div class="card" style="margin-bottom:1rem;" id="offerCard">
@@ -1351,7 +1354,7 @@
         <br>Subtotal ${money(o.subtotal)}${o.discount ? ` · Discount −${money(o.discount)}` : ''} · Tax ${money(o.tax)}${o.taxRateVerified ? '' : ' (placeholder rate)'}
         <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}${o.change !== undefined && o.change !== null ? `<br><b>Change due ${money(o.change)}</b>` : ''}
       </div>
-      <div class="row" style="margin-top:.6rem; gap:.5rem;"><button class="btn ghost sm" onclick="printReceipt()">Print receipt</button><button class="btn ghost sm" onclick="voidSale(${o.id})">Void this sale</button></div>`;
+      <div class="row" style="margin-top:.6rem; gap:.5rem;"><button class="btn ghost sm" onclick="printReceipt()">Print receipt</button><button class="btn ghost sm" onclick="voidSale(${o.id})">Void this sale</button><button class="btn ghost sm" onclick="returnSale(${o.id})">Return items</button></div>`;
     CART = [];
     PRODUCTS = [];
     loadProducts();
@@ -1979,6 +1982,7 @@
     $('storeAddress').value = st.address || '';
     loadProviders(st.paymentProvider || 'cash');
     $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
+    api(`/api/v1/stores/${STORE_SCOPE}/grower-codes`).then(g => { if (g.ok) $('shareCodes').checked = !!g.data.shared; });
     api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) { $('hoursText').value = h.data.text || ''; $('hoursCap').value = h.data.capacityPerSlot || ''; } });
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
@@ -2016,6 +2020,21 @@
     const r = await api(`/api/v1/stores/${STORE_SCOPE}/payment-provider`, { method: 'PUT', body: JSON.stringify({ provider: $('providerSel').value }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Payment provider saved');
+  }
+  async function saveShareCodes() {
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}/grower-codes`, { method: 'PUT', body: JSON.stringify({ shared: $('shareCodes').checked }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast($('shareCodes').checked ? 'Product codes are shared with growers' : 'Product codes are hidden from growers');
+  }
+  async function returnSale(id) {
+    const reason = window.prompt('Why is this sale being returned? (5 to 140 characters)');
+    if (reason === null) return;
+    const how = window.prompt('Refund how? Type cash or card.', 'cash');
+    if (how === null) return;
+    const r = await api(`/api/v1/orders/${id}/return`, { method: 'POST', body: JSON.stringify({ reason, refundMethod: String(how).trim().toLowerCase() }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(`Return recorded: ${money(r.data.refundAmount)} refunded by ${r.data.refundMethod}. The product is not put back on the shelf.`);
+    if (r.data.note) toast(r.data.note);
   }
   async function saveHours() {
     const r = await api(`/api/v1/stores/${STORE_SCOPE}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value, capacityPerSlot: $('hoursCap').value === '' ? null : Number($('hoursCap').value) }) });

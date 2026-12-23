@@ -128,7 +128,7 @@
       <p class="hint">A special shows on a store's menu only after that store accepts it. Enter the product code (sku) the store gave you for the product.</p>
       <div class="row">
         <div><label for="sStore">Store</label><select id="sStore"></select></div>
-        <div><label for="sSku">Product code (sku)</label><input id="sSku"></div>
+        <div><label for="sSku">Product</label><select id="sSku"></select></div>
         <div><label for="sTitle">Title</label><input id="sTitle" placeholder="Spring deal"></div>
         <div><label for="sOff">Amount off ($)</label><input id="sOff" type="number" step="0.01" min="0"></div>
         <div><label for="sStart">Starts</label><input id="sStart" type="date"></div>
@@ -285,6 +285,23 @@ async function loadStores() {
     : '<option value="">No open stores yet</option>';
   $('sStore').innerHTML = options;
   $('oStore').innerHTML = options;
+  $('sStore').onchange = () => loadProducts($('sStore').value);
+  if (stores.length) loadProducts(stores[0].id);
+}
+
+// A store's product codes, only when the store has chosen to share them.
+async function loadProducts(storeId) {
+  $('sSku').innerHTML = '';
+  if (!storeId) return;
+  const store = (await api('/api/grower/stores')).find(s => String(s.id) === String(storeId));
+  if (!store || !store.sharesCodes) {
+    $('sSku').innerHTML = '<option value="">This store is not sharing product codes yet</option>';
+    return;
+  }
+  const rows = await api('/api/grower/store-products?storeId=' + encodeURIComponent(storeId));
+  $('sSku').innerHTML = rows.length
+    ? rows.map(p => `<option value="${esc(p.sku)}">${esc(p.strain)} · ${esc(p.category)} · ${esc(p.sku)}</option>`).join('')
+    : '<option value="">No products at this store yet</option>';
 }
 
 // ---- Lots offered to stores
@@ -330,9 +347,9 @@ $('sAdd').onclick = async () => {
   say('sMsg', '');
   try {
     await api('/api/grower/specials', { method: 'POST', body: {
-      storeId: $('sStore').value, sku: $('sSku').value.trim(), title: $('sTitle').value, amountOff: $('sOff').value, startsOn: $('sStart').value, endsOn: $('sEnd').value,
+      storeId: $('sStore').value, sku: $('sSku').value, title: $('sTitle').value, amountOff: $('sOff').value, startsOn: $('sStart').value, endsOn: $('sEnd').value,
     } });
-    ['sSku', 'sTitle', 'sOff'].forEach(id => $(id).value = '');
+    ['sTitle', 'sOff'].forEach(id => $(id).value = '');
     say('sMsg', 'Sent. The store will accept or decline it.', true);
     await loadSpecials();
   } catch (e) { say('sMsg', e.message); }
