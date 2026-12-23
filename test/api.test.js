@@ -27,7 +27,7 @@ const json = (method, path, body, headers = {}) => fetch(base + path, {
 }).then(async r => ({ status: r.status, body: await r.json() }));
 
 const admin = { 'X-Admin-Token': 'test-admin-token' };
-const stock = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
+const stock = async sku => (await json('GET', '/api/v1/inventory', undefined, admin)).body.find(i => i.sku === sku).quantity;
 
 // ---------- secrets ----------
 test('encrypt/decrypt round-trips and never stores plaintext', () => {
@@ -192,13 +192,13 @@ test('removing sample data leaves real records alone, and loading it again resto
   const off = await json('PUT', '/api/v1/data/demo', { enabled: false }, admin);
   assert.strictEqual(off.body.demoLoaded, false);
   assert.strictEqual(off.body.demoCounts.lots, 0);
-  const lots = (await json('GET', '/api/v1/inventory')).body;
+  const lots = (await json('GET', '/api/v1/inventory', undefined, admin)).body;
   assert.ok(lots.some(l => l.strain === 'Real Lot'), 'real lot must remain');
   assert.ok(!lots.some(l => l.demo), 'no sample lots should remain');
 
   const on = await json('PUT', '/api/v1/data/demo', { enabled: true }, admin);
   assert.strictEqual(on.body.demoLoaded, true);
-  assert.ok((await json('GET', '/api/v1/inventory')).body.some(l => l.strain === 'Blue Dream'));
+  assert.ok((await json('GET', '/api/v1/inventory', undefined, admin)).body.some(l => l.strain === 'Blue Dream'));
 });
 
 test('sample data toggle rejects a missing or non-boolean value', async () => {
@@ -385,7 +385,7 @@ const confirmSetup = async (storeId, answers) => {
 };
 const DELIVERY_SETUP = { delivery_rules: 'Brooklyn, 9am to 9pm, driver checks ID', delivery_procedure: true };
 const MEDICAL_SETUP = { medical_tax_rate: 3.15, medical_registry_check: 'State verification tool and the certification', medical_min_age: 21, medical_delivery: false };
-const qtyOf = async sku => (await json('GET', '/api/v1/inventory')).body.find(i => i.sku === sku).quantity;
+const qtyOf = async sku => (await json('GET', '/api/v1/inventory', undefined, admin)).body.find(i => i.sku === sku).quantity;
 
 test('online accounts stay closed until the store sets its state', async () => {
   const closed = await json('POST', '/api/account/register', account('closed'));
@@ -1332,4 +1332,9 @@ test('leadership report: staff only, right shape, day range honored', async () =
   assert.strictEqual(typeof r.body.kpis.revenue, 'number');
   const bad = await json('GET', '/api/v1/reports/leadership?from=2026-13-40&to=2026-12-19', undefined, admin);
   assert.strictEqual(bad.status, 400);
+});
+
+test('stock is private: an outside visitor cannot read stock from any store', async () => {
+  assert.strictEqual((await json('GET', '/api/v1/inventory')).status, 401);
+  assert.strictEqual((await json('GET', '/api/v1/inventory/1')).status, 401);
 });

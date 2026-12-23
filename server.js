@@ -220,7 +220,7 @@ app.use((req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   res.on('finish', () => {
     if (!req.staff || !req.staff.support) return;
-    auditLog.push({ at: new Date().toISOString(), method: req.method, path: req.path, status: res.statusCode, grantId: req.staff.supportGrantId || null });
+    auditLog.push({ at: new Date().toISOString(), method: req.method, path: req.path, status: res.statusCode, grantId: req.staff.supportGrantId || null, by: req.staff.name || 'Staff' });
     if (auditLog.length > 500) auditLog = auditLog.slice(-500);
   });
   next();
@@ -426,9 +426,10 @@ app.get('/api/v1/health', (req, res) => res.json({
   storage: storageKind,
 }));
 
-app.get('/api/v1/inventory', (req, res) => res.json(scopeStore(req) ? inventory.filter(i => i.storeId === scopeStore(req)) : inventory));
-app.get('/api/v1/inventory/:id', (req, res) => {
-  const item = inventory.find(i => i.id == req.params.id);
+// Stock is private to each store: staff login required, and only the stores that staff member can see.
+app.get('/api/v1/inventory', requireAdmin, (req, res) => res.json(inventory.filter(i => inScope(req, i.storeId))));
+app.get('/api/v1/inventory/:id', requireAdmin, (req, res) => {
+  const item = inventory.find(i => i.id == req.params.id && inScope(req, i.storeId));
   res.json(item || { error: 'Not found' });
 });
 
@@ -1236,6 +1237,14 @@ const roleOf = id => roles.find(r => r.id === id) || null;
 const roleName = id => (roleOf(id) ? roleOf(id).name : id);
 const isRoleId = id => !!roleOf(id);
 
+// Owner view: who changed staff and roles, newest first.
+app.get('/api/v1/access-changes', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  const rows = auditLog
+    .filter(e => e.method !== 'GET' && /^\/api\/v1\/(roles|staff)/.test(e.path || ''))
+    .slice(-200).reverse()
+    .map(e => ({ at: e.at, by: e.by || 'Staff', method: e.method, path: e.path, status: e.status }));
+  res.json({ changes: rows });
+});
 app.get('/api/v1/roles', requireAdmin, (req, res) => res.json({ roles, permissions: PERMISSIONS }));
 
 app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) => {
