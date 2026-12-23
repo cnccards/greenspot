@@ -41,6 +41,9 @@
   .fine { color:var(--mute); font-size:.78rem; padding:0 1.1rem 1.4rem; }
   .fine a { color:var(--lime); }
   .empty { color:var(--mute); padding:1rem 1.1rem 2rem; }
+  .tools { display:flex; gap:.5rem; padding:0 1.1rem .8rem; }
+  .tools input, .tools select { background:var(--card); color:#f1f7f2; border:1px solid var(--line); border-radius:12px; padding:.55rem .7rem; font-size:.95rem; }
+  .tools input { flex:1; min-width:0; }
 </style>
 </head>
 <body>
@@ -59,6 +62,14 @@
 
 <section class="deals" id="deals"></section>
 <nav class="cats" id="cats"></nav>
+<div class="tools">
+  <input id="find" type="search" placeholder="Search products" aria-label="Search products">
+  <select id="sort" aria-label="Sort products">
+    <option value="">Sort: store order</option>
+    <option value="low">Price: low to high</option>
+    <option value="high">Price: high to low</option>
+  </select>
+</div>
 <section class="grid" id="grid"></section>
 <p class="empty" id="empty" hidden></p>
 <p class="fine" id="fine">Sample menu for demonstration. Prices, names, and images are invented. Adult-use, 21+.</p>
@@ -107,7 +118,7 @@
 
   const storeId = new URLSearchParams(location.search).get('store');
   let products = SAMPLE_PRODUCTS, cats = ['All', ...SAMPLE_CATS], deals = SAMPLE_DEALS.map(d => ({ title: d.title, sub: d.sub, color: d.color, art: d.art }));
-  let active = 'All', cart = 0;
+  let active = 'All', cart = 0, query = '', sortBy = '';
 
   // A store's live menu: only its lab-passed, in-stock lots, shaped like the sample rows.
   async function loadLive() {
@@ -145,7 +156,12 @@
     document.getElementById('cats').innerHTML = cats.map(c => `<button class="cat ${c === active ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('');
   }
   function renderGrid() {
-    const list = products.filter(p => active === 'All' || p.cat === active);
+    const q = query.trim().toLowerCase();
+    const list = products
+      .filter(p => active === 'All' || p.cat === active)
+      .filter(p => !q || p.name.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
+      .slice()
+      .sort((a, b) => sortBy === 'low' ? a.price - b.price : sortBy === 'high' ? b.price - a.price : 0);
     document.getElementById('empty').hidden = products.length > 0;
     document.getElementById('grid').innerHTML = list.map(p => `
       <article class="p">
@@ -174,6 +190,8 @@
     if (!b) return;
     active = b.dataset.cat; renderCats(); renderGrid();
   });
+  document.getElementById('find').addEventListener('input', e => { query = e.target.value; renderGrid(); });
+  document.getElementById('sort').addEventListener('change', e => { sortBy = e.target.value; renderGrid(); });
   document.getElementById('grid').addEventListener('click', e => {
     const b = e.target.closest('[data-add]');
     if (b) addToCart(Number(b.dataset.add));

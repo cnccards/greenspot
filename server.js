@@ -34,7 +34,7 @@ const { buildSummary, summaryText } = require('./lib/insights');
 const { afterVisit } = require('./lib/after-visit');
 const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
-const { ask: askAssistant, reorderDraft } = require('./lib/assistant');
+const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { charge } = require('./lib/pay');
 const { runFormatCheck } = require('./lib/metrc-sandbox');
 const { timeSample } = require('./lib/switch-time');
@@ -107,13 +107,14 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers, demoRequests, uptimeDays: uptimeDays.export(),
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId },
   };
 }
 
 function restore(s) {
   inventory = s.inventory || [];
+  purchaseOrders = s.purchaseOrders || [];
   customers = s.customers || [];
   orders = s.orders || [];
   campaigns = s.campaigns || [];
@@ -303,6 +304,7 @@ const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or
 // ========== PRODUCT DATA MODELS (Postgres-ready) ==========
 // Demo records carry demo: true and can be removed without touching real data.
 let inventory = [];
+let purchaseOrders = [];
 let customers = [];
 let orders = [];
 let campaigns = [];
@@ -893,6 +895,41 @@ app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res)
   const question = String((req.body || {}).question || '').trim().slice(0, 300);
   if (!question) return res.status(400).json({ error: 'Ask a question' });
   res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions }) });
+});
+
+// Purchase orders: a saved reorder draft. It moves draft -> sent -> received, or is cancelled. Nothing is sent to a supplier by the system.
+const nextPoId = () => purchaseOrders.reduce((m, p) => Math.max(m, p.id), 0) + 1;
+
+app.get('/api/v1/purchase-orders', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  res.json(purchaseOrders.filter(p => p.storeId === sid).slice().reverse());
+});
+
+app.post('/api/v1/purchase-orders', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const ctx = assistantContext(req);
+  if (!canSeeStore(req, ctx.sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  const draft = reorderDraft({ stock: ctx.stock, orders: ctx.sales });
+  if (!draft.count) return res.status(400).json({ error: 'Nothing needs a reorder right now' });
+  const at = new Date().toISOString();
+  const po = { id: nextPoId(), storeId: ctx.sid, status: 'draft', createdAt: at, createdBy: who(req), lines: draft.lines, text: draft.text, history: [{ status: 'draft', at, by: who(req) }] };
+  purchaseOrders.push(po);
+  auditRecord('purchase_order', { storeId: ctx.sid, by: who(req), summary: `Purchase order ${po.id} saved as draft (${draft.count} line(s))`, details: { id: po.id, lines: draft.count } });
+  persist();
+  res.status(201).json(po);
+});
+
+app.put('/api/v1/purchase-orders/:id(\\d+)/status', requireAdmin, requirePerm('stock_edit'), (req, res) => {
+  const po = purchaseOrders.find(p => p.id == req.params.id && canSeeStore(req, p.storeId));
+  if (!po) return res.status(404).json({ error: 'Purchase order not found' });
+  const to = String((req.body || {}).status || '');
+  if (!canMovePo(po.status, to)) return res.status(409).json({ error: `A ${po.status} order cannot become ${to || 'nothing'}` });
+  const from = po.status;
+  po.status = to;
+  po.history.push({ status: to, at: new Date().toISOString(), by: who(req) });
+  auditRecord('purchase_order', { storeId: po.storeId, by: who(req), summary: `Purchase order ${po.id} ${from} -> ${to}`, details: { id: po.id, from, to } });
+  persist();
+  res.json(po);
 });
 
 app.get('/api/v1/ai/reorder-draft', requireAdmin, requirePerm('reports_view'), (req, res) => {

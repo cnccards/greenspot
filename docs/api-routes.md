@@ -33,6 +33,9 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/v1/compliance/check` | Staff login |
 | GET | `/api/v1/ai/suggestions` | Staff login |
 | POST | `/api/v1/ai/ask` | Staff login, permission: reports_view |
+| GET | `/api/v1/purchase-orders` | Staff login, permission: reports_view |
+| POST | `/api/v1/purchase-orders` | Staff login, permission: stock_edit |
+| PUT | `/api/v1/purchase-orders/:id(\#+)/status` | Staff login, permission: stock_edit |
 | GET | `/api/v1/ai/reorder-draft` | Staff login, permission: reports_view |
 | POST | `/api/v1/ai/offers` | Staff login |
 | GET | `/api/v1/settings` | Staff login |

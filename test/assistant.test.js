@@ -84,3 +84,26 @@ test('the assistant routes need a login and reject empty questions', async () =>
   assert.strictEqual(draft.status, 200);
   assert.ok(typeof (await draft.json()).text === 'string');
 });
+
+test('a purchase order moves draft to sent to received, and can be cancelled before it is received', () => {
+  const { canMovePo } = require('../lib/assistant');
+  assert.ok(canMovePo('draft', 'sent'));
+  assert.ok(canMovePo('draft', 'cancelled'));
+  assert.ok(canMovePo('sent', 'received'));
+  assert.ok(canMovePo('sent', 'cancelled'));
+  assert.ok(!canMovePo('draft', 'received'));
+  assert.ok(!canMovePo('received', 'sent'));
+  assert.ok(!canMovePo('cancelled', 'sent'));
+});
+
+test('purchase orders need a login, and saving with nothing to reorder is refused', async () => {
+  const base = `http://127.0.0.1:${port}`;
+  assert.strictEqual((await fetch(base + '/api/v1/purchase-orders')).status, 401);
+  const none = await fetch(base + '/api/v1/purchase-orders', { method: 'POST', headers: admin, body: '{}' });
+  assert.strictEqual(none.status, 400);
+  const bad = await fetch(base + '/api/v1/purchase-orders/999/status', { method: 'PUT', headers: admin, body: JSON.stringify({ status: 'sent' }) });
+  assert.strictEqual(bad.status, 404);
+  const list = await fetch(base + '/api/v1/purchase-orders', { headers: admin });
+  assert.strictEqual(list.status, 200);
+  assert.ok(Array.isArray(await list.json()));
+});
