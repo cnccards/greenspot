@@ -33,6 +33,10 @@
     <h2 style="font-size:1.1rem;margin:0 0 .5rem;">Can you leave?</h2>
     <div id="leave" class="muted">Loading…</div>
   </div>
+  <div class="card">
+    <h2 style="font-size:1.1rem;margin:0 0 .5rem;">Who changed staff and roles</h2>
+    <div id="access" class="muted">Loading…</div>
+  </div>
   <script>
     const token = sessionStorage.getItem('gsAdminToken') || '';
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,6 +60,17 @@
       const rows = r.areas.map(a => `<tr><td>${esc(a.label)}</td><td>${esc(a.exported ?? 'missing')}</td><td class="${a.included ? 'yes' : 'no'}">${a.included ? 'Included' : 'Missing'}</td></tr>`).join('');
       el.innerHTML = `${head}<table><tr><th>Area</th><th>Items in export</th><th></th></tr>${rows}</table>`;
     }
+
+    async function loadAccess() {
+      const el = document.getElementById('access');
+      if (!token) { el.textContent = 'Sign in first.'; return; }
+      const res = await fetch('/api/v1/access-changes', { headers: { 'X-Admin-Token': token } });
+      if (!res.ok) { el.textContent = 'Only the owner can see this.'; return; }
+      const r = await res.json();
+      if (!r.changes.length) { el.textContent = 'No staff or role changes yet.'; return; }
+      el.innerHTML = '<table><tr><th>When</th><th>Who</th><th>Change</th></tr>' + r.changes.map(c => `<tr><td>${esc(new Date(c.at).toLocaleString())}</td><td>${esc(c.by)}</td><td>${esc(c.method)} ${esc(c.path)} (${esc(c.status)})</td></tr>`).join('') + '</table>';
+    }
+    loadAccess().catch(() => { document.getElementById('access').textContent = 'Could not load changes.'; });
 
     loadUptime().catch(() => { document.getElementById('uptimeNote').textContent = 'Could not load uptime.'; });
     loadLeave().catch(() => { document.getElementById('leave').textContent = 'Could not run the check.'; });
