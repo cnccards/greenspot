@@ -20,6 +20,11 @@
   .btn.alt { background: #fff; color: var(--green); border: 2px solid var(--green); }
   .foot { margin-top: 1.4rem; color: var(--muted); font-size: .9rem; }
   .err { color: #b42318; margin-top: .8rem; font-weight: 700; }
+  .script { background: #fff; border-radius: 16px; padding: 1.1rem 1.3rem; margin-top: 1.2rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .script h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
+  .script ol { margin: 0; padding-left: 1.2rem; color: var(--ink); line-height: 1.6; }
+  .script li span { color: var(--muted); }
+  .alt-link { background: none; border: 0; color: var(--green); font-weight: 700; cursor: pointer; padding: 0; font-size: .95rem; }
 </style>
 </head>
 <body>
@@ -49,6 +54,17 @@
       <button class="btn" data-open="/grower-portal.html">Open the grower portal</button>
     </div>
   </div>
+  <div class="script">
+    <h2>Show it in this order (about 6 minutes)</h2>
+    <ol>
+      <li>Shop as a customer: <span>add product, pick pickup, plan the payment (cash plus card), tap "I am on my way."</span></li>
+      <li>Run the store: <span>open the pickup queue, check the ID, mark ready, and fulfil with the split payment.</span></li>
+      <li>Returns: <span>return one line on the register and refund it to the card.</span></li>
+      <li>Owner numbers: <span>net revenue after the return, payment mix, and the compliance log.</span></li>
+      <li>Grower portal: <span>post a lot, then show the lab result moving from waiting to passed.</span></li>
+    </ol>
+    <p style="margin:.8rem 0 0; color:var(--muted); font-size:.9rem;">Made a mess while showing it? <button class="alt-link" id="restart">Start over with fresh sample sessions</button></p>
+  </div>
   <div class="foot">
     Want the whole story run for you, step by step? <a href="/demo-live.html" style="color:var(--green);font-weight:700;">Run the automatic demo</a>.
   </div>
@@ -67,6 +83,11 @@
     if (sessions.growerToken) sessionStorage.setItem('gsGrowerToken', sessions.growerToken);
     return sessions;
   }
+  document.getElementById('restart').addEventListener('click', () => {
+    sessions = null;
+    ['gsAdminToken', 'gsCustomerToken', 'gsGrowerToken'].forEach(k => sessionStorage.removeItem(k));
+    document.getElementById('err').textContent = 'Fresh sample sessions are ready. Pick a card to start.';
+  });
   document.querySelectorAll('[data-open]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const target = btn.getAttribute('data-open');
