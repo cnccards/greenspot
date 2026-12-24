@@ -83,10 +83,22 @@
     if (sessions.growerToken) sessionStorage.setItem('gsGrowerToken', sessions.growerToken);
     return sessions;
   }
-  document.getElementById('restart').addEventListener('click', () => {
-    sessions = null;
-    ['gsAdminToken', 'gsCustomerToken', 'gsGrowerToken'].forEach(k => sessionStorage.removeItem(k));
-    document.getElementById('err').textContent = 'Fresh sample sessions are ready. Pick a card to start.';
+  document.getElementById('restart').addEventListener('click', async () => {
+    const btn = document.getElementById('restart');
+    btn.disabled = true;
+    document.getElementById('err').textContent = 'Resetting the sample store...';
+    try {
+      const r = await fetch('/demo/reset', { method: 'POST' });
+      if (!r.ok) throw new Error('The reset did not finish. Try again in a moment.');
+      sessions = null;
+      ['gsAdminToken', 'gsCustomerToken', 'gsGrowerToken'].forEach(k => sessionStorage.removeItem(k));
+      document.getElementById('err').textContent = 'Fresh sample store is ready. Sign in again to start.';
+      setTimeout(() => { location.href = '/demo-login.html'; }, 800);
+    } catch (e) {
+      document.getElementById('err').textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
   });
   document.querySelectorAll('[data-open]').forEach(btn => {
     btn.addEventListener('click', async () => {

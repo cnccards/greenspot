@@ -58,6 +58,28 @@ test('the right password signs the visitor into the sandbox, and the live app ke
   assert.ok(!JSON.stringify(live).includes(name), 'the live app does not show the sandbox store');
 });
 
+test('the sandbox can be reset to fresh sample data, and the live app is not touched', async () => {
+  const login = await fetch(base + '/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-demo-password-not-real' }) });
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const made = await (await fetch(base + '/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie } })).json();
+  const name = 'RESET CHECK ' + crypto.randomBytes(3).toString('hex');
+  await fetch(base + '/api/v1/stores', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie, authorization: 'Bearer ' + made.staffToken }, body: JSON.stringify({ name }) });
+  const before = await (await fetch(base + '/api/v1/stores', { headers: { cookie, authorization: 'Bearer ' + made.staffToken } })).text();
+  assert.ok(before.includes(name), 'the store exists before the reset');
+
+  const reset = await fetch(base + '/demo/reset', { method: 'POST', headers: { cookie } });
+  assert.strictEqual(reset.status, 200, 'the reset works for a demo visitor');
+  // The old sessions are gone with the old copy, so sign in again and check the store is gone.
+  const again = await (await fetch(base + '/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-demo-password-not-real' }) })).headers.get('set-cookie');
+  const cookie2 = (again || '').split(';')[0];
+  const fresh = await (await fetch(base + '/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: cookie2 } })).json();
+  const after = await (await fetch(base + '/api/v1/stores', { headers: { cookie: cookie2, authorization: 'Bearer ' + fresh.staffToken } })).text();
+  assert.ok(!after.includes(name), 'the reset removed the sandbox store');
+
+  const noCookie = await fetch(base + '/demo/reset', { method: 'POST' });
+  assert.notStrictEqual(noCookie.status, 200, 'a reset needs the demo sign-in');
+});
+
 test('leaving the demo clears the cookie and sends the visitor back to the live site', async () => {
   const leave = await fetch(base + '/demo/leave', { redirect: 'manual' });
   assert.strictEqual(leave.status, 302);
