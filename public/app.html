@@ -424,23 +424,10 @@
           <div class="hint">One deal per line, as Title | Details. Example: 2 for $60 | Any 3.5 g flower.</div>
           <textarea class="input" id="dealsText" rows="5" aria-label="Deals" style="width:100%;"></textarea>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveDeals()">Save deals</button></div>
-          <h4 style="margin:1rem 0 .3rem;">Payments</h4>
-          <div class="hint" id="providerHint">Pick how this store takes card and bank payments. Each store uses its own processor account.</div>
-          <select class="input" id="providerSel" aria-label="Payment provider" style="width:100%;"></select>
-          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveProvider()">Save payment provider</button></div>
           <h4 style="margin:1rem 0 .3rem;">Address</h4>
           <div class="hint">Shown to shoppers on the store list.</div>
           <input class="input" id="storeAddress" maxlength="120" aria-label="Store address" style="width:100%;">
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveAddress()">Save address</button></div>
-          <h4 style="margin:1rem 0 .3rem;">Opening hours</h4>
-          <div class="hint">One line per day in the store's time zone, as Mon 09:00-21:00 or Sun closed. Days left out are closed. Shoppers pick a pickup time from these hours. Leave it empty to take pickups at any time.</div>
-          <textarea class="input" id="hoursText" rows="7" aria-label="Opening hours" style="width:100%;" placeholder="Mon 09:00-21:00&#10;Tue 09:00-21:00&#10;Sun closed"></textarea>
-          <label class="hint" for="hoursCap" style="display:block; margin-top:.5rem;">Most pickups in one 30-minute slot (empty for no limit)</label>
-          <input class="input" id="hoursCap" type="number" min="1" max="50" step="1" aria-label="Pickups per slot" style="width:100%;">
-          <h4 style="margin:1rem 0 .3rem;">Growers</h4>
-          <label class="hint" style="display:flex; gap:.5rem; align-items:flex-start;"><input type="checkbox" id="shareCodes" style="width:auto; margin-top:.2rem;"> Let approved growers see this store's product codes, strains and categories (never quantities, prices or customers), so they can propose specials.</label>
-          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveShareCodes()">Save grower setting</button></div>
-          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveHours()">Save hours</button></div>
         </div>
         <div class="card" style="margin-bottom:1rem;" id="offerCard">
           <h3 style="margin-top:0;">From growers</h3>
@@ -777,6 +764,22 @@
 
       <!-- SETTINGS -->
       <section class="view" id="v-settings" aria-labelledby="stTitle">
+        <div class="card" style="margin-bottom:1rem;" id="hoursPayCard">
+          <h3 style="margin:0 0 .4rem;">Hours and payments</h3>
+          <h4 style="margin:1rem 0 .3rem;">Opening hours</h4>
+          <div class="hint">One line per day in the store's time zone, as Mon 09:00-21:00 or Sun closed. Days left out are closed. Shoppers pick a pickup time from these hours. Leave it empty to take pickups at any time.</div>
+          <textarea class="input" id="hoursText" rows="7" aria-label="Opening hours" style="width:100%;" placeholder="Mon 09:00-21:00&#10;Tue 09:00-21:00&#10;Sun closed"></textarea>
+          <label class="hint" for="hoursCap" style="display:block; margin-top:.5rem;">Most pickups in one 30-minute slot (empty for no limit)</label>
+          <input class="input" id="hoursCap" type="number" min="1" max="50" step="1" aria-label="Pickups per slot" style="width:100%;">
+          <h4 style="margin:1rem 0 .3rem;">Growers</h4>
+          <label class="hint" style="display:flex; gap:.5rem; align-items:flex-start;"><input type="checkbox" id="shareCodes" style="width:auto; margin-top:.2rem;"> Let approved growers see this store's product codes, strains and categories (never quantities, prices or customers), so they can propose specials.</label>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveShareCodes()">Save grower setting</button></div>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveHours()">Save hours</button></div>
+          <h4 style="margin:1rem 0 .3rem;">Payments</h4>
+          <div class="hint" id="providerHint">Pick how this store takes card and bank payments. Each store uses its own processor account.</div>
+          <select class="input" id="providerSel" aria-label="Payment provider" style="width:100%;"></select>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveProvider()">Save payment provider</button></div>
+        </div>
         <div class="top">
           <div><h2 id="stTitle">Settings</h2><div class="sub">Keys are encrypted on the server and shown masked. Nothing is connected until a live test passes.</div></div>
         </div>
@@ -2448,6 +2451,7 @@
 
   async function loadSettings() {
     loadSampleStatus();
+    loadMenu(); // fills the hours and payment fields
     loadStore();
     loadStores();
     loadRoles().then(loadStaff);

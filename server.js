@@ -2580,10 +2580,10 @@ app.get('/api/v1/stores/:id(\\d+)/readiness', requireAdmin, (req, res) => {
   const sellable = inventory.some(i => (i.storeId || defaultStoreId()) === st.id && !i.demo && i.quantity > 0 && i.labResult === 'Passed');
   const items = [
     { key: 'profile', label: 'Store name and state', done: !!(st.name && st.state), required: true, where: 'Settings > Store' },
-    { key: 'hours', label: 'Opening hours', done: hasHours(st.hours) || hasClosures(st.hours), required: true, where: 'Inventory > Opening hours' },
+    { key: 'hours', label: 'Opening hours', done: hasHours(st.hours) || hasClosures(st.hours), required: true, where: 'Settings > Hours and payments' },
     { key: 'rules', label: 'Green Spot has confirmed your sales rules', done: salesOpen(st), required: true, where: 'Settings > Setup questions. Green Spot confirms them after you answer.' },
     { key: 'stock', label: 'A product in stock with a passed lab result', done: sellable, required: true, where: 'Inventory: add a lot, then record its lab result' },
-    { key: 'payment', label: 'Payment method chosen', done: !!st.paymentProvider, required: false, where: 'Inventory > Payments' },
+    { key: 'payment', label: 'Payment method chosen', done: !!st.paymentProvider, required: false, where: 'Settings > Hours and payments' },
     { key: 'team', label: 'A team member besides the owner', done: staff.filter(x => !x.disabled).length > 1, required: false, where: 'Settings > Staff logins' },
   ];
   res.json({ ready: items.filter(i => i.required).every(i => i.done), items });
@@ -3640,6 +3640,16 @@ if (isDemoMode()) {
     const lead = await call('GET', `/api/v1/reports/leadership?from=${dayFrom}&to=${dayTo}`, undefined, { admin: true });
     if (lead.status !== 200) return failed('The owner report loads', lead);
     passed('The owner report nets out returns', `Net revenue after returns: $${lead.data.kpis.netRevenue.toFixed(2)}`);
+
+    // End of day: the drawer is counted with a float left in it, and the deposit to take to the bank is shown.
+    const today = new Date().toISOString().slice(0, 10);
+    const expectedNow = await call('GET', `/api/v1/cash/close?date=${today}&openingFloat=200`, undefined, { admin: true });
+    if (expectedNow.status !== 200) return failed('The drawer expected cash loads', expectedNow);
+    const counted = Math.round((expectedNow.data.expected + 60) * 100) / 100;
+    const saved = await call('POST', '/api/v1/cash/close', { date: today, openingFloat: 200, counted, note: 'Demo end-of-day count' }, { admin: true });
+    if (saved.status === 409) passed('End of day: the drawer is counted with a $200 float', 'Already counted today. The count is on the record.');
+    else if (saved.status !== 200) return failed('End of day: the drawer is counted with a $200 float', saved);
+    else passed('End of day: the drawer is counted with a $200 float', `Take $${saved.data.deposit.toFixed(2)} to the bank. The $200 float stays in the drawer.`);
 
     const note = await call('GET', '/api/note');
     passed('The thank-you note is ready', note.data ? note.data.text : '');
