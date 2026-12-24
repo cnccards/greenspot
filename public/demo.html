@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot demo · sample store</title>
+<style>
+  :root { --green: #24503c; --ink: #1d2b24; --muted: #5d6b63; --bg: #f5f6f3; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.7rem; margin: .2rem 0 .3rem; }
+  .sub { color: var(--muted); margin: 0 0 1.2rem; }
+  .fake { display: inline-block; background: #fff3c4; color: #6b5300; border-radius: 999px; padding: .3rem .8rem; font-weight: 700; font-size: .9rem; margin-bottom: .8rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: .9rem; }
+  .card { background: #fff; border-radius: 16px; padding: 1.1rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); display: flex; flex-direction: column; gap: .5rem; }
+  .card h2 { font-size: 1.1rem; margin: 0; }
+  .card p { margin: 0; color: var(--muted); font-size: .95rem; line-height: 1.4; }
+  .btn { background: var(--green); color: #fff; border: 0; border-radius: 12px; padding: .75rem 1rem; font-weight: 700; font-size: 1rem; cursor: pointer; margin-top: auto; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .btn.alt { background: #fff; color: var(--green); border: 2px solid var(--green); }
+  .foot { margin-top: 1.4rem; color: var(--muted); font-size: .9rem; }
+  .err { color: #b42318; margin-top: .8rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="fake">Sample data only</span>
+  <h1>Green Spot, running on a sample store</h1>
+  <p class="sub">These are the real screens. Every button works on fake stock, fake customers and fake card approvals. Nothing is charged, emailed, or sent to the state.</p>
+  <div class="grid">
+    <div class="card">
+      <h2>Shop as a customer</h2>
+      <p>Browse the menu, add to the cart, choose pickup, plan how to pay, tap "I am on my way," and see when the order is ready.</p>
+      <button class="btn" data-open="/order.html">Open the shop</button>
+    </div>
+    <div class="card">
+      <h2>Run the store</h2>
+      <p>The pickup queue, the register with split payments, returns and card refunds, lots waiting on lab results, and store hours.</p>
+      <button class="btn" data-open="/app.html">Open the store app</button>
+    </div>
+    <div class="card">
+      <h2>Owner numbers</h2>
+      <p>Sales, net revenue after returns, payment mix, and the compliance log. Same store app, owner view.</p>
+      <button class="btn" data-open="/app.html">Open the owner view</button>
+    </div>
+    <div class="card">
+      <h2>Growers</h2>
+      <p>A grower posts a lot, sees whether the store accepted it, sees the lab result, and offers specials the store can accept.</p>
+      <button class="btn" data-open="/grower-portal.html">Open the grower portal</button>
+    </div>
+  </div>
+  <div class="foot">
+    Want the whole story run for you, step by step? <a href="/demo-live.html" style="color:var(--green);font-weight:700;">Run the automatic demo</a>.
+  </div>
+  <div id="err" class="err"></div>
+</div>
+<script>
+  // Each button signs the visitor in as the fake owner, shopper and grower, then opens the page. The sessions are fetched once per visit.
+  let sessions = null;
+  async function ensureSessions() {
+    if (sessions) return sessions;
+    const r = await fetch('/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    if (!r.ok) throw new Error('The demo could not sign in.');
+    sessions = await r.json();
+    sessionStorage.setItem('gsAdminToken', sessions.staffToken);
+    sessionStorage.setItem('gsCustomerToken', sessions.shopperToken);
+    if (sessions.growerToken) sessionStorage.setItem('gsGrowerToken', sessions.growerToken);
+    return sessions;
+  }
+  document.querySelectorAll('[data-open]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const target = btn.getAttribute('data-open');
+      btn.disabled = true;
+      try {
+        await ensureSessions();
+        location.href = target;
+      } catch (e) {
+        document.getElementById('err').textContent = e.message;
+        btn.disabled = false;
+      }
+    });
+  });
+</script>
+</body>
+</html>

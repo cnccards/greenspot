@@ -333,7 +333,7 @@ Next time: Next eighth of the same thing is $5 off.</pre>
   document.getElementById('demoForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const res = await fetch('/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('demoPw').value }) });
-    if (res.ok) { location.href = '/demo-walkthrough.html'; return; }
+    if (res.ok) { location.href = '/demo.html'; return; }
     document.getElementById('demoMsg').textContent = 'Wrong password. Request a demo if you do not have one.';
   });
 </script>

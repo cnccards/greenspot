@@ -3391,6 +3391,60 @@ app.get('/api/v1/cs/demo-requests', requireGreenSpotAdmin, (req, res) => {
 // Demo site only: runs one order from start to finish through the real routes, on sample data.
 // The staff token is read on the server and never sent to the browser.
 if (isDemoMode()) {
+  // Demo only. Signs a visitor straight into the sample store's real screens: the owner app, the customer shop, and the grower portal.
+  // All of the accounts are fake and are created on first use.
+  app.post('/api/demo/sessions', async (req, res) => {
+    const DEMO = {
+      owner: { email: 'owner@sample.greenspot.example', pass: 'sample-owner-demo-pass' },
+      shopper: { email: 'shopper@sample.greenspot.example', pass: 'sample-shopper-demo-pass' },
+      grower: { email: 'sample-farm@demo.greenspot.example', pass: 'sample-farm-demo-pass' },
+    };
+    const base = `http://127.0.0.1:${req.socket.localPort}`;
+    // The visitor's demo sign-in cookie goes with each internal call, so the demo gate lets them through.
+    const cookie = req.headers.cookie || '';
+    const post = async (path, body, headers = {}) => {
+      const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: JSON.stringify(body) });
+      let data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      return { status: r.status, data };
+    };
+    // The sample store needs a state and sample rules before online accounts open. Set them once, the same way the walkthrough does.
+    const sampleStore = stores[0];
+    if (sampleStore && !sampleStore.state) {
+      await fetch(`${base}/api/v1/stores/${sampleStore.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN }, body: JSON.stringify({ state: 'MI' }) });
+      await fetch(`${base}/api/v1/stores/${sampleStore.id}/rules`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN }, body: JSON.stringify({ ageMin: 21, onlinePurchaseLimitGrams: 70, taxRate: 0.166, source: 'https://www.michigan.gov/cra', note: 'Demo store, sample rules' }) });
+    }
+    // The first-run setup is done for the sample company, so the store app opens straight to the register.
+    if (!company) company = { name: 'Sample Cannabis Co (demo)', createdAt: new Date().toISOString() };
+    // Owner: a real staff session for a fake owner account.
+    let owner = staff.find(m => m.email === DEMO.owner.email);
+    if (!owner) {
+      owner = { id: nextStaffId++, name: 'Sample Owner', email: DEMO.owner.email, roleId: OWNER_ROLE, passwordHash: hashPassword(DEMO.owner.pass), disabled: false, createdAt: new Date().toISOString() };
+      staff.push(owner);
+    }
+    const staffToken = startStaffSession(owner.id);
+    // Shopper: a real customer account, signed in.
+    const shopReg = await post('/api/account/register', { name: 'Sample Shopper', email: DEMO.shopper.email, phone: '', password: DEMO.shopper.pass, ageConfirmed: true });
+    const shop = await post('/api/account/login', { email: DEMO.shopper.email, password: DEMO.shopper.pass });
+    if (shop.status !== 200) return res.status(500).json({ error: 'The demo shopper could not be signed in.', register: shopReg.status, registerError: shopReg.data && shopReg.data.error, login: shop.status, loginError: shop.data && shop.data.error });
+    // Grower: the sample farm, created and approved on first use, then signed in.
+    let grower = await post('/api/grower/login', { email: DEMO.grower.email, password: DEMO.grower.pass });
+    if (grower.status !== 200) {
+      const made = await post('/api/v1/growers', { name: 'Sample Farm' }, { 'X-Admin-Token': process.env.ADMIN_TOKEN });
+      if (made.status === 201) {
+        await fetch(`${base}/api/v1/growers/${made.data.id}/approve`, { method: 'PUT', headers: { ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN } });
+        const inv = await post(`/api/v1/growers/${made.data.id}/invite`, {}, { 'X-Admin-Token': process.env.ADMIN_TOKEN });
+        await post('/api/grower/activate', { email: DEMO.grower.email, code: inv.data && inv.data.code, password: DEMO.grower.pass });
+      }
+      grower = await post('/api/grower/login', { email: DEMO.grower.email, password: DEMO.grower.pass });
+    }
+    res.json({
+      staffToken, shopperToken: shop.data.token,
+      growerToken: grower.status === 200 ? grower.data.token : null,
+      storeName: (stores[0] && stores[0].name) || 'Sample Store',
+    });
+  });
+
   app.post('/api/demo/run', async (req, res) => {
     const steps = [];
     const call = async (method, path, body, opts = {}) => {
