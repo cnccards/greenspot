@@ -2580,11 +2580,11 @@ app.get('/api/v1/stores/:id(\\d+)/readiness', requireAdmin, (req, res) => {
   const sellable = inventory.some(i => (i.storeId || defaultStoreId()) === st.id && !i.demo && i.quantity > 0 && i.labResult === 'Passed');
   const items = [
     { key: 'profile', label: 'Store name and state', done: !!(st.name && st.state), required: true, where: 'Settings > Store' },
-    { key: 'hours', label: 'Opening hours', done: hasHours(st.hours) || hasClosures(st.hours), required: true, where: 'Settings > Hours' },
+    { key: 'hours', label: 'Opening hours', done: hasHours(st.hours) || hasClosures(st.hours), required: true, where: 'Inventory > Opening hours' },
     { key: 'rules', label: 'Green Spot has confirmed your sales rules', done: salesOpen(st), required: true, where: 'Settings > Setup questions. Green Spot confirms them after you answer.' },
     { key: 'stock', label: 'A product in stock with a passed lab result', done: sellable, required: true, where: 'Inventory: add a lot, then record its lab result' },
-    { key: 'payment', label: 'Payment method chosen', done: !!st.paymentProvider, required: false, where: 'Settings > Payments' },
-    { key: 'team', label: 'A team member besides the owner', done: staff.filter(x => !x.disabled).length > 1, required: false, where: 'Settings > Team' },
+    { key: 'payment', label: 'Payment method chosen', done: !!st.paymentProvider, required: false, where: 'Inventory > Payments' },
+    { key: 'team', label: 'A team member besides the owner', done: staff.filter(x => !x.disabled).length > 1, required: false, where: 'Settings > Staff logins' },
   ];
   res.json({ ready: items.filter(i => i.required).every(i => i.done), items });
 });
@@ -3230,7 +3230,9 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   const result = varianceResult(expected, parsed.counted);
   const note = String(body.note || '').trim().slice(0, 500);
   if (result.needsNote && !note) return res.status(400).json({ error: 'The drawer is off by more than $2. Add a short note saying why.', ...result });
-  const close = { storeId: sid, date, ...result, openingFloat, salesCount, note, by: who(req), at: new Date().toISOString() };
+  // Cash to take to the bank: what was counted, less the float that stays in the drawer for tomorrow.
+  const deposit = Math.round(Math.max(0, parsed.counted - openingFloat) * 100) / 100;
+  const close = { storeId: sid, date, ...result, openingFloat, deposit, salesCount, note, by: who(req), at: new Date().toISOString() };
   cashCloses.push(close);
   auditRecord('cash_counted', { storeId: sid, by: who(req), summary: `Cash counted for ${date}: ${result.status} by $${Math.abs(result.difference).toFixed(2)}`, details: { date, expected: result.expected, counted: result.counted, difference: result.difference, status: result.status, note } });
   res.json(close);

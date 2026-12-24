@@ -1050,6 +1050,7 @@
     $('cashResult').innerHTML = `<div class="card" style="margin-top:.8rem;"><h3>Saved for ${esc(c.date)}</h3>
       <div class="value">${money(c.counted)}</div>
       <div class="foot">Expected ${money(c.expected)} · difference ${money(c.difference)}</div>
+      ${c.deposit !== undefined ? `<div class="foot"><b>Take to the bank: ${money(c.deposit)}</b> (counted less the ${money(c.openingFloat || 0)} float that stays in the drawer)</div>` : ''}
       <p>${esc(CASH_RESULT[c.status] || '')}</p></div>`;
     $('cashForm').hidden = true;
   }

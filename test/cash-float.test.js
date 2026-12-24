@@ -41,3 +41,21 @@ test('the cash close route includes the float and reports it', async () => {
     await new Promise(resolve => srv.close(resolve));
   }
 });
+
+test('the bank deposit is the counted cash less the float, and never below zero', async () => {
+  const { app } = require('../server');
+  const srv = await new Promise(resolve => { const x = app.listen(0, () => resolve(x)); });
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const admin = { 'X-Admin-Token': 'test-admin-token', 'Content-Type': 'application/json' };
+  try {
+    const now = await (await fetch(`${base}/api/v1/cash/close?date=2026-12-18&storeId=1&openingFloat=200`, { headers: admin })).json();
+    const counted = now.expected + 60;
+    const saved = await (await fetch(`${base}/api/v1/cash/close`, { method: 'POST', headers: admin, body: JSON.stringify({ storeId: 1, date: '2026-12-18', openingFloat: 200, counted, note: 'test day' }) })).json();
+    assert.strictEqual(saved.openingFloat, 200);
+    assert.strictEqual(saved.deposit, Math.round((counted - 200) * 100) / 100, 'deposit is counted less the float');
+    const low = await (await fetch(`${base}/api/v1/cash/close`, { method: 'POST', headers: admin, body: JSON.stringify({ storeId: 1, date: '2026-12-17', openingFloat: 200, counted: 50, note: 'short day' }) })).json();
+    assert.strictEqual(low.deposit, 0, 'a short drawer gives no deposit');
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
