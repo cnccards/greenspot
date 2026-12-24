@@ -46,3 +46,30 @@ test('loyalty and segment routes show only the signed-in staff member\'s store',
   assert.deepStrictEqual(loyal.body.onSaleNow, [], 'no stock from another store is shown as on sale');
   assert.deepStrictEqual(loyal.body.recommendations, [], 'no stock from another store is recommended');
 });
+
+test('the customer list, one customer, and walk-up spots are limited to the staff member\'s store, and walk-up spots need a sign-in', async () => {
+  const made = await json('POST', '/api/v1/stores', { name: 'Second Isolated Store' });
+  const storeId = made.body.id;
+  const email = `iso2-${Math.random().toString(36).slice(2)}@example.com`;
+  await json('POST', '/api/v1/staff', { name: 'Second Cashier', email, password: 'isolated-password-2', role: 'cashier', storeIds: [storeId] });
+  const login = await json('POST', '/api/v1/session/login', { email, password: 'isolated-password-2' }, { 'Content-Type': 'application/json' });
+  const mine = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+
+  const everyone = await json('GET', '/api/v1/customers', undefined, admin);
+  assert.ok(everyone.body.length > 0, 'the sample store has customers');
+  const other = everyone.body[0];
+
+  assert.deepStrictEqual((await json('GET', '/api/v1/customers', undefined, mine)).body, [], 'no customers from the other store in the list');
+  assert.strictEqual((await json('GET', '/api/v1/customers/' + other.id, undefined, mine)).status, 404, 'one customer from the other store is not found');
+  assert.deepStrictEqual((await json('GET', '/api/v1/customers/duplicates', undefined, mine)).body, [], 'no duplicate check across stores');
+
+  const anon = await fetch(base + '/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  assert.strictEqual(anon.status, 401, 'anyone without a staff sign-in cannot issue a walk-up spot');
+
+  const spot = await json('POST', '/api/orders', {}, mine);
+  assert.strictEqual(spot.status, 200, JSON.stringify(spot.body));
+  const mineOrders = await json('GET', '/api/orders', undefined, mine);
+  const issued = mineOrders.body.find(o => o.id === spot.body.orderId);
+  assert.ok(issued, 'the walk-up spot is in this store\'s orders');
+  assert.strictEqual(issued.storeId, storeId, 'and it belongs to this store');
+});

@@ -343,8 +343,10 @@ test('reorder suggestions cover every lot with a status and sort urgent items fi
 });
 
 // ---------- public pickup still works ----------
-test('public spot pickup still issues a spot number without staff access', async () => {
-  const r = await json('POST', '/api/orders', {});
+test('walk-up spots need a staff sign-in, so the public cannot issue spot numbers', async () => {
+  const anon = await json('POST', '/api/orders', {}, {});
+  assert.strictEqual(anon.status, 401);
+  const r = await json('POST', '/api/orders', {}, admin);
   assert.strictEqual(r.status, 200);
   assert.ok(r.body.spotNumber > 0);
 });

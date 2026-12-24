@@ -565,11 +565,12 @@ app.post('/api/v1/inventory', requireAdmin, requirePerm('stock_edit'), (req, res
 });
 
 // Customer records hold personal data (names, phones), so they are staff-only.
-app.get('/api/v1/customers', requireAdmin, (req, res) => res.json(customers));
+app.get('/api/v1/customers', requireAdmin, (req, res) => res.json(customers.filter(inMyStore(req))));
 // Numeric ids only, so "duplicates" and other named routes are not read as a customer id.
 app.get('/api/v1/customers/:id(\\d+)', requireAdmin, (req, res) => {
-  const c = customers.find(x => x.id == req.params.id);
-  res.json(c || { error: 'Not found' });
+  const c = customers.find(x => x.id == req.params.id && inMyStore(req)(x));
+  if (!c) return res.status(404).json({ error: 'Not found' });
+  res.json(c);
 });
 
 // ========== COMPLIANCE RECORDS AND REPORTS ==========
@@ -1857,9 +1858,11 @@ app.post('/api/v1/deals/redeem', requireAdmin, (req, res) => {
   res.json(camp);
 });
 
-app.post('/api/orders', (req, res) => {
+// Walk-up spot: staff issue a spot for a person at the counter. Needs a staff sign-in and belongs to the store they work at.
+app.post('/api/orders', requireAdmin, requirePerm('pickup'), (req, res) => {
   const spotNumber = nextSpot++;
-  const order = { id: nextOrderId++, spotNumber, status: 'pending', arrived: false, createdAt: new Date().toISOString() };
+  const storeId = resolveStore(req) || defaultStoreId();
+  const order = { id: nextOrderId++, spotNumber, storeId, status: 'pending', arrived: false, createdAt: new Date().toISOString() };
   orders.push(order);
   res.json({ spotNumber, orderId: order.id });
 });
@@ -1870,7 +1873,7 @@ app.post('/api/orders/arrive', requireAdmin, requirePerm('pickup'), (req, res) =
   res.json({ success: !!order });
 });
 
-app.get('/api/orders', requireAdmin, (req, res) => res.json(orders));
+app.get('/api/orders', requireAdmin, (req, res) => res.json(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId()))));
 
 // ========== DASHBOARD SUMMARY (staff) ==========
 // Every number here is computed from stored data. Nothing is hardcoded.
@@ -1916,7 +1919,7 @@ app.post('/api/v1/discounts/preview', requireAdmin, (req, res) => {
 });
 
 // ========== CUSTOMERS: DUPLICATES AND MERGE ==========
-app.get('/api/v1/customers/duplicates', requireAdmin, (req, res) => res.json(findDuplicates(customers)));
+app.get('/api/v1/customers/duplicates', requireAdmin, (req, res) => res.json(findDuplicates(customers.filter(inMyStore(req)))));
 
 // Without confirm: returns what would change. With confirm: true, applies the merge.
 app.post('/api/v1/customers/merge', requireAdmin, requirePerm('customers_edit'), (req, res) => {
