@@ -67,6 +67,8 @@ const { parseHoursText, hoursToText, hasHours, hasClosures, isOpenAt, pickupSlot
 const round2 = n => Math.round(n * 100) / 100;
 
 const app = express();
+// Express 4 does not catch errors thrown inside async handlers. This sends them to the error handler below instead of stopping the server.
+const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const port = process.env.PORT || 3000;
 
 app.use(cors());
@@ -868,7 +870,7 @@ const unitPrice = (inv, storeId) => {
   return sp ? sp.now : inv.price;
 };
 
-app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), async (req, res) => {
+app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async (req, res) => {
   const { items, customerId, paymentMethod } = req.body || {};
   const receiptEmail = typeof (req.body || {}).receiptEmail === 'string' ? req.body.receiptEmail.trim() : '';
   if (receiptEmail && !validEmail(receiptEmail)) return res.status(400).json({ error: 'Enter a valid email for the receipt, or leave it empty' });
@@ -1023,7 +1025,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), async (req, res)
     } catch (e) { receiptEmailed = false; }
   }
   res.json({ ...order, receiptEmailed });
-});
+}));
 
 // Returns: refunds part or all of a completed sale. Product is NOT put back on the shelf: returned cannabis needs
 // compliance sign-off first, so the record says restocked: false. Cash refunds come out of the day's drawer.
@@ -2194,7 +2196,7 @@ function setupChecklist() {
 
 // Green Spot's CS overview for this deployment: stores, features, setup checklist, and recent changes.
 // Emails the CS team the rules to check. Goes to SUPPORT_EMAIL.
-app.post('/api/v1/cs/rule-alerts/email', requireGreenSpotAdmin, async (req, res) => {
+app.post('/api/v1/cs/rule-alerts/email', requireGreenSpotAdmin, asyncRoute(async (req, res) => {
   const to = process.env.SUPPORT_EMAIL;
   if (!validEmail(to)) return res.status(400).json({ error: 'Set SUPPORT_EMAIL on the server first' });
   const alerts = ruleAlerts();
@@ -2203,7 +2205,7 @@ app.post('/api/v1/cs/rule-alerts/email', requireGreenSpotAdmin, async (req, res)
   const sent = await sendEmail({ to, subject: `Green Spot: ${alerts.length} rule(s) to check`, text });
   if (!sent.sent) return res.status(502).json({ error: 'The email could not be sent. Try again in a few minutes.' });
   res.json({ ok: true, sent: alerts.length });
-});
+}));
 
 app.get('/api/v1/cs/overview', requireGreenSpotAdmin, (req, res) => {
   const ruleAlertList = ruleAlerts();
@@ -2503,12 +2505,12 @@ async function sendResetEmail(req, to, name, token, kind = 'staff') {
 }
 const RESET_REPLY = { ok: true, message: 'If that email has a Green Spot login, we have sent a reset link. Check your inbox and spam folder.' };
 
-app.post('/api/v1/session/forgot', async (req, res) => {
+app.post('/api/v1/session/forgot', asyncRoute(async (req, res) => {
   const email = req.body && req.body.email;
   const member = validEmail(email) ? staff.find(m => m.email === email.trim().toLowerCase() && !m.disabled) : null;
   if (member && resetRequests.allow(member.email)) await sendResetEmail(req, member.email, member.name, issueReset('staff', member.id));
   res.json(RESET_REPLY);
-});
+}));
 
 app.post('/api/v1/session/reset', (req, res) => {
   const { token, password } = req.body || {};
@@ -2522,7 +2524,7 @@ app.post('/api/v1/session/reset', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/account/forgot', async (req, res) => {
+app.post('/api/account/forgot', asyncRoute(async (req, res) => {
   const email = req.body && req.body.email;
   const account = validEmail(email) ? accounts.find(a => a.email === email.trim().toLowerCase()) : null;
   if (account && resetRequests.allow(account.email)) {
@@ -2530,7 +2532,7 @@ app.post('/api/account/forgot', async (req, res) => {
     await sendResetEmail(req, account.email, customer ? customer.name : 'there', issueReset('customer', account.id), 'customer');
   }
   res.json(RESET_REPLY);
-});
+}));
 
 app.post('/api/account/reset', (req, res) => {
   const { token, password } = req.body || {};
@@ -2682,7 +2684,7 @@ app.get('/api/account/options', (req, res) => {
   res.json({ delivery: !!st && featureOn(sid, 'delivery'), storeState: st ? st.state : null, medical: medicalOn, medicalDelivery: medicalOn && storeRules(st).medicalDelivery && featureOn(sid, 'delivery') });
 });
 
-app.post('/api/account/orders', requireAccount, async (req, res) => {
+app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose the store you will pick up from' });
   if (!salesOpen(storeById(sid))) return res.status(409).json({ error: 'Online ordering is not open at this store yet' });
@@ -2780,7 +2782,7 @@ app.post('/api/account/orders', requireAccount, async (req, res) => {
   const buyer = customers.find(c => c.id === order.customerId);
   const note = noteFor(buyer, inventory.filter(i => (i.storeId || defaultStoreId()) === sid));
   res.status(201).json({ ...publicOrder(order), note, hereUrl, email });
-});
+}));
 
 // From the email. No sign-in. They tap the stall they parked in.
 app.post('/api/here', (req, res) => {
@@ -2820,7 +2822,7 @@ app.post('/api/account/orders/:id(\\d+)/on-the-way', requireAccount, (req, res) 
 });
 
 // Order ready: staff say the order is bagged and waiting. The customer gets an email, and the order page shows it too.
-app.post('/api/v1/orders/:id(\\d+)/ready', requireAdmin, requirePerm('pickup'), async (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/ready', requireAdmin, requirePerm('pickup'), asyncRoute(async (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (o.fulfilment === 'delivery') return res.status(409).json({ error: 'Delivery orders go out with the driver, not a ready call.' });
@@ -2841,7 +2843,7 @@ app.post('/api/v1/orders/:id(\\d+)/ready', requireAdmin, requirePerm('pickup'), 
     } catch (e) { emailed = false; }
   }
   res.json({ ...publicOrder(o), emailed });
-});
+}));
 
 // Cancelling gives the stock back. Allowed only before the customer has arrived.
 // Customers ask the store a question from their account. The store and Green Spot CS see it in the issue inbox.
@@ -2881,7 +2883,7 @@ function putBackStock(o) {
 
 // Staff: cancel an online pickup the store cannot fill (out of stock, a lot failed, the shop is closing). The reason is required
 // and the customer is emailed. Stock goes back on the shelf, and the cancel is written to the audit log.
-app.post('/api/v1/orders/:id(\\d+)/cancel', requireAdmin, requirePerm('pickup'), async (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/cancel', requireAdmin, requirePerm('pickup'), asyncRoute(async (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (o.status !== 'pending') return res.status(409).json({ error: 'Only an open pickup can be cancelled' });
@@ -2906,10 +2908,10 @@ app.post('/api/v1/orders/:id(\\d+)/cancel', requireAdmin, requirePerm('pickup'),
     } catch (e) { emailed = false; }
   }
   res.json({ ...publicOrder(o), emailed });
-});
+}));
 
 // Staff: releases an online pickup the customer never came for. Stock goes back, nothing was charged.
-app.post('/api/v1/orders/:id(\\d+)/no-show', requireAdmin, requirePerm('pickup'), async (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/no-show', requireAdmin, requirePerm('pickup'), asyncRoute(async (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (o.fulfilment === 'delivery') return res.status(409).json({ error: 'Stop a delivery through the driver, not a no-show.' });
@@ -2931,10 +2933,10 @@ app.post('/api/v1/orders/:id(\\d+)/no-show', requireAdmin, requirePerm('pickup')
     } catch (e) { emailed = false; }
   }
   res.json({ ...publicOrder(o), emailed });
-});
+}));
 
 // Staff: completes an online pickup. Applies discounts and tax, then counts it as a sale.
-app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'), async (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'), asyncRoute(async (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (!isOpenPickup(o)) return res.status(409).json({ error: 'This pickup is already closed' });
@@ -3010,7 +3012,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     if (!note.error) await sendEmail({ to: account.email, subject: note.subject, text: `${note.text}\n\n${receiptText(o)}` });
   }
   res.json({ ...o, tracking: { status: tracking.status, error: tracking.error } });
-});
+}));
 
 // Delivery: the driver takes the order out. Handover still needs the ID scan at the door.
 app.post('/api/v1/orders/:id(\\d+)/dispatch', requireAdmin, requirePerm('pickup'), (req, res) => {
@@ -3110,7 +3112,7 @@ app.get('/api/v1/reports/summary', requireAdmin, requirePerm('reports_view'), (r
 });
 
 // Emails the summary as plain text. The date range comes from the query string, the recipient from the body.
-app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('reports_view'), async (req, res) => {
+app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('reports_view'), asyncRoute(async (req, res) => {
   const email = req.body && req.body.email;
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address to send the summary to' });
   let result;
@@ -3121,7 +3123,7 @@ app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('reports_vie
   if (!sent.sent && sent.reason === 'not_configured') return res.status(503).json({ error: 'Email is not set up yet. Green Spot support can turn it on.' });
   if (!sent.sent) return res.status(502).json({ error: 'The email could not be sent. Try again in a few minutes.' });
   res.json({ ok: true, to: address });
-});
+}));
 
 // Connects a store's state tracking account. Keys are encrypted at rest and never returned.
 app.put('/api/v1/stores/:id(\\d+)/tracking', requireAdmin, requirePerm('stores_manage'), (req, res) => {
@@ -3223,10 +3225,10 @@ app.post('/api/v1/switch/time', requireAdmin, (req, res) => {
   res.json(timeSample());
 });
 
-app.post('/api/v1/compliance/sandbox', requireAdmin, async (req, res) => {
+app.post('/api/v1/compliance/sandbox', requireAdmin, asyncRoute(async (req, res) => {
   const result = await runFormatCheck();
   res.json(result);
-});
+}));
 
 app.post('/api/v1/roi', requireAdmin, (req, res) => {
   const out = roiEstimate(req.body || {});
@@ -3235,7 +3237,7 @@ app.post('/api/v1/roi', requireAdmin, (req, res) => {
 });
 
 // Sends waiting sales to the state tracking system. Failed sales can be sent again after the fix.
-app.post('/api/v1/compliance/send', requireAdmin, requirePerm('stores_manage'), async (req, res) => {
+app.post('/api/v1/compliance/send', requireAdmin, requirePerm('stores_manage'), asyncRoute(async (req, res) => {
   const results = { sent: 0, failed: 0, notConfigured: 0 };
   for (const item of complianceQueue.filter(q => inScope(req, q.storeId) && q.status !== 'sent')) {
     const out = await sendOne(item);
@@ -3245,7 +3247,7 @@ app.post('/api/v1/compliance/send', requireAdmin, requirePerm('stores_manage'), 
   }
   auditRecord('state_tracking_sent', { storeId: null, by: who(req), summary: `State tracking send: ${results.sent} sent, ${results.failed} failed`, details: results });
   res.json(results);
-});
+}));
 
 // State tracking. Sales queue here as they happen. Sending needs a connected Metrc or BioTrack account, which is
 // not switched on yet, so until then the queue can be exported and entered by hand.
@@ -3314,11 +3316,11 @@ async function sendRecordAnchor() {
     brokenAt: brokenAt === -1 ? null : complianceRecords[brokenAt].id, sent, failed } });
   return { sent, failed, records: complianceRecords.length, latestHash: latest ? latest.hash : null, ok: brokenAt === -1 };
 }
-app.post('/api/v1/compliance/anchor', requireAdmin, requirePerm('reports_view'), async (req, res) => {
+app.post('/api/v1/compliance/anchor', requireAdmin, requirePerm('reports_view'), asyncRoute(async (req, res) => {
   res.json(await sendRecordAnchor());
-});
+}));
 
-app.post('/api/v1/reports/send-weekly', async (req, res) => {
+app.post('/api/v1/reports/send-weekly', asyncRoute(async (req, res) => {
   const expected = process.env.REPORT_CRON_TOKEN;
   if (!expected) return res.status(404).json({ error: 'Not found' });
   if (!sameSecret(req.get('X-Report-Token'), expected)) return res.status(401).json({ error: 'Not allowed' });
@@ -3341,7 +3343,7 @@ app.post('/api/v1/reports/send-weekly', async (req, res) => {
   }
   await sendRecordAnchor();
   res.json({ sent, failed });
-});
+}));
 
 app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res) => {
   res.json(reorderSuggestions(
@@ -3436,7 +3438,7 @@ app.get('/api/v1/cs/demo-requests', requireGreenSpotAdmin, (req, res) => {
 if (isDemoMode()) {
   // Demo only. Signs a visitor straight into the sample store's real screens: the owner app, the customer shop, and the grower portal.
   // All of the accounts are fake and are created on first use.
-  app.post('/api/demo/sessions', async (req, res) => {
+  app.post('/api/demo/sessions', asyncRoute(async (req, res) => {
     const DEMO = {
       owner: { email: 'owner@sample.greenspot.example', pass: 'sample-owner-demo-pass' },
       shopper: { email: 'shopper@sample.greenspot.example', pass: 'sample-shopper-demo-pass' },
@@ -3486,9 +3488,9 @@ if (isDemoMode()) {
       growerToken: grower.status === 200 ? grower.data.token : null,
       storeName: (stores[0] && stores[0].name) || 'Sample Store',
     });
-  });
+  }));
 
-  app.post('/api/demo/run', async (req, res) => {
+  app.post('/api/demo/run', asyncRoute(async (req, res) => {
     const steps = [];
     const call = async (method, path, body, opts = {}) => {
       const headers = { 'Content-Type': 'application/json' };
@@ -3618,12 +3620,21 @@ if (isDemoMode()) {
       steps.push({ name: 'The run hit an error', ok: false, detail: err.message });
       res.status(500).json({ ok: false, steps, sends: false });
     }
-  });
+  }));
 }
+
+// Last stop for errors from any route. Logs the problem and answers with a plain message, so the server keeps running.
+function errorHandler(err, req, res, next) {
+  console.error(`[error] ${req.method} ${req.path}:`, err && err.message ? err.message : err);
+  if (res.headersSent) return next(err);
+  res.status(err && err.status ? err.status : 500).json({ error: err && err.status && err.status < 500 ? err.message : 'Something went wrong on our side. Try again. If it keeps happening, tell Green Spot support.' });
+}
+app.use(errorHandler);
+process.on('unhandledRejection', err => console.error('[unhandled]', err && err.message ? err.message : err));
 
 // Export for tests. Only listen when run directly.
 module.exports = {
-  app, sandbox, receiptText, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
+  app, sandbox, receiptText, asyncRoute, errorHandler, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
   initStorage, closeStorage, flushSaves,
   storageStatus,
 };

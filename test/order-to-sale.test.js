@@ -120,3 +120,21 @@ test('the register sends the cart items with every sale (a sale without items is
   assert.match(block, /\{ items, splits: splitBody/, 'split sales send items');
   assert.match(block, /: \{ items, paymentMethod: PAY/, 'plain sales send items');
 });
+
+test('an error inside an async route answers with a plain 500 message instead of stopping the server', async () => {
+  const express = require('express');
+  const { asyncRoute, errorHandler } = mod;
+  const test_app = express();
+  test_app.post('/boom', asyncRoute(async () => { throw new Error('secret internal detail'); }));
+  test_app.use(errorHandler);
+  const srv = await new Promise(resolve => { const x = test_app.listen(0, () => resolve(x)); });
+  try {
+    const r = await fetch(`http://127.0.0.1:${srv.address().port}/boom`, { method: 'POST' });
+    assert.strictEqual(r.status, 500);
+    const body = await r.json();
+    assert.match(body.error, /Something went wrong/);
+    assert.ok(!JSON.stringify(body).includes('secret internal detail'), 'internal detail is not shown to the user');
+  } finally {
+    await new Promise(resolve => srv.close(resolve));
+  }
+});
