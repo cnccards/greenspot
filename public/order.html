@@ -132,7 +132,7 @@
       <div id="planBox" style="margin-top:.5rem;">
         <label style="display:flex; gap:.5rem; align-items:center; width:auto;"><input type="checkbox" id="planOn" style="width:auto;" onchange="$('planRows').hidden = !this.checked"> Plan how I'll pay</label>
         <div id="planRows" hidden style="margin-top:.3rem;">
-          <div class="hint">Pay this much before tax with</div>
+          <div class="hint">Pay this much, tax included, with</div>
           <select id="planFixedMethod" style="width:100%;"><option value="cash">Cash</option><option value="pin_debit">Debit card</option><option value="ach">Bank transfer</option></select>
           <input id="planFixedAmount" type="number" min="0" step="0.01" placeholder="Amount" style="width:100%; margin-top:.3rem;">
           <div class="hint" style="margin-top:.3rem;">and the rest, after tax, with</div>

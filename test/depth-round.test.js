@@ -41,7 +41,7 @@ test('a payment plan needs one payment marked as the rest, and fixed payments wi
   assert.strictEqual((await plan([{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 5 }])).status, 400, 'one must be the rest');
   assert.strictEqual((await plan([{ method: 'cash', amount: 'rest' }, { method: 'pin_debit', amount: 'rest' }])).status, 400, 'only one rest');
   assert.strictEqual((await plan([{ method: 'cash', amount: 5 }, { method: 'cash', amount: 'rest' }])).status, 400, 'each method once');
-  assert.strictEqual((await plan([{ method: 'cash', amount: 9999 }, { method: 'pin_debit', amount: 'rest' }])).status, 400, 'fixed part over the subtotal');
+  assert.strictEqual((await plan([{ method: 'cash', amount: 9999 }, { method: 'pin_debit', amount: 'rest' }])).status, 201, 'a fixed amount is checked against the real total at pickup');
   assert.strictEqual((await plan([{ method: 'bitcoin', amount: 5 }, { method: 'pin_debit', amount: 'rest' }])).status, 400, 'only the methods the store takes');
   const none = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, h);
   assert.strictEqual(none.body.paymentPlan, null, 'no plan is fine');
@@ -73,4 +73,32 @@ test('the store status says closed today when today is a closure, and open with 
   const closed = await call('GET', '/api/v1/stores/1/status');
   assert.strictEqual(closed.body.open, false);
   assert.strictEqual(closed.body.reason, 'closed_today');
+});
+
+const ID_SCAN = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSMITH\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+
+test('a planned split is taken at pickup: the fixed part, then the rest after tax', async () => {
+  await call('PUT', '/api/v1/stores/1/hours', { text: '' }); // earlier tests set a closure for today
+  const h = await shopper();
+  const placed = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1, paymentPlan: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest' }] }, h);
+  assert.strictEqual(placed.status, 201, placed.text);
+  const id = placed.body.id;
+  const noCode = await call('POST', `/api/v1/orders/${id}/fulfil`, { idScan: ID_SCAN, splits: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest' }] });
+  assert.strictEqual(noCode.status, 400, 'the card part needs its approval code: ' + noCode.text);
+  const done = await call('POST', `/api/v1/orders/${id}/fulfil`, { idScan: ID_SCAN, splits: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest', approvalCode: 'PK1234' }] });
+  assert.strictEqual(done.status, 200, done.text);
+  assert.strictEqual(done.body.paymentMethod, 'split');
+  assert.strictEqual(done.body.payment.splits.length, 2);
+  assert.strictEqual(done.body.payment.splits[0].amount, 5, 'cash part is the fixed amount');
+  assert.ok(Math.abs(done.body.payment.splits[0].amount + done.body.payment.splits[1].amount - done.body.total) < 0.005, 'the parts add up to the total with tax');
+});
+
+test('a planned fixed amount that is more than the total is refused at pickup, and nothing is charged', async () => {
+  await call('PUT', '/api/v1/stores/1/hours', { text: '' });
+  const h = await shopper();
+  const placed = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1, paymentPlan: [{ method: 'cash', amount: 9999 }, { method: 'pin_debit', amount: 'rest' }] }, h);
+  const bad = await call('POST', `/api/v1/orders/${placed.body.id}/fulfil`, { idScan: ID_SCAN, splits: [{ method: 'cash', amount: 9999 }, { method: 'pin_debit', amount: 'rest', approvalCode: 'PK9999' }] });
+  assert.strictEqual(bad.status, 400, bad.text);
+  const still = await call('GET', '/api/v1/orders');
+  assert.strictEqual(still.body.find(o => o.id === placed.body.id).status, 'pending', 'still open for a corrected handover');
 });

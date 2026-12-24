@@ -1486,7 +1486,18 @@
     const order = all.ok ? (all.data || []).find(o => o.id == id) : null;
     // Card or bank orders need the approval code from the store's terminal or bank. Cash needs nothing.
     const method = (order && order.paymentMethod) || 'cash';
-    if (method !== 'cash') {
+    if (order && order.paymentPlan) {
+      // The customer planned a split. Each card or bank part needs its own approval code from the terminal or bank.
+      if (!window.confirm('The customer planned this payment: ' + order.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit card', ach: 'bank transfer' })[p.method]} ${p.amount === 'rest' ? 'the rest' : '$' + Number(p.amount).toFixed(2)}`).join(', ') + '. Use this plan?')) return;
+      const parts = order.paymentPlan.map(p => ({ method: p.method, amount: p.amount }));
+      for (const part of parts) {
+        if (part.method === 'cash') continue;
+        const code = window.prompt(`Approval code for the ${part.method === 'ach' ? 'bank' : 'card'} part, from the terminal or bank. Never type card or account numbers here.`);
+        if (!code || !code.trim()) { toast('Enter every approval code to finish this pickup', true); return; }
+        part.approvalCode = code.trim();
+      }
+      body.splits = parts;
+    } else if (method !== 'cash') {
       const code = window.prompt(`Approval code for this ${method === 'ach' ? 'bank' : 'card'} payment, from the terminal or bank. Never type card or account numbers here.`);
       if (!code || !code.trim()) { toast('Enter the approval code to finish this pickup', true); return; }
       body.payment = { approvalCode: code.trim() };

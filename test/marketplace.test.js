@@ -56,14 +56,15 @@ const h = { 'X-Admin-Token': 'test-admin-token', 'Content-Type': 'application/js
 const call = (m, p, b) => fetch(base + p, { method: m, headers: h, body: b === undefined ? undefined : JSON.stringify(b) }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }));
 
 test('a grower special runs only after the store accepts it, and shows on that store menu', async () => {
+  const liveDay = today(new Date()); // the server checks specials against the real date
   const g = await call('POST', '/api/v1/growers', { name: 'Sunny Farm' });
   assert.strictEqual(g.status, 201);
-  const early = await call('POST', '/api/v1/grower-specials', { growerId: g.body.id, storeId: 1, sku: 'X', amountOff: 1, startsOn: day, endsOn: day, title: 'Early deal' });
+  const early = await call('POST', '/api/v1/grower-specials', { growerId: g.body.id, storeId: 1, sku: 'X', amountOff: 1, startsOn: liveDay, endsOn: liveDay, title: 'Early deal' });
   assert.strictEqual(early.status, 400, 'unapproved growers cannot post specials');
   assert.strictEqual((await call('PUT', `/api/v1/growers/${g.body.id}/approve`, {})).status, 200);
   const lot = await call('POST', '/api/v1/inventory', { storeId: 1, sku: 'SPL-1', strain: 'Special Gelato', quantity: 50, price: 40, labResult: 'Pass' });
   assert.ok(lot.status < 300);
-  const sp = await call('POST', '/api/v1/grower-specials', { growerId: g.body.id, storeId: 1, sku: 'SPL-1', amountOff: 5, startsOn: day, endsOn: day, title: 'Sunny deal' });
+  const sp = await call('POST', '/api/v1/grower-specials', { growerId: g.body.id, storeId: 1, sku: 'SPL-1', amountOff: 5, startsOn: liveDay, endsOn: liveDay, title: 'Sunny deal' });
   assert.strictEqual(sp.status, 201);
   const before = await (await fetch(base + '/api/v1/public/stores/1/menu')).json();
   assert.ok(!before.specials.some(x => x.id === sp.body.id), 'not shown before accepting');

@@ -362,9 +362,9 @@ function paymentPlanFor(plan, storeId, subtotal) {
     fixed += round2(amount);
     clean.push({ method, amount: round2(amount) });
   }
-  // Tax is worked out at the register, so one payment must be "the rest" and the fixed ones cannot be more than the subtotal.
+  // Tax is added at pickup, so the fixed amounts are what the customer pays with each method, tax included.
+  // One payment must be "the rest". The pickup step checks the fixed amounts against the real total.
   if (rests !== 1) return { error: 'Mark exactly one payment as the rest, so the total with tax is covered' };
-  if (fixed > subtotal + 0.005) return { error: 'The fixed payments are more than the order before tax' };
   return clean;
 }
 
@@ -2859,11 +2859,23 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (!isOpenPickup(o)) return res.status(409).json({ error: 'This pickup is already closed' });
   if (!o.items || !o.items.length) return res.status(400).json({ error: 'This spot has no items. Ring it up in the register instead.' });
-  const method = (req.body && req.body.paymentMethod) || 'cash';
-  if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
-  if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
-  const paid = payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment });
-  if (!paid.ok) return res.status(402).json({ error: paid.error, live: false });
+  // A split (for example the planned cash plus debit) is checked now and approved once the total with tax is known.
+  let splitParts = null;
+  if (req.body && req.body.splits !== undefined) {
+    const n = normalizeSplits(req.body.splits);
+    if (n.error) return res.status(400).json({ error: n.error });
+    for (const part of n.parts) {
+      if (!acceptsMethod(o.storeId, part.method)) return res.status(409).json({ error: `This store does not take ${part.method.replace('_', ' ')}. Remove that part or choose another method.` });
+    }
+    splitParts = n.parts;
+  }
+  const method = splitParts ? 'split' : ((req.body && req.body.paymentMethod) || 'cash');
+  if (!splitParts) {
+    if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
+    if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
+  }
+  const paid = splitParts ? null : payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment });
+  if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before you hand over the order." });
@@ -2887,9 +2899,25 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (medicalOrder) o.medical.verifiedInSystem = true;
   const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
+  const total = round2(netSubtotal + tax);
+  let takes = null;
+  if (splitParts) {
+    const filled = resolveRest(splitParts, total);
+    if (filled.error) return res.status(400).json({ error: filled.error });
+    const mismatch = splitMatchesTotal(filled.parts, total);
+    if (mismatch) return res.status(400).json({ error: mismatch });
+    takes = [];
+    for (const part of filled.parts) {
+      if (part.method === 'cash') { takes.push({ method: 'cash', amount: part.amount, processor: 'cash' }); continue; }
+      const r = payChosen(storeById(o.storeId), { method: part.method, payment: { approvalCode: part.approvalCode } });
+      if (!r.ok) return res.status(402).json({ error: r.error, live: false });
+      takes.push({ method: part.method, amount: part.amount, processor: r.processor, ref: r.ref, last4: r.last4 || null, live: r.live, status: r.status });
+    }
+  }
   Object.assign(o, {
-    status: 'completed', paymentMethod: method, payment: { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 }, subtotal, discount, tax,
-    total: round2(netSubtotal + tax), taxRate: rate, taxRateVerified: rules.verified, jurisdiction: rules.state,
+    status: 'completed', paymentMethod: method,
+    payment: takes ? { splits: takes } : { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 }, subtotal, discount, tax,
+    total, taxRate: rate, taxRateVerified: rules.verified, jurisdiction: rules.state,
     completedAt: new Date().toISOString(), idCheck: checked.idCheck,
   });
   queueSale(o);
