@@ -2647,6 +2647,7 @@ const publicOrder = o => ({
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
   pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null, paymentPlan: o.paymentPlan || null,
   onWayAt: o.onWayAt || null, readyAt: o.readyAt || null,
+  cancelledBy: o.cancelledBy || null, cancelReason: o.cancelledBy === 'store' ? (o.cancelReason || null) : null,
 });
 
 app.get('/api/account/orders', requireAccount, (req, res) => {

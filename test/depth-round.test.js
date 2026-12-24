@@ -125,7 +125,7 @@ test('staff can cancel an online pickup with a reason: stock goes back, the cust
   const done = await call('POST', `/api/v1/orders/${id}/cancel`, { reason: 'Out of stock on the shelf' });
   assert.strictEqual(done.status, 200, done.text);
   assert.strictEqual(done.body.status, 'cancelled');
-  assert.strictEqual(done.body.cancelledBy, undefined, 'the public order does not expose who cancelled');
+  assert.strictEqual(done.body.cancelledBy, 'store', 'the customer sees that the store cancelled, not which staff member');
   assert.strictEqual(await shelf(), before, 'stock is back on the shelf');
   assert.strictEqual((await call('POST', `/api/v1/orders/${id}/cancel`, { reason: 'Out of stock on the shelf' })).status, 409, 'only once');
   assert.strictEqual((await call('POST', `/api/account/orders/${id}/on-the-way`, {}, h)).status, 409, 'the customer is no longer on the way to anything');
@@ -133,4 +133,22 @@ test('staff can cancel an online pickup with a reason: stock goes back, the cust
   const audit = await call('GET', '/api/v1/compliance/records');
   assert.strictEqual(audit.status, 200, audit.text);
   assert.ok(JSON.stringify(audit.body).includes('order_cancel'), 'the cancel is in the audit log');
+});
+
+test('the customer sees the store\'s reason on the order page after a store cancel, and no reason after their own cancel', async () => {
+  await call('PUT', '/api/v1/stores/1/hours', { text: '' });
+  const h = await shopper();
+  const a = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, h);
+  await call('POST', `/api/v1/orders/${a.body.id}/cancel`, { reason: 'Lot pulled after a recall notice' });
+  const mine = await call('GET', '/api/account/orders', undefined, h);
+  const row = mine.body.find(o => o.id === a.body.id);
+  assert.strictEqual(row.cancelledBy, 'store');
+  assert.strictEqual(row.cancelReason, 'Lot pulled after a recall notice');
+
+  const b = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, h);
+  await call('POST', `/api/account/orders/${b.body.id}/cancel`, {}, h);
+  const again = await call('GET', '/api/account/orders', undefined, h);
+  const own = again.body.find(o => o.id === b.body.id);
+  assert.strictEqual(own.cancelledBy, 'customer');
+  assert.strictEqual(own.cancelReason, null, 'no reason is shown for the customer\'s own cancel');
 });

@@ -436,7 +436,8 @@
       const open = o.status === 'pending' && !o.arrived;
       const pickupOpen = open && o.fulfilment !== 'delivery';
       let label = { pending: o.arrived ? 'Ready for you' : 'Waiting for pickup', completed: 'Picked up', cancelled: 'Cancelled' }[o.status] || o.status;
-      if (o.readyAt && o.status === 'pending') label = 'Ready for pickup';
+      if (o.cancelledBy === 'store') label = 'Cancelled by the store';
+      else if (o.readyAt && o.status === 'pending') label = 'Ready for pickup';
       else if (o.onWayAt && pickupOpen) label = 'We know you are on the way';
       return `<div class="row">
         <div>
@@ -444,6 +445,7 @@
           <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
           ${o.pickupLabel ? `<div class="muted">Pick up ${esc(o.pickupLabel)}</div>` : ''}
           ${o.paymentPlan ? `<div class="muted">Plan: ${esc(planText(o.paymentPlan))}</div>` : ''}
+          ${o.cancelledBy === 'store' && o.cancelReason ? `<div class="muted"><b>Why:</b> ${esc(o.cancelReason)}. Nothing was charged.</div>` : ''}
           <span class="pill ${o.status === 'cancelled' ? 'bad' : ''}">${esc(label)}</span>
         </div>
         ${pickupOpen && !o.onWayAt ? `<button class="btn small" onclick="onTheWay(${o.id})">I'm on my way</button>` : ''}
