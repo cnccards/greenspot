@@ -4,6 +4,7 @@ This is the one living list for getting to customers. Update it as items change.
 
 ## Done (built and tested)
 - Pre-launch check: `npm run smoke` loads every page, checks scripts parse, and checks the key routes (29 checks).
+- Live-site check: `LIVE_URL=https://your-site.onrender.com npm run live-check`. It makes read-only requests and never signs in. It confirms the data is in Postgres, the demo pages and demo sessions are closed, sample records are locked without a sign-in, first-run setup is done, and the uptime endpoint answers. Run it right after each deploy. Any FAIL line says what to fix.
 - State rules for all 23 adult-use states and 16 medical-only states, each with a source and date (`lib/jurisdictions.js`).
 - Wisconsin, Virginia (until July 1, 2027), and DC are locked.
 - Medical-only stores can be set up by customers and flagged for CS review. Sales stay closed until CS confirms rules and license.
@@ -25,7 +26,7 @@ This is the one living list for getting to customers. Update it as items change.
 
 ## Once we have customers (click these when a real store signs up)
 1. **Metrc or BioTrack connection.** Get the vendor sandbox and a license key from the store. Then tell me to start the connection. Michigan is the first state.
-2. **Turn off demo mode and demo data.** On Render, set `DEMO_MODE` to off (or remove it), set `DEMO_DATA=off`, and redeploy. Then check `/demo.html` returns a redirect to the demo login and `/api/demo/sessions` returns 404. If either one opens a sample page, demo mode is still on.
+2. **Turn off demo mode and demo data.** (Then run the live-site check above; it fails until this is done.) On Render, set `DEMO_MODE` to off (or remove it), set `DEMO_DATA=off`, and redeploy. Then check `/demo.html` returns a redirect to the demo login and `/api/demo/sessions` returns 404. If either one opens a sample page, demo mode is still on.
 3. **Email.** On Render, set `RESEND_API_KEY`, `EMAIL_FROM`, and `SUPPORT_EMAIL`. Confirm a test email arrives.
 4. **Real database test.** Set `TEST_DATABASE_URL` in your environment (never in chat), then run `npm run test:db`.
 5. **Store setup walkthrough.** The owner fills in the setup checklist. CS confirms rules, the license, and the tracking vendor.
