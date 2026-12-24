@@ -3525,6 +3525,8 @@ if (isDemoMode()) {
       if (req.headers.cookie) headers.cookie = req.headers.cookie;
       if (opts.admin) headers['X-Admin-Token'] = process.env.ADMIN_TOKEN;
       if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+      // The walkthrough runs in the sample store unless a call names another store.
+      if (!headers['X-Store-Id']) headers['X-Store-Id'] = String(defaultStoreId());
       const r = await fetch(`http://127.0.0.1:${req.socket.localPort}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       let data = null;
       try { data = await r.json(); } catch (e) { data = null; }
@@ -3577,7 +3579,7 @@ if (isDemoMode()) {
     if (reg.status !== 201) return failed('A customer creates an account and confirms their age', reg);
     passed('A customer creates an account and confirms their age', 'Account created');
 
-    const ord = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'curbside', deliveryConsent: true }, { token: reg.data.token });
+    const ord = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'curbside', storeId: defaultStoreId(), deliveryConsent: true }, { token: reg.data.token });
     if (ord.status !== 201) return failed('The customer orders 3.5 g for curbside pickup', ord);
     passed('The customer orders 3.5 g for curbside pickup', `Order ${ord.data.id} is in`);
     const hereToken = ((ord.data.hereUrl || '').match(/[?&]t=([a-f0-9]{32})/) || [])[1];
@@ -3650,6 +3652,35 @@ if (isDemoMode()) {
     if (saved.status === 409) passed('End of day: the drawer is counted with a $200 float', 'Already counted today. The count is on the record.');
     else if (saved.status !== 200) return failed('End of day: the drawer is counted with a $200 float', saved);
     else passed('End of day: the drawer is counted with a $200 float', `Take $${saved.data.deposit.toFixed(2)} to the bank. The $200 float stays in the drawer.`);
+
+    // A second store gets its own staff login. That login must see none of the sample store's orders or customers.
+    const ISO_EMAIL = 'two@sample.greenspot.example';
+    const ISO_PASS = 'sample-two-demo-pass';
+    const ISO_NAME = 'Sample Store Two (demo)';
+    const sampleStore = defaultStoreId();
+    const listedStores = await call('GET', '/api/v1/stores', undefined, { admin: true });
+    const existing = listedStores.status === 200 && (listedStores.data || []).find(x => x.name === ISO_NAME);
+    let twoId = existing ? existing.id : null;
+    if (!twoId) {
+      const madeStore = await call('POST', '/api/v1/stores', { name: ISO_NAME, state: 'MI' }, { admin: true });
+      if (madeStore.status !== 201) return failed('A second store is set up', madeStore);
+      twoId = madeStore.data.id;
+    }
+    await call('POST', '/api/v1/staff', { name: 'Store Two Manager', email: ISO_EMAIL, password: ISO_PASS, roleId: 'cashier', storeIds: [twoId] }, { admin: true });
+    const iso = await call('POST', '/api/v1/session/login', { email: ISO_EMAIL, password: ISO_PASS });
+    if (iso.status !== 200) return failed('The second store login signs in', iso);
+    const isoTok = iso.data.token;
+    const isoOrders = await call('GET', '/api/v1/orders', undefined, { token: isoTok });
+    const isoCustomers = await call('GET', '/api/v1/customers', undefined, { token: isoTok });
+    const isoStores = await call('GET', '/api/v1/stores', undefined, { token: isoTok });
+    const allOrders = await call('GET', '/api/v1/orders', undefined, { admin: true });
+    if (isoOrders.status !== 200 || isoCustomers.status !== 200 || isoStores.status !== 200) return failed("A second store cannot see the sample store's data", isoOrders);
+    const leakedOrders = isoOrders.data.filter(o => (o.storeId || sampleStore) !== twoId).length;
+    const leakedCustomers = isoCustomers.data.filter(c => c.storeId !== twoId).length;
+    const seesOtherStores = isoStores.data.some(x => x.id !== twoId);
+    const ownerSees = (allOrders.data || []).filter(o => (o.storeId || sampleStore) === sampleStore).length;
+    if (leakedOrders || leakedCustomers || seesOtherStores || ownerSees === 0) return failed("A second store cannot see the sample store's data", { data: { error: `Leak check: orders ${leakedOrders}, customers ${leakedCustomers}, other stores ${seesOtherStores}, control ${ownerSees}` } });
+    passed("A second store cannot see the sample store's data", `Store two's login sees 0 orders, 0 customers, and only its own store. The owner sees ${ownerSees} sample orders.`);
 
     const note = await call('GET', '/api/note');
     passed('The thank-you note is ready', note.data ? note.data.text : '');
