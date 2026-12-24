@@ -89,7 +89,7 @@
 
     .spot-card { background: var(--panel); border-radius: 22px; padding: 1.3rem 1.3rem 1.15rem; box-shadow: var(--shadow); }
     .spot-num { font-size: clamp(4.2rem, 12vw, 6.5rem); font-weight: 800; letter-spacing: -.05em; line-height: .9; }
-    .id-scan { width: 100%; margin: .7rem 0 .4rem; font: inherit; font-size: 1.2rem; padding: .85rem .9rem; border-radius: 14px; border: 2px solid #24503c; background: #fff; }
+    .id-scan { width: 100%; margin: .7rem 0 .4rem; font: inherit; font-size: 1rem; padding: .85rem .9rem; border-radius: 14px; border: 2px solid #24503c; background: #fff; resize: vertical; font-family: ui-monospace, monospace; }
     .spot-order { font-size: 1.35rem; margin: .55rem 0 1rem; }
     .btn.huge { width: 100%; min-height: 72px; font-size: 1.35rem; border-radius: 16px; }
     .spots { display: grid; gap: 1rem; }
@@ -1328,8 +1328,8 @@
       const cashPart = cashIn === '' ? { method: 'cash', amount: 'rest' } : { method: 'cash', amount: 'rest', tendered: Number(cashIn) };
       splitBody = [cashPart, { method: val('splitMethod'), amount: card, approvalCode: code }];
     }
-    // Every sale checks the customer's ID. The scanner types it in, then Enter.
-    const idScan = window.prompt("Scan the customer's ID for this sale. The scanner types it in, then Enter.");
+    // Every sale checks the customer's ID. The scanner types it into the box, with its line breaks kept.
+    const idScan = await scanPrompt("Scan the customer's ID for this sale, then tap Use this scan.");
     if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
     const cashGot = PAY === 'cash' && val('cashIn').trim() !== '' ? Number(val('cashIn')) : null;
@@ -1423,7 +1423,7 @@
       let button = '';
       if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') button = `<button class="btn huge" onclick="dispatch(${o.id})">Send it out</button>`;
       else if (!o.arrived && o.fulfilment !== 'delivery') button = `<button class="btn huge" onclick="markArrived(${o.spotNumber})">They're here</button>`;
-      else if (o.items && o.items.length) button = `<input class="id-scan" id="id-${o.id}" placeholder="Scan ID" autocomplete="off" onkeydown="if(event.key==='Enter')fulfil(${o.id})"><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
+      else if (o.items && o.items.length) button = `<textarea class="id-scan" id="id-${o.id}" rows="2" placeholder="Scan ID" autocomplete="off" spellcheck="false"></textarea><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
       const when = o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '';
       // Customer said they are on the way, or the order is already bagged and the customer was told.
       const planned = o.paymentPlan ? `<p class="spot-order">Plan: ${esc(o.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' })[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</p>` : '';
@@ -1476,6 +1476,22 @@
     const r = await api('/api/v1/store', { method: 'PUT', body: JSON.stringify(body) });
     toast(r.ok ? 'Saved. It will send once your domain is connected.' : (errText(r) || 'Ask the owner to save that.'), !r.ok);
   }
+  // A multi-line box for scanned IDs. A scanner's line breaks stay in the text, and nothing submits by itself:
+  // the staff member taps Use this scan. (A single-line box or prompt would drop the breaks, or submit early on Enter.)
+  function scanPrompt(message) {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:999;padding:1rem;';
+      wrap.innerHTML = `<div style="background:#fff;border-radius:14px;padding:1.2rem;max-width:460px;width:100%;"><p style="margin:0 0 .6rem;">${esc(message)}</p><textarea rows="4" style="width:100%;font:inherit;font-family:ui-monospace,monospace;font-size:.95rem;padding:.6rem;border-radius:10px;border:2px solid #24503c;resize:vertical;" spellcheck="false"></textarea><div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.7rem;"><button class="btn ghost" data-x>Cancel</button><button class="btn primary" data-ok>Use this scan</button></div></div>`;
+      document.body.appendChild(wrap);
+      const ta = wrap.querySelector('textarea');
+      ta.focus();
+      const done = v => { wrap.remove(); resolve(v); };
+      wrap.querySelector('[data-ok]').onclick = () => done(ta.value.trim() || null);
+      wrap.querySelector('[data-x]').onclick = () => done(null);
+    });
+  }
+
   async function fulfil(id) {
     const box = $('id-' + id);
     const idScan = box ? box.value.trim() : '';
