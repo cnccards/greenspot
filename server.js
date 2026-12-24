@@ -1754,15 +1754,20 @@ app.get('/api/note', (req, res) => {
   });
 });
 
+// Only this store's customers and stock. A customer or lot from another store is never matched or shown.
+const inMyStore = req => x => inScope(req, x.storeId || defaultStoreId());
+
 app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
-  const c = customers.find(x => x.name === req.params.customer);
+  const mine = inMyStore(req);
+  const c = customers.find(x => x.name === req.params.customer && mine(x));
   const past = c ? c.pastPurchases : [];
-  const onSale = inventory.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
-  res.json({ past, onSaleNow: onSale, recommendations: inventory.filter(i => !past.includes(i.strain)).slice(0, 2) });
+  const shelf = inventory.filter(mine);
+  const onSale = shelf.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
+  res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2) });
 });
 
 app.get('/api/segments', requireAdmin, (req, res) => {
-  res.json(customers.map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
+  res.json(customers.filter(inMyStore(req)).map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
 app.post('/api/campaigns', requireAdmin, (req, res) => {
@@ -2427,7 +2432,7 @@ app.get('/api/v1/support-grants', requireAdmin, requirePerm('roles_manage'), (re
   res.json({
     switchedOff: process.env.SUPPORT_ACCESS === 'off',
     grants: supportGrants.map(publicGrant).reverse(),
-    activity: auditLog.slice(-50).reverse(),
+    activity: auditLog.filter(a => !a.storeId || canSeeStore(req, a.storeId)).slice(-50).reverse(),
   });
 });
 
