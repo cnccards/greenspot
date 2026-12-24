@@ -17,7 +17,7 @@ const { ruleAlerts } = require('./lib/rule-watch');
 const { encryptSecret, maskSecret } = require('./lib/secrets');
 const { sendQueueItem, trackingConfig } = require('./lib/state-tracking');
 const { salesFromCsv, shadowReport, roiEstimate } = require('./lib/migrate');
-const { expectedCash, varianceResult, parseCount } = require('./lib/cash-close');
+const { expectedCash, varianceResult, parseCount, parseFloat_ } = require('./lib/cash-close');
 const { validDriver, openRuns, deliveryLog, overValueCap, vehicleCheckProblem } = require('./lib/delivery');
 const { checkAdultTaxRate } = require('./lib/jurisdictions');
 const { PLATFORM_ITEMS, platformFor, platformStatus, storeQueues } = require('./lib/open-items');
@@ -3206,9 +3206,12 @@ app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
   const date = req.query.date || new Date().toISOString().slice(0, 10);
-  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns);
+  const fl = parseFloat_(req.query.openingFloat);
+  if (fl.error) return res.status(400).json({ error: fl.error });
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount);
+  const openingFloat = fl.floatAmount;
   const done = cashCloses.find(c => c.storeId === sid && c.date === date) || null;
-  res.json({ storeId: sid, date, expected, salesCount, alreadyCounted: !!done, close: done });
+  res.json({ storeId: sid, date, expected, openingFloat, salesCount, alreadyCounted: !!done, close: done });
 });
 
 app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
@@ -3220,11 +3223,14 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   if (cashCloses.some(c => c.storeId === sid && c.date === date)) return res.status(409).json({ error: 'This day is already counted' });
   const parsed = parseCount(body.counted);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
-  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns);
+  const fl = parseFloat_(body.openingFloat);
+  if (fl.error) return res.status(400).json({ error: fl.error });
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount);
+  const openingFloat = fl.floatAmount;
   const result = varianceResult(expected, parsed.counted);
   const note = String(body.note || '').trim().slice(0, 500);
   if (result.needsNote && !note) return res.status(400).json({ error: 'The drawer is off by more than $2. Add a short note saying why.', ...result });
-  const close = { storeId: sid, date, ...result, salesCount, note, by: who(req), at: new Date().toISOString() };
+  const close = { storeId: sid, date, ...result, openingFloat, salesCount, note, by: who(req), at: new Date().toISOString() };
   cashCloses.push(close);
   auditRecord('cash_counted', { storeId: sid, by: who(req), summary: `Cash counted for ${date}: ${result.status} by $${Math.abs(result.difference).toFixed(2)}`, details: { date, expected: result.expected, counted: result.counted, difference: result.difference, status: result.status, note } });
   res.json(close);
