@@ -59,6 +59,15 @@
     .btn.primary { width:100%; }
     .notice { font-size:.95rem; }
   }
+  .steps { display: flex; gap: .35rem; margin: .55rem 0 .2rem; flex-wrap: wrap; }
+  .step { display: flex; align-items: center; gap: .35rem; font-size: .78rem; color: #8a968f; }
+  .step::before { content: ''; width: .6rem; height: .6rem; border-radius: 50%; background: #cfd8d2; }
+  .step.done { color: var(--ink, #1d2b24); font-weight: 600; }
+  .step.done::before { background: var(--green, #2f6b4f); }
+  .step.now::before { background: var(--green, #2f6b4f); box-shadow: 0 0 0 3px rgba(47,107,79,.2); }
+  .step.stopped { color: #9b1c1c; font-weight: 600; }
+  .step.stopped::before { background: #9b1c1c; }
+  .step + .step::after { content: '›'; color: #b9c4bd; margin: 0 .1rem 0 .15rem; }
 </style>
 </head>
 <body>
@@ -442,6 +451,7 @@
       return `<div class="row">
         <div>
           <div class="spot">Spot ${o.spotNumber}</div>
+          ${progressHtml(o)}
           <div class="muted">${o.items.map(i => esc(i.strain)).join(', ')} · ${o.items.length} unit(s) · ${money(o.subtotal)} before tax</div>
           ${o.pickupLabel ? `<div class="muted">Pick up ${esc(o.pickupLabel)}</div>` : ''}
           ${o.paymentPlan ? `<div class="muted">Plan: ${esc(planText(o.paymentPlan))}</div>` : ''}
@@ -453,6 +463,26 @@
         ${open ? `<button class="btn small" onclick="cancelOrder(${o.id})">Cancel</button>` : ''}
       </div>`;
     }).join('') : '<p class="muted">No orders yet.</p>';
+  }
+
+  // Four steps a shopper can follow: placed, on the way (or parked), ready, picked up. A stopped order shows where it stopped.
+  function progressHtml(o) {
+    const onWay = !!o.onWayAt || o.arrived || o.status === 'completed';
+    const ready = !!o.readyAt || o.arrived || o.status === 'completed';
+    const done = o.status === 'completed';
+    const stopped = o.status === 'cancelled';
+    const steps = [
+      { name: 'Placed', on: true },
+      { name: o.pickupType === 'curbside' ? 'Parked' : 'On the way', on: onWay },
+      { name: 'Ready', on: ready },
+      { name: 'Picked up', on: done },
+    ];
+    const current = steps.map(x => x.on).lastIndexOf(true);
+    return `<div class="steps" aria-label="Order progress">${steps.map((x, i) => {
+      if (stopped && i === current + 1) return `<span class="step stopped">Stopped</span>`;
+      const cls = stopped ? (x.on ? 'done' : '') : (x.on ? (i === current && !done ? 'done now' : 'done') : '');
+      return `<span class="step ${cls}">${esc(x.name)}</span>`;
+    }).join('')}</div>`;
   }
 
   async function onTheWay(id) {
