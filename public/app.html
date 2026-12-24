@@ -278,6 +278,7 @@
             <button class="btn ghost" onclick="loadOverview()">Refresh</button>
           </div>
         </div>
+        <div id="readiness" style="margin-bottom:1rem;"></div>
         <div class="grid kpis" id="kpis"><div class="card"><div class="skeleton"></div></div></div>
         <div class="grid cols-2" style="margin-top:1rem;">
           <div class="card">
@@ -1080,6 +1081,14 @@
     $('demoPill').hidden = !d.dataNote;
     $('ovSub').textContent = d.attention.length ? `${d.attention.length} things need a look.` : 'Nothing needs you right now.';
     const k = d.kpis;
+    // Readiness: what the store still needs before its first sale, in plain steps.
+    let sid = STORE_SCOPE;
+    if (!sid) { const prof = await api('/api/v1/store'); sid = prof.ok && prof.data.profile ? prof.data.profile.id : ''; }
+    const readyR = sid ? await api(`/api/v1/stores/${sid}/readiness`) : { ok: false };
+    if (readyR.ok) {
+      const r = readyR.data;
+      $('readiness').innerHTML = r.ready ? '' : `<div class="card"><h3 style="margin:0 0 .4rem;">Getting ready to sell</h3><div class="hint">Finish these steps before the first sale.</div><ul style="margin:.6rem 0 0; padding-left:1.1rem; line-height:1.7;">${r.items.map(i => `<li>${i.done ? '✓' : '○'} <b>${esc(i.label)}</b>${i.done ? '' : ` <span class="hint">· ${esc(i.where)}</span>`}${i.required ? '' : ' <span class="hint">(optional)</span>'}</li>`).join('')}</ul></div>`;
+    }
     // Planned pickups: the fixed amounts customers chose to pay in cash or by card. The rest is settled at pickup, once tax is final.
     const ordersR = await api('/api/v1/orders');
     const planned = ordersR.ok ? (ordersR.data || []).filter(o => o.status === 'pending' && o.paymentPlan && o.fulfilment !== 'delivery') : [];

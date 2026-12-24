@@ -156,6 +156,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/v1/stores` | Staff login, permission: stores_manage |
 | PUT | `/api/v1/stores/:id(\#+)` | Staff login, permission: stores_manage |
 | GET | `/api/v1/store` | Staff login |
+| GET | `/api/v1/stores/:id(\#+)/readiness` | Staff login |
 | PUT | `/api/v1/store` | Staff login, permission: stores_manage |
 | POST | `/api/account/register` | Public |
 | POST | `/api/account/login` | Public |

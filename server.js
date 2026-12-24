@@ -2573,6 +2573,22 @@ app.put('/api/v1/stores/:id(\\d+)', requireAdmin, requirePerm('stores_manage'), 
 // The first store, for the single-store screens.
 app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: publicStore(stores[0]), rules: storeRules(stores[0]) }));
 
+// What a store still needs before its first sale, in plain steps. The owner sees this on the overview until every required step is done.
+app.get('/api/v1/stores/:id(\\d+)/readiness', requireAdmin, (req, res) => {
+  const st = stores.find(x => x.id == req.params.id);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const sellable = inventory.some(i => (i.storeId || defaultStoreId()) === st.id && !i.demo && i.quantity > 0 && i.labResult === 'Passed');
+  const items = [
+    { key: 'profile', label: 'Store name and state', done: !!(st.name && st.state), required: true, where: 'Settings > Store' },
+    { key: 'hours', label: 'Opening hours', done: hasHours(st.hours) || hasClosures(st.hours), required: true, where: 'Settings > Hours' },
+    { key: 'rules', label: 'Green Spot has confirmed your sales rules', done: salesOpen(st), required: true, where: 'Settings > Setup questions. Green Spot confirms them after you answer.' },
+    { key: 'stock', label: 'A product in stock with a passed lab result', done: sellable, required: true, where: 'Inventory: add a lot, then record its lab result' },
+    { key: 'payment', label: 'Payment method chosen', done: !!st.paymentProvider, required: false, where: 'Settings > Payments' },
+    { key: 'team', label: 'A team member besides the owner', done: staff.filter(x => !x.disabled).length > 1, required: false, where: 'Settings > Team' },
+  ];
+  res.json({ ready: items.filter(i => i.required).every(i => i.done), items });
+});
+
 app.put('/api/v1/store', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const error = applyStoreFields(stores[0], req.body || {});
   if (error) return res.status(400).json({ error });
