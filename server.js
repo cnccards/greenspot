@@ -2845,12 +2845,48 @@ app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
   const o = orders.find(x => x.id == req.params.id && x.accountId === req.account.id);
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order can no longer be cancelled. Ask staff at the counter.' });
+  putBackStock(o);
+  o.status = 'cancelled';
+  o.cancelledBy = 'customer';
+  persist();
+  res.json(publicOrder(o));
+});
+
+// Puts the grams of a cancelled online order back on the shelf at its store. Records with no store belong to the first store.
+function putBackStock(o) {
   o.items.forEach(i => {
-    const inv = inventory.find(x => x.sku === i.sku && x.storeId === o.storeId);
+    const inv = inventory.find(x => x.sku === i.sku && (x.storeId || defaultStoreId()) === o.storeId);
     if (inv) inv.quantity += i.grams;
   });
+}
+
+// Staff: cancel an online pickup the store cannot fill (out of stock, a lot failed, the shop is closing). The reason is required
+// and the customer is emailed. Stock goes back on the shelf, and the cancel is written to the audit log.
+app.post('/api/v1/orders/:id(\\d+)/cancel', requireAdmin, requirePerm('pickup'), async (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.status !== 'pending') return res.status(409).json({ error: 'Only an open pickup can be cancelled' });
+  if (o.fulfilment === 'delivery') return res.status(409).json({ error: 'Stop a delivery through the driver, not a cancel.' });
+  const reason = String((req.body || {}).reason || '').trim();
+  const reasonErr = reasonError(reason);
+  if (reasonErr) return res.status(400).json({ error: reasonErr });
+  putBackStock(o);
   o.status = 'cancelled';
-  res.json(publicOrder(o));
+  o.cancelledBy = 'store';
+  o.cancelReason = reason;
+  o.cancelledAt = new Date().toISOString();
+  persist();
+  const st = stores.find(x => x.id === o.storeId) || {};
+  auditRecord('order_cancel', { storeId: o.storeId, by: who(req), summary: `Online order ${o.id} cancelled by the store`, details: { orderId: o.id, reason } });
+  const account = accounts.find(a => a.id === o.accountId);
+  let emailed = false;
+  if (account && account.email) {
+    try {
+      const r = await sendEmail({ to: account.email, subject: `Your order at ${st.name || 'the shop'} was cancelled`, text: `The store could not fill your order, so it was cancelled. Reason: ${reason}. Nothing was charged. You can order again any time.` });
+      emailed = !!r.sent || !!r.demo;
+    } catch (e) { emailed = false; }
+  }
+  res.json({ ...publicOrder(o), emailed });
 });
 
 // Staff: completes an online pickup. Applies discounts and tax, then counts it as a sale.

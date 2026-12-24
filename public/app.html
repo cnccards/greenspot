@@ -1429,7 +1429,8 @@
       const planned = o.paymentPlan ? `<p class="spot-order">Plan: ${esc(o.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' })[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</p>` : '';
       const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : '', planned].join('');
       const readyBtn = o.fulfilment !== 'delivery' && !o.readyAt && o.accountId ? `<button class="btn huge" onclick="markReady(${o.id})">Order is ready</button>` : '';
-      return `<article class="spot-card">${num}${when}${status}<p class="spot-order">${esc(what)}</p>${readyBtn}${button}</article>`;
+      const cancelBtn = o.fulfilment !== 'delivery' && o.accountId ? `<button class="btn ghost sm" onclick="cancelOnline(${o.id})">Cancel order</button>` : '';
+      return `<article class="spot-card">${num}${when}${status}<p class="spot-order">${esc(what)}</p>${readyBtn}${button}${cancelBtn}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
     const health = await api('/api/v1/health');
     if (health.ok && $('saveState')) {
@@ -1549,6 +1550,15 @@
     const r = await api('/api/orders', { method: 'POST', body: '{}' });
     if (!r.ok) { toast('Could not issue a spot', true); return; }
     toast('Spot ' + r.data.spotNumber + ' issued');
+    loadQueue();
+  }
+  // Cancel an online order the store cannot fill. A reason is required, and the customer is emailed.
+  async function cancelOnline(id) {
+    const reason = window.prompt('Why can the store not fill this order? The customer sees this. (5 to 140 characters)');
+    if (reason === null) return;
+    const r = await api(`/api/v1/orders/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(r.data.emailed ? 'Order cancelled. The customer was emailed.' : 'Order cancelled. No email went out (no email on file, or email is off).');
     loadQueue();
   }
   // Tell the customer by email that their order is ready for pickup.

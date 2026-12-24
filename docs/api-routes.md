@@ -173,6 +173,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/account/issues` | Public |
 | GET | `/api/account/issues` | Public |
 | POST | `/api/account/orders/:id(\#+)/cancel` | Public |
+| POST | `/api/v1/orders/:id(\#+)/cancel` | Staff login, permission: pickup |
 | POST | `/api/v1/orders/:id(\#+)/fulfil` | Staff login, permission: pickup |
 | POST | `/api/v1/orders/:id(\#+)/dispatch` | Staff login, permission: pickup |
 | GET | `/api/v1/dashboard` | Staff login |

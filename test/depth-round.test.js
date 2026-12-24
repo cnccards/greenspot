@@ -102,3 +102,35 @@ test('a planned fixed amount that is more than the total is refused at pickup, a
   const still = await call('GET', '/api/v1/orders');
   assert.strictEqual(still.body.find(o => o.id === placed.body.id).status, 'pending', 'still open for a corrected handover');
 });
+
+const shelf = async () => {
+  const list = await call('GET', '/api/v1/inventory?storeId=1');
+  return list.body.filter(x => x.sku === 'OG-002' && (x.storeId || 1) === 1).reduce((s, x) => s + x.quantity, 0);
+};
+
+test('staff can cancel an online pickup with a reason: stock goes back, the customer cannot pick it up, and the cancel is logged', async () => {
+  await call('PUT', '/api/v1/stores/1/hours', { text: '' });
+  const h = await shopper();
+  const before = await shelf();
+  const placed = await call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, h);
+  assert.strictEqual(placed.status, 201, placed.text);
+  const held = await shelf();
+  assert.ok(held < before, 'the order holds stock');
+  const id = placed.body.id;
+
+  assert.strictEqual((await call('POST', `/api/v1/orders/${id}/cancel`, {})).status, 400, 'a reason is required');
+  assert.strictEqual((await call('POST', `/api/v1/orders/${id}/cancel`, { reason: 'x' })).status, 400, 'a reason has at least five characters');
+  assert.strictEqual((await call('POST', `/api/v1/orders/${id}/cancel`, { reason: 'Out of stock on the shelf' }, h)).status, 401, 'a customer login is not staff');
+
+  const done = await call('POST', `/api/v1/orders/${id}/cancel`, { reason: 'Out of stock on the shelf' });
+  assert.strictEqual(done.status, 200, done.text);
+  assert.strictEqual(done.body.status, 'cancelled');
+  assert.strictEqual(done.body.cancelledBy, undefined, 'the public order does not expose who cancelled');
+  assert.strictEqual(await shelf(), before, 'stock is back on the shelf');
+  assert.strictEqual((await call('POST', `/api/v1/orders/${id}/cancel`, { reason: 'Out of stock on the shelf' })).status, 409, 'only once');
+  assert.strictEqual((await call('POST', `/api/account/orders/${id}/on-the-way`, {}, h)).status, 409, 'the customer is no longer on the way to anything');
+
+  const audit = await call('GET', '/api/v1/compliance/records');
+  assert.strictEqual(audit.status, 200, audit.text);
+  assert.ok(JSON.stringify(audit.body).includes('order_cancel'), 'the cancel is in the audit log');
+});
