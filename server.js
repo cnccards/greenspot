@@ -486,7 +486,8 @@ function loadDemoRecords() {
   d.sales.forEach(s => orders.push({ id: nextOrderId++, spotNumber: nextSpot++, storeId: defaultStoreId(), ...s }));
   d.pickups.forEach(p => orders.push({
     id: nextOrderId++, spotNumber: nextSpot++, storeId: defaultStoreId(), status: p.status, arrived: p.arrived,
-    customerId: null, items: [], createdAt: new Date().toISOString(), demo: true,
+    parkingSpot: p.parkingSpot, onWayAt: p.onWayAt || null, fulfilment: 'pickup', pickupType: 'curbside',
+    customerId: null, items: p.items || [], createdAt: new Date().toISOString(), demo: true,
   }));
 }
 
@@ -733,7 +734,7 @@ app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
   const st = storeById(req.params.id);
   if (!st || !salesOpen(st)) return res.status(404).json({ error: 'This menu is not open yet' });
   const products = inventory
-    .filter(i => i.storeId === st.id && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
+    .filter(i => i.storeId === st.id && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity > 0)
     .map(i => ({ id: i.id, name: i.strain || i.sku || 'Product', category: i.menuCategory || 'Other', price: i.price, thc: i.thc ?? null }));
   const specials = menuSpecials({ specials: growerSpecials, storeId: st.id, lots: inventory.filter(i => i.storeId === st.id && !i.demo), growers, now: new Date() });
   res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '', hours: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ }, categories: MENU_CATEGORIES, deals: st.deals || [], specials, products });
@@ -1182,7 +1183,7 @@ app.post('/api/v1/phone-ai/inbound', (req, res) => {
   const question = String((req.body || {}).question || '').trim().slice(0, 300);
   if (!question) return res.status(400).json({ error: 'Ask a question' });
   const st = storeById(sid);
-  const menu = inventory.filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0).map(i => ({ name: i.strain || i.sku, price: i.price }));
+  const menu = inventory.filter(i => i.storeId === sid && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity > 0).map(i => ({ name: i.strain || i.sku, price: i.price }));
   res.json({ say: phoneAnswer({ question, store: st, menu, deals: st.deals || [] }) });
 });
 
@@ -1200,7 +1201,7 @@ app.post('/api/account/orders/:id(\\d+)/reorder', requireAccount, (req, res) => 
   const items = [];
   const unavailable = [];
   for (const it of o.items || []) {
-    const lot = inventory.find(i => i.storeId === o.storeId && i.sku === it.sku && !i.demo && i.labResult === LAB_CLEARED && i.quantity >= DEFAULT_UNIT_GRAMS);
+    const lot = inventory.find(i => i.storeId === o.storeId && i.sku === it.sku && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity >= DEFAULT_UNIT_GRAMS);
     if (lot) items.push({ sku: lot.sku, strain: lot.strain, price: lot.price });
     else unavailable.push(it.strain || it.sku);
   }
@@ -1435,7 +1436,7 @@ app.get('/api/grower/stores', requireGrower, (req, res) => {
 app.get('/api/grower/store-products', requireGrower, (req, res) => {
   const st = storeById(req.query.storeId);
   if (!st || !salesOpen(st) || !st.shareCodes) return res.status(403).json({ error: 'This store is not sharing product codes' });
-  res.json(inventory.filter(i => i.storeId === st.id && !i.demo && i.sku).map(i => ({ sku: i.sku, strain: i.strain, category: i.menuCategory || i.category || 'Other' })));
+  res.json(inventory.filter(i => i.storeId === st.id && (!i.demo || isDemoMode()) && i.sku).map(i => ({ sku: i.sku, strain: i.strain, category: i.menuCategory || i.category || 'Other' })));
 });
 
 // A store chooses whether approved growers can see its product codes.
@@ -1565,7 +1566,7 @@ app.post('/api/v1/phone-ai/ask', requireAdmin, requirePerm('reports_view'), (req
   if (!featureOn(sid, 'phoneAi')) return res.status(409).json({ error: 'Phone answering is switched off for this store' });
   const question = String((req.body || {}).question || '').trim().slice(0, 300);
   if (!question) return res.status(400).json({ error: 'Ask a question' });
-  const menu = inventory.filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
+  const menu = inventory.filter(i => i.storeId === sid && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity > 0)
     .map(i => ({ name: i.strain || i.sku, price: i.price }));
   res.json({ say: phoneAnswer({ question, store: storeById(sid) || {}, menu, deals: (storeById(sid) || {}).deals || [] }) });
 });
@@ -1669,7 +1670,7 @@ app.get('/api/grower/lots', (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.json([]);
   res.json(inventory
-    .filter(i => i.storeId === sid && !i.demo && i.labResult === LAB_CLEARED && i.quantity > 0)
+    .filter(i => i.storeId === sid && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity > 0)
     .map(i => ({ id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, image: null })));
 });
 
@@ -3486,6 +3487,13 @@ if (isDemoMode()) {
     if (sampleStore && !sampleStore.state) {
       await fetch(`${base}/api/v1/stores/${sampleStore.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN }, body: JSON.stringify({ state: 'MI' }) });
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/rules`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN }, body: JSON.stringify({ ageMin: 21, onlinePurchaseLimitGrams: 70, taxRate: 0.166, source: 'https://www.michigan.gov/cra', note: 'Demo store, sample rules' }) });
+    }
+    // The sample store has opening hours and a card terminal set up, so the readiness checklist shows what a live store would show.
+    if (sampleStore) {
+      const hoursText = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `${d} 09:00-21:00`).join('\n');
+      const adminHeaders = { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN };
+      await fetch(`${base}/api/v1/stores/${sampleStore.id}/hours`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ text: hoursText }) });
+      await fetch(`${base}/api/v1/stores/${sampleStore.id}/payment-provider`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ provider: 'terminal' }) });
     }
     // The first-run setup is done for the sample company, so the store app opens straight to the register.
     if (!company) company = { name: 'Sample Cannabis Co (demo)', createdAt: new Date().toISOString() };
