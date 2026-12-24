@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { listSettings, saveSection, testSection } = require('./lib/settings');
 const { buildDemoDataset } = require('./lib/demo');
 const { createDemoGate } = require('./lib/demo-gate');
+const { createSandbox, enabledHere: sandboxEnabled } = require('./lib/sandbox');
 const { isDemoMode, DEMO_BANNER } = require('./lib/demo-mode');
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
@@ -69,6 +70,9 @@ const app = express();
 const port = process.env.PORT || 3000;
 
 app.use(cors());
+// The demo sandbox goes first, so visitors signed in to the demo are forwarded before anything else runs.
+const sandbox = createSandbox();
+app.use(sandbox.middleware);
 app.use(express.json());
 const uptime = createUptime();
 let uptimeDays = createUptimeHistory();
@@ -3580,7 +3584,7 @@ if (isDemoMode()) {
 
 // Export for tests. Only listen when run directly.
 module.exports = {
-  app, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
+  app, sandbox, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
   initStorage, closeStorage, flushSaves,
   storageStatus,
 };
@@ -3588,7 +3592,14 @@ module.exports = {
 if (require.main === module) {
   initStorage()
     .then(({ storage }) => {
-      app.listen(port, () => console.log(`Green Spot product server on port ${port} (storage: ${storage})`));
+      app.listen(port, () => {
+        console.log(`Green Spot product server on port ${port} (storage: ${storage})`);
+        if (sandboxEnabled()) {
+          sandbox.start()
+            .then(() => console.log(`Demo sandbox ready on port ${sandbox.port}`))
+            .catch(err => console.error(err.message));
+        }
+      });
     })
     .catch(err => {
       console.error('Could not connect to the database:', err.message);
