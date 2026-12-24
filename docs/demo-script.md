@@ -1,0 +1,47 @@
+# Demo script: about 6 minutes
+
+Use the live demo at `/demo.html`. The sample store is fake, and nothing is sent or charged. Before the call, run **Start over with fresh sample sessions** so the numbers start clean.
+
+The automatic walkthrough (`Run the automatic demo`) runs the 20 steps below in order. You can run it live, or click through the same flow by hand.
+
+## 1. The grower posts a lot (about 30 seconds)
+Say: "A grower posts product. The store doesn't have to take it."
+Show: the lot is accepted, then the lab result comes back as a pass. It can't be sold before that.
+
+## 2. The customer orders (about 1 minute)
+Say: "This is the customer's side. They confirm their age, pick curbside, and plan how they'll pay."
+Show: the order goes in. Taps parking spot 4. Taps "I am on my way."
+
+## 3. Staff run the pickup (about 1.5 minutes)
+Say: "Staff see the order on the queue. Nothing is handed over until the ID is checked."
+Show: the order is marked ready. The planned split is taken at pickup: $5.00 cash, then debit with tax.
+
+## 4. Returns (about 30 seconds)
+Say: "Returns go back on the card, with the approval code kept on the record."
+Show: the $11.89 return and its refund.
+
+## 5. Cancellations (about 20 seconds)
+Say: "When the store can't fill an order, the stock goes back on the shelf and the reason is logged."
+Show: the cancelled order and the stock returning.
+
+## 6. The owner's numbers (about 30 seconds)
+Say: "Net revenue is shown after returns, so the numbers match the drawer."
+Show: $297.20 net after returns.
+
+## 7. End of day (about 45 seconds)
+Say: "The drawer is counted with a float. The system tells the owner what to take to the bank."
+Show: a $200 float, and $233.30 to take to the bank.
+
+## 8. Stores can't see each other (about 45 seconds)
+Say: "A second store is set up. Its login can't see this store's orders or customers. The walkthrough checks this on every run."
+Show: the result. The second store sees 0 orders and 0 customers.
+
+## Questions buyers ask, and the honest answers
+- **Can I leave with my data?** Yes. The owner downloads every record as a file at any time.
+- **Is it connected to Metrc?** The connection is built, but not yet proven against the state's sandbox. Sales are not sent to the state until it is.
+- **How long does a switch take?** We designed it for about an hour per store. We'll time the first real switch and publish the number. We don't have that number yet.
+- **Who is it running for right now?** Michigan dispensaries. Medical sales depend on the store and the state confirming their setup.
+- **Is it live with customers?** Not yet. We're looking for a pilot store. See [why switch](why-switch.md).
+
+## Close
+Say: "Pilot one Michigan store. We set it up together, time the switch, and show the side-by-side check on your own history. You decide what it's worth."
