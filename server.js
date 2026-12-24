@@ -2029,7 +2029,7 @@ app.post('/api/v1/session/logout', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, demoData: isDemoMode() || process.env.DEMO_DATA !== 'off', demoMode: isDemoMode(), supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
+app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff: req.staff, demoData: isDemoMode() || process.env.DEMO_DATA === 'on', demoMode: isDemoMode(), supportEmail: process.env.SUPPORT_EMAIL || null, stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore) }));
 
 // Staff logins and roles (owners and anyone the owner allows)
 const roleOf = id => roles.find(r => r.id === id) || null;
@@ -3367,9 +3367,9 @@ async function closeStorage() {
   if (store) { await store.close(); store = null; }
 }
 
-// Sample data is on by default for the prototype. Set DEMO_DATA=off to start empty.
+// Sample data loads only on a demo site (DEMO_MODE=on) or when DEMO_DATA=on is set on purpose. A live site starts empty.
 // Loaded in memory first; initStorage() replaces it with saved data if any exists.
-if (isDemoMode() || process.env.DEMO_DATA !== 'off') loadDemoRecords();
+if (isDemoMode() || process.env.DEMO_DATA === 'on') loadDemoRecords();
 
 // Landing page "Request a demo" form. Saves the request for Green Spot to follow up.
 app.post('/api/v1/demo-requests', (req, res) => {
