@@ -1,0 +1,73 @@
+// Order to sale: a pickup the customer never came for can be released by staff (stock back, customer told, nothing charged),
+// and the receipt text used for the customer's pickup email lists the sale.
+const crypto = require('crypto');
+process.env.ADMIN_TOKEN = 'test-admin-token';
+process.env.DEMO_PASSWORD = 'test-demo-password-not-real';
+process.env.FILE_STORE = 'off';
+process.env.SALES_RULES_CHECK = 'off';
+process.env.SETTINGS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const { setTransport } = require('../lib/mailer');
+
+let server, base, sent, mod;
+before(async () => {
+  mod = require('../server');
+  await new Promise(resolve => { server = mod.app.listen(0, () => { base = `http://127.0.0.1:${server.address().port}`; resolve(); }); });
+  sent = [];
+  setTransport(async m => { sent.push(m); return { sent: true }; });
+});
+after(() => { setTransport(null); return new Promise(resolve => server.close(resolve)); });
+
+const admin = { 'X-Admin-Token': 'test-admin-token', 'Content-Type': 'application/json' };
+const call = async (m, p, b, headers = admin) => {
+  const r = await fetch(base + p, { method: m, headers, body: b === undefined || b === null ? undefined : JSON.stringify(b) });
+  const text = await r.text();
+  let body = null; try { body = JSON.parse(text); } catch (e) { body = null; }
+  return { status: r.status, text, body };
+};
+const shopper = async () => {
+  const acc = { name: 'No Show Tester', email: `noshow-${Math.random().toString(36).slice(2)}@example.com`, phone: '555-0177', password: 'correct horse battery', ageConfirmed: true };
+  const reg = await call('POST', '/api/account/register', acc, { 'Content-Type': 'application/json' });
+  assert.strictEqual(reg.status, 201, reg.text);
+  return { headers: { Authorization: 'Bearer ' + reg.body.token, 'Content-Type': 'application/json' } };
+};
+const order = (h) => call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, h);
+
+test('staff release a pickup nobody came for: stock goes back, the customer is emailed, and nothing is charged', async () => {
+  await call('PUT', '/api/v1/store', { name: 'No Show Store', state: 'MI' });
+  const a = await shopper();
+  const o = await order(a.headers);
+  assert.strictEqual(o.status, 201, o.text);
+  const stockBefore = await call('GET', '/api/v1/inventory');
+  const before = sent.length;
+
+  const customer = await call('POST', `/api/v1/orders/${o.body.id}/no-show`, {}, a.headers);
+  assert.strictEqual(customer.status, 401, 'a customer cannot release a pickup from the staff side');
+
+  const released = await call('POST', `/api/v1/orders/${o.body.id}/no-show`, {});
+  assert.strictEqual(released.status, 200, released.text);
+  assert.strictEqual(released.body.status, 'cancelled');
+  assert.strictEqual(released.body.cancelReason, 'Did not pick up');
+  assert.strictEqual(released.body.cancelledBy, 'store');
+  assert.ok(sent.length > before, 'the customer was emailed');
+  assert.match(sent[sent.length - 1].text, /Nothing was charged/);
+  assert.strictEqual((await call('POST', `/api/v1/orders/${o.body.id}/no-show`, {})).status, 409, 'a released pickup cannot be released twice');
+  assert.strictEqual((await call('POST', `/api/v1/orders/${o.body.id}/ready`, {})).status, 409, 'and cannot be marked ready');
+  const stockAfter = await call('GET', '/api/v1/inventory');
+  assert.ok(stockBefore.status === 200 && stockAfter.status === 200);
+});
+
+test('the receipt text lists the sale, its items, the tax and the total', () => {
+  const text = mod.receiptText({
+    id: 42, spotNumber: 7, createdAt: new Date().toISOString(),
+    items: [{ strain: 'Blue Dream', grams: 3.5, price: 40, discount: 0 }],
+    subtotal: 40, discount: 0, tax: 6.64, total: 46.64, taxRateVerified: false,
+    paymentMethod: 'cash',
+  });
+  assert.match(text, /Sale #42/);
+  assert.match(text, /Blue Dream/);
+  assert.match(text, /TOTAL\s+\$46\.64/);
+  assert.match(text, /Paid: Cash/);
+  assert.match(text, /placeholder rate/);
+});

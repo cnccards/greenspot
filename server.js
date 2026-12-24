@@ -1061,10 +1061,8 @@ app.get('/api/v1/returns', requireAdmin, requirePerm('sell'), (req, res) => {
 
 app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId()))));
 
-// Plain-text receipt for a completed sale. Staff only, since it lists purchases.
-app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
-  const o = orders.find(x => x.id == req.params.id);
-  if (!o || !o.items) return res.status(404).json({ error: 'Sale not found' });
+// Plain-text receipt for a completed sale. Used for the staff print and the customer's pickup email.
+function receiptText(o) {
   const money = n => '$' + Number(n).toFixed(2);
   const payName = { cash: 'Cash', pin_debit: 'Debit (PIN)', ach: 'ACH' };
   const pay = o.paymentMethod === 'split'
@@ -1086,7 +1084,14 @@ app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
     '',
     'Thank you. Please keep this receipt.',
   ].filter(l => l !== null && l !== '');
-  res.type('text/plain').send(lines.join('\n') + '\n');
+  return lines.join('\n') + '\n';
+}
+
+// Plain-text receipt for a completed sale. Staff only, since it lists purchases.
+app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
+  const o = orders.find(x => x.id == req.params.id);
+  if (!o || !o.items) return res.status(404).json({ error: 'Sale not found' });
+  res.type('text/plain').send(receiptText(o));
 });
 
 // ========== COMPLIANCE ==========
@@ -2894,6 +2899,31 @@ app.post('/api/v1/orders/:id(\\d+)/cancel', requireAdmin, requirePerm('pickup'),
   res.json({ ...publicOrder(o), emailed });
 });
 
+// Staff: releases an online pickup the customer never came for. Stock goes back, nothing was charged.
+app.post('/api/v1/orders/:id(\\d+)/no-show', requireAdmin, requirePerm('pickup'), async (req, res) => {
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
+  if (!o) return res.status(404).json({ error: 'Order not found' });
+  if (o.fulfilment === 'delivery') return res.status(409).json({ error: 'Stop a delivery through the driver, not a no-show.' });
+  if (!isOpenPickup(o)) return res.status(409).json({ error: 'Only an open pickup can be released' });
+  putBackStock(o);
+  o.status = 'cancelled';
+  o.cancelledBy = 'store';
+  o.cancelReason = 'Did not pick up';
+  o.cancelledAt = new Date().toISOString();
+  persist();
+  const st = stores.find(x => x.id === o.storeId) || {};
+  auditRecord('order_no_show', { storeId: o.storeId, by: who(req), summary: `Online order ${o.id} released: not picked up`, details: { orderId: o.id } });
+  const account = accounts.find(a => a.id === o.accountId);
+  let emailed = false;
+  if (account && account.email) {
+    try {
+      const r = await sendEmail({ to: account.email, subject: `Your order at ${st.name || 'the shop'} was released`, text: `Your order was not picked up, so it was released back to the shop. Nothing was charged. You can order again any time.` });
+      emailed = !!r.sent || !!r.demo;
+    } catch (e) { emailed = false; }
+  }
+  res.json({ ...publicOrder(o), emailed });
+});
+
 // Staff: completes an online pickup. Applies discounts and tax, then counts it as a sale.
 app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'), async (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
@@ -2968,7 +2998,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   if (account && account.email) {
     const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'your order';
     const note = afterVisit({ kind: st.afterVisit || 'thanks', line: st.thanksLine || '', custom: st.afterVisitCustom || '', item: what, store: st.name || 'the shop' });
-    if (!note.error) await sendEmail({ to: account.email, subject: note.subject, text: note.text });
+    if (!note.error) await sendEmail({ to: account.email, subject: note.subject, text: `${note.text}\n\n${receiptText(o)}` });
   }
   res.json({ ...o, tracking: { status: tracking.status, error: tracking.error } });
 });
@@ -3584,7 +3614,7 @@ if (isDemoMode()) {
 
 // Export for tests. Only listen when run directly.
 module.exports = {
-  app, sandbox, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
+  app, sandbox, receiptText, requireAdmin, loadDemoRecords, removeDemoRecords, dataStatus,
   initStorage, closeStorage, flushSaves,
   storageStatus,
 };

@@ -1429,7 +1429,7 @@
       const planned = o.paymentPlan ? `<p class="spot-order">Plan: ${esc(o.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' })[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</p>` : '';
       const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : '', planned].join('');
       const readyBtn = o.fulfilment !== 'delivery' && !o.readyAt && o.accountId ? `<button class="btn huge" onclick="markReady(${o.id})">Order is ready</button>` : '';
-      const cancelBtn = o.fulfilment !== 'delivery' && o.accountId ? `<button class="btn ghost sm" onclick="cancelOnline(${o.id})">Cancel order</button>` : '';
+      const cancelBtn = o.fulfilment !== 'delivery' && o.accountId ? `<button class="btn ghost sm" onclick="cancelOnline(${o.id})">Cancel order</button> <button class="btn ghost sm" onclick="noShow(${o.id})">Did not pick up</button>` : '';
       return `<article class="spot-card">${num}${when}${status}<p class="spot-order">${esc(what)}</p>${readyBtn}${button}${cancelBtn}</article>`;
     }).join('') : '<div class="empty"><b>Nobody yet</b>Spots show up here when someone orders.</div>';
     const health = await api('/api/v1/health');
@@ -1559,6 +1559,14 @@
     const r = await api(`/api/v1/orders/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast(r.data.emailed ? 'Order cancelled. The customer was emailed.' : 'Order cancelled. No email went out (no email on file, or email is off).');
+    loadQueue();
+  }
+  // Release a pickup the customer never came for. Stock goes back; nothing was charged.
+  async function noShow(id) {
+    if (!window.confirm('Release this order? The stock goes back on the shelf and the customer is emailed. Nothing was charged.')) return;
+    const r = await api(`/api/v1/orders/${id}/no-show`, { method: 'POST' });
+    if (!r.ok) { toast(errText(r), true); return; }
+    toast(r.data.emailed ? 'Order released. The customer was emailed.' : 'Order released. No email went out (no email on file, or email is off).');
     loadQueue();
   }
   // Tell the customer by email that their order is ready for pickup.
