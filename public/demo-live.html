@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot demo · live run</title>
+<style>
+  :root { --green: #24503c; --ink: #1d2b24; --muted: #5d6b63; --bg: #f5f6f3; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.5rem; margin: .2rem 0 .3rem; }
+  .sub { color: var(--muted); margin: 0 0 1rem; }
+  .btn { background: var(--green); color: #fff; border: 0; border-radius: 12px; padding: .8rem 1.2rem; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  .btn[disabled] { opacity: .5; cursor: default; }
+  .link { color: var(--green); }
+  .step { display: flex; gap: .8rem; background: #fff; border-radius: 12px; padding: .75rem .9rem; margin: .5rem 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .mark { font-weight: 800; width: 1.4rem; text-align: center; }
+  .ok .mark { color: var(--green); }
+  .bad .mark { color: #b42318; }
+  .name { font-weight: 700; }
+  .detail { color: var(--muted); font-size: .95rem; margin-top: .15rem; }
+  .summary { margin-top: 1rem; font-weight: 700; }
+  .note { color: var(--muted); font-size: .9rem; margin-top: 1rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p><a class="link" href="/demo-walkthrough.html">&larr; Slides</a></p>
+  <h1>Live run of the sample store</h1>
+  <p class="sub">Each line below is a real step the product just ran against sample data. Nothing is charged, and no email or state report is sent.</p>
+  <button class="btn" id="runBtn" onclick="runDemo()">Run the demo</button>
+  <div id="steps"></div>
+  <div id="summary" class="summary"></div>
+  <p class="note">The sample store resets when the demo server restarts. Run it again any time to start a fresh story.</p>
+</div>
+<script>
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  async function runDemo() {
+    const btn = document.getElementById('runBtn');
+    btn.disabled = true;
+    btn.textContent = 'Running...';
+    document.getElementById('steps').innerHTML = '';
+    document.getElementById('summary').textContent = '';
+    try {
+      const r = await fetch('/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      const body = await r.json().catch(() => ({}));
+      const steps = body.steps || [];
+      document.getElementById('steps').innerHTML = steps.map(s => `
+        <div class="step ${s.ok ? 'ok' : 'bad'}">
+          <div class="mark">${s.ok ? '&#10003;' : '&#10007;'}</div>
+          <div><div class="name">${esc(s.name)}</div><div class="detail">${esc(s.detail)}</div></div>
+        </div>`).join('');
+      const passed = steps.filter(s => s.ok).length;
+      document.getElementById('summary').textContent = body.ok ? `All ${passed} steps passed.` : `${passed} of ${steps.length} steps passed. See the step marked with a cross.`;
+    } catch (e) {
+      document.getElementById('summary').textContent = 'The run could not reach the demo server. Check the server is running.';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Run the demo again';
+    }
+  }
+</script>
+</body>
+</html>

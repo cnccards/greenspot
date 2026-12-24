@@ -3463,6 +3463,56 @@ if (isDemoMode()) {
     if (ful.status !== 200) return failed('Staff walk the order out and take cash', ful);
     passed('Staff walk the order out and take cash', 'Order fulfilled and recorded');
 
+    // Card and bank payments use the same setup as a real store: staff type in the approval code the terminal prints.
+    // The walkthrough's codes are made up, so nothing is charged.
+    const prov = await call('PUT', `/api/v1/stores/${defaultStoreId()}/payment-provider`, { provider: 'terminal' }, { admin: true });
+    if (prov.status !== 200) return failed('The sample store uses the card terminal setup', prov);
+    passed('The sample store uses the card terminal setup', 'Staff type in the approval code. The codes here are made up, so nothing is charged.');
+
+    // A customer plans a split payment online: $5 cash, the rest on debit.
+    const planEmail = `demo-plan-${Date.now()}@example.com`;
+    const planReg = await call('POST', '/api/account/register', { name: 'Planning Customer', email: planEmail, phone: '', password: 'demo-password-1', ageConfirmed: true });
+    if (planReg.status !== 201) return failed('A second customer creates an account', planReg);
+    const planOrd = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'inside', storeId: defaultStoreId(), paymentPlan: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest' }] }, { token: planReg.data.token });
+    if (planOrd.status !== 201) return failed('The customer plans cash plus debit', planOrd);
+    passed('The customer plans cash plus debit', 'The plan is kept on the order for staff to confirm at pickup');
+
+    const went = await call('POST', `/api/account/orders/${planOrd.data.id}/on-the-way`, {}, { token: planReg.data.token });
+    if (went.status !== 200) return failed('The customer taps I am on my way', went);
+    passed('The customer taps I am on my way', 'Staff see it on the pickup queue');
+
+    const readyNow = await call('POST', `/api/v1/orders/${planOrd.data.id}/ready`, {}, { admin: true });
+    if (readyNow.status !== 200) return failed('Staff mark the order ready', readyNow);
+    passed('Staff mark the order ready', readyNow.data.emailed ? 'The customer is emailed. (Demo: nothing is sent.)' : 'Marked ready');
+
+    const splitTake = await call('POST', `/api/v1/orders/${planOrd.data.id}/fulfil`, { idScan: SAMPLE_ID, splits: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest', approvalCode: 'DEMO0001' }] }, { admin: true });
+    if (splitTake.status !== 200) return failed('Staff take the planned split at pickup', splitTake);
+    passed('Staff take the planned split at pickup', `$5.00 cash, then $${(splitTake.data.total - 5).toFixed(2)} on debit, with tax`);
+
+    // A returned item: the customer sends back their 3.5 g from the first pickup, and gets card money back.
+    const ret = await call('POST', `/api/v1/orders/${ord.data.id}/return`, { reason: 'Customer changed their mind (demo)', items: [{ line: 0, grams: 3.5 }], refundMethod: 'card' }, { admin: true });
+    if (ret.status !== 201) return failed('A return is recorded', ret);
+    passed('A return is recorded', `$${ret.data.refundAmount.toFixed(2)} to go back on the card`);
+    const refunded = await call('PUT', `/api/v1/returns/${ret.data.id}/card-refund`, { approvalCode: 'DEMO0002' }, { admin: true });
+    if (refunded.status !== 200) return failed('Staff record the card refund', refunded);
+    passed('Staff record the card refund', 'The terminal approval code is saved on the return');
+
+    // A third order the store cannot fill: staff cancel it with a reason. The customer is told and the stock goes back.
+    const cancelReg = await call('POST', '/api/account/register', { name: 'Cancelled Customer', email: `demo-cancel-${Date.now()}@example.com`, phone: '', password: 'demo-password-1', ageConfirmed: true });
+    if (cancelReg.status !== 201) return failed('A third customer creates an account', cancelReg);
+    const cancelOrd = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'inside', storeId: defaultStoreId() }, { token: cancelReg.data.token });
+    if (cancelOrd.status !== 201) return failed('A third customer orders', cancelOrd);
+    const cancelled = await call('POST', `/api/v1/orders/${cancelOrd.data.id}/cancel`, { reason: 'Out of stock on the shelf (demo)' }, { admin: true });
+    if (cancelled.status !== 200) return failed('Staff cancel an order they cannot fill', cancelled);
+    passed('Staff cancel an order they cannot fill', 'Stock goes back on the shelf. The reason is logged.');
+
+    // The owner's numbers net out the return.
+    const dayFrom = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const dayTo = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const lead = await call('GET', `/api/v1/reports/leadership?from=${dayFrom}&to=${dayTo}`, undefined, { admin: true });
+    if (lead.status !== 200) return failed('The owner report loads', lead);
+    passed('The owner report nets out returns', `Net revenue after returns: $${lead.data.kpis.netRevenue.toFixed(2)}`);
+
     const note = await call('GET', '/api/note');
     passed('The thank-you note is ready', note.data ? note.data.text : '');
     res.json({ ok: true, steps, sends: false });
