@@ -71,3 +71,25 @@ test('the receipt text lists the sale, its items, the tax and the total', () => 
   assert.match(text, /Paid: Cash/);
   assert.match(text, /placeholder rate/);
 });
+
+const ID_CARD = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSMITH\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+
+test('a walk-in sale can email its receipt to the customer, and a bad address is refused before the sale is recorded', async () => {
+  const before = sent.length;
+  const bad = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash', receiptEmail: 'not-an-email' });
+  assert.strictEqual(bad.status, 400, bad.text);
+  assert.match(bad.body.error, /valid email/);
+  assert.strictEqual(sent.length, before, 'nothing was emailed for the refused sale');
+
+  const good = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash', cashTendered: 200, receiptEmail: 'walkin@example.com' });
+  assert.strictEqual(good.status, 200, good.text);
+  assert.strictEqual(good.body.receiptEmailed, true, 'the receipt went out');
+  const mail = sent[sent.length - 1];
+  assert.strictEqual(mail.to, 'walkin@example.com');
+  assert.match(mail.text, /Sale #\d+/);
+  assert.match(mail.text, /TOTAL/);
+
+  const none = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash', cashTendered: 200 });
+  assert.strictEqual(none.status, 200, none.text);
+  assert.strictEqual(none.body.receiptEmailed, false, 'no email when none was given');
+});

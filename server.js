@@ -868,8 +868,10 @@ const unitPrice = (inv, storeId) => {
   return sp ? sp.now : inv.price;
 };
 
-app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
+app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), async (req, res) => {
   const { items, customerId, paymentMethod } = req.body || {};
+  const receiptEmail = typeof (req.body || {}).receiptEmail === 'string' ? req.body.receiptEmail.trim() : '';
+  if (receiptEmail && !validEmail(receiptEmail)) return res.status(400).json({ error: 'Enter a valid email for the receipt, or leave it empty' });
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this sale is for' });
   const store = storeById(sid);
@@ -1013,7 +1015,14 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), (req, res) => {
   orders.push(order);
   queueSale(order);
   recordSale(order, who(req), 'counter');
-  res.json(order);
+  let receiptEmailed = false;
+  if (receiptEmail) {
+    try {
+      const r = await sendEmail({ to: receiptEmail, subject: `Your receipt from ${store.name || 'the shop'}`, text: receiptText(order) });
+      receiptEmailed = !!r.sent || !!r.demo;
+    } catch (e) { receiptEmailed = false; }
+  }
+  res.json({ ...order, receiptEmailed });
 });
 
 // Returns: refunds part or all of a completed sale. Product is NOT put back on the shelf: returned cannabis needs

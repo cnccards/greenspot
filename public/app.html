@@ -366,6 +366,7 @@
             </div>
             <div class="row" style="margin-top:1.1rem; justify-content:space-between;">
               <span class="unit" id="payHint"></span>
+              <input id="receiptEmail" type="email" placeholder="Email the receipt to the customer (optional)" style="margin:.4rem 0; width:100%;">
               <button class="btn" id="chargeBtn" onclick="completeSale()" disabled>Complete sale</button>
             </div>
             <div id="receipt" style="margin-top:1rem;"></div>
@@ -1333,9 +1334,10 @@
     if (!idScan) { toast('The ID must be scanned before the sale', true); return; }
     $('chargeBtn').disabled = true;
     const cashGot = PAY === 'cash' && val('cashIn').trim() !== '' ? Number(val('cashIn')) : null;
+    const receiptEmail = val('receiptEmail').trim() || undefined;
     const payBody = splitBody
-      ? { splits: splitBody, idScan, medical, storeId: STORE_SCOPE || undefined }
-      : { paymentMethod: PAY, idScan, medical, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
+      ? { splits: splitBody, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined }
+      : { paymentMethod: PAY, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
     const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
@@ -1349,6 +1351,7 @@
     if (splitBody) { $('splitAmount').value = ''; $('splitCode').value = ''; }
     $('cashIn').value = '';
     if (splitBody) $('splitCashIn').value = '';
+    if ($('receiptEmail')) $('receiptEmail').value = '';
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>
