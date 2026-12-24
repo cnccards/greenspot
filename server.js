@@ -1659,10 +1659,6 @@ app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req,
 
 // ========== OFFLINE SYNC ==========
 // Stub: counts offline orders but does not persist them yet.
-app.post('/api/v1/sync', (req, res) => {
-  res.json({ synced: true, received: (req.body.offlineOrders || []).length, persisted: false });
-});
-
 // ========== GROWER / LOYALTY (existing) ==========
 // Public lot list: only lab-cleared lots, so quarantined or failed product is never shown.
 // Public: the locations a customer can order from. No figures or staff details.

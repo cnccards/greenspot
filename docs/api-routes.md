@@ -85,7 +85,6 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | POST | `/api/v1/settings/:section/test` | Staff login, permission: settings_manage |
 | GET | `/api/v1/delivery` | Staff login, permission: pickup |
 | GET | `/api/v1/delivery/log` | Staff login, permission: reports_view |
-| POST | `/api/v1/sync` | Public |
 | GET | `/api/account/stores` | Public |
 | GET | `/api/grower/lots` | Public |
 | POST | `/api/grower/lots` | Staff login, permission: stock_edit |
@@ -104,7 +103,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/v1/deals` | Staff login |
 | POST | `/api/v1/deals/specials` | Staff login |
 | POST | `/api/v1/deals/redeem` | Staff login |
-| POST | `/api/orders` | Public |
+| POST | `/api/orders` | Staff login, permission: pickup |
 | POST | `/api/orders/arrive` | Staff login, permission: pickup |
 | GET | `/api/orders` | Staff login |
 | GET | `/api/v1/discounts` | Staff login |
@@ -174,6 +173,7 @@ Generated from server.js by `node scripts/list-routes.js`. Do not edit by hand.
 | GET | `/api/account/issues` | Public |
 | POST | `/api/account/orders/:id(\#+)/cancel` | Public |
 | POST | `/api/v1/orders/:id(\#+)/cancel` | Staff login, permission: pickup |
+| POST | `/api/v1/orders/:id(\#+)/no-show` | Staff login, permission: pickup |
 | POST | `/api/v1/orders/:id(\#+)/fulfil` | Staff login, permission: pickup |
 | POST | `/api/v1/orders/:id(\#+)/dispatch` | Staff login, permission: pickup |
 | GET | `/api/v1/dashboard` | Staff login |
