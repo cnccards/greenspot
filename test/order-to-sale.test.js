@@ -9,6 +9,9 @@ process.env.SETTINGS_ENCRYPTION_KEY = crypto.randomBytes(32).toString('base64');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { setTransport } = require('../lib/mailer');
+const fs = require('fs');
+const path = require('path');
+const ID_CARD = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSMITH\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
 
 let server, base, sent, mod;
 before(async () => {
@@ -30,7 +33,7 @@ const shopper = async () => {
   const acc = { name: 'No Show Tester', email: `noshow-${Math.random().toString(36).slice(2)}@example.com`, phone: '555-0177', password: 'correct horse battery', ageConfirmed: true };
   const reg = await call('POST', '/api/account/register', acc, { 'Content-Type': 'application/json' });
   assert.strictEqual(reg.status, 201, reg.text);
-  return { headers: { Authorization: 'Bearer ' + reg.body.token, 'Content-Type': 'application/json' } };
+  return { acc: acc.email, headers: { Authorization: 'Bearer ' + reg.body.token, 'Content-Type': 'application/json' } };
 };
 const order = (h) => call('POST', '/api/account/orders', { items: [{ sku: 'OG-002', qty: 1 }], storeId: 1 }, h);
 
@@ -72,7 +75,6 @@ test('the receipt text lists the sale, its items, the tax and the total', () => 
   assert.match(text, /placeholder rate/);
 });
 
-const ID_CARD = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSMITH\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
 
 test('a walk-in sale can email its receipt to the customer, and a bad address is refused before the sale is recorded', async () => {
   const before = sent.length;
@@ -92,4 +94,29 @@ test('a walk-in sale can email its receipt to the customer, and a bad address is
   const none = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash', cashTendered: 200 });
   assert.strictEqual(none.status, 200, none.text);
   assert.strictEqual(none.body.receiptEmailed, false, 'no email when none was given');
+});
+
+test('a finished pickup emails the customer the thank-you note with the receipt inside it', async () => {
+  const a = await shopper();
+  const o = await order(a.headers);
+  assert.strictEqual(o.status, 201, o.text);
+  const before = sent.length;
+  const done = await call('POST', `/api/v1/orders/${o.body.id}/fulfil`, { paymentMethod: 'cash', idScan: ID_CARD, cashTendered: 200 });
+  assert.strictEqual(done.status, 200, done.text);
+  assert.strictEqual(done.body.status, 'completed');
+  const mail = sent.slice(before).find(m => m.to === a.acc);
+  assert.ok(mail, 'the customer got an email after pickup');
+  assert.match(mail.text, /Sale #\d+/, 'the receipt is in the email');
+  assert.match(mail.text, /TOTAL/);
+  assert.match(mail.text, /Paid: Cash/);
+});
+
+test('the register sends the cart items with every sale (a sale without items is refused by the server)', () => {
+  // Guard for a regression: the register's sale request once dropped the items, so no walk-in sale could complete.
+  const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.html'), 'utf8');
+  const start = src.indexOf('const payBody = splitBody');
+  assert.ok(start > 0, 'the sale request is in the register');
+  const block = src.slice(start, start + 400);
+  assert.match(block, /\{ items, splits: splitBody/, 'split sales send items');
+  assert.match(block, /: \{ items, paymentMethod: PAY/, 'plain sales send items');
 });
