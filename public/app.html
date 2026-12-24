@@ -2122,6 +2122,13 @@
       const why = status.data.reason === 'closed_today' ? 'Your hours say the store is closed today.' : 'Your hours say the store is closed right now.';
       html += `<div class="note-box warn"><b>${why}</b> You can still ring up a sale. Check that this is right.</div>`;
     }
+    // Open online pickups with a planned payment, so staff can have the right payment ready. Walk-in sales are not matched to accounts.
+    const orders = await api('/api/v1/orders');
+    const planned = orders.ok ? (orders.data || []).filter(o => o.status === 'pending' && o.paymentPlan && o.fulfilment !== 'delivery') : [];
+    if (planned.length) {
+      const label = { cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' };
+      html += `<div class="note-box"><b>${planned.length} pickup${planned.length === 1 ? '' : 's'} with a planned payment</b>${planned.map(o => `<div style="margin-top:.4rem;">Spot ${esc(o.spotNumber)} · ${esc(o.paymentPlan.map(p => `${label[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</div>`).join('')}</div>`;
+    }
     const waiting = lots.ok ? lots.data : [];
     if (waiting.length) {
       html += `<div class="note-box warn"><b>${waiting.length} lot${waiting.length === 1 ? '' : 's'} waiting on lab results</b> These cannot be sold until the result is Pass.${waiting.map(l => `<div style="margin-top:.4rem;">${esc(l.strain || l.sku)} · ${esc(l.quantity)} g · <button class="btn ghost sm" onclick="setLab(${l.id}, 'Pass')">Passed</button> <button class="btn ghost sm" onclick="setLab(${l.id}, 'Fail')">Failed</button></div>`).join('')}</div>`;
