@@ -84,6 +84,16 @@ test('a grower posts a listing, a store asks for units, and the grower confirms'
   assert.strictEqual(units.quantity, 4 * 3.5);
   assert.strictEqual(units.labResult, 'Pending', 'no sale until the lab says Pass');
   assert.strictEqual(units.price, 22);
+
+  // The grower sees the lab result for the lot, and nothing else about the store's stock.
+  const sent = await call('GET', '/api/grower/requests', undefined, asGrower(g.token));
+  const row = sent.body.find(r => r.id === req.body.id);
+  assert.strictEqual(row.lotRecorded, true);
+  assert.strictEqual(row.lab, 'Pending');
+  assert.ok(!('quantity' in row) && !('notes' in row), 'no store stock fields are sent to the grower');
+  await call('PUT', `/api/v1/inventory/${units.id}/lab`, { result: 'Pass' });
+  const passed = await call('GET', '/api/grower/requests', undefined, asGrower(g.token));
+  assert.strictEqual(passed.body.find(r => r.id === req.body.id).lab, 'Pass');
 });
 
 test('growers see and change only their own listings and requests', async () => {
