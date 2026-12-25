@@ -2235,7 +2235,7 @@
       ? d.paymentMix.map(p => `<div style="margin:.5rem 0;"><div class="between"><span>${esc(PAY_LABEL[p.method] || p.method)}</span><b>${money(p.revenue)} · ${p.share}%</b></div><div style="height:8px; background:#e6efe9; border-radius:4px; overflow:hidden;"><div style="height:100%; width:${p.share}%; background:var(--ok);"></div></div></div>`).join('')
       : '<p class="unit">No sales in this period.</p>';
     $('ldInventory').innerHTML = `<div class="kv"><span>Lots</span><b>${iv.lots}</b></div><div class="kv"><span>Grams on hand</span><b>${iv.gramsOnHand} g</b></div><div class="kv"><span>Without a category</span><b>${iv.uncategorized}</b></div><div class="kv"><span>Waiting on lab results</span><b>${iv.labPending}</b></div><div class="kv"><span>21 days of stock or less</span><b>${iv.lowStock.length}</b></div>${iv.lowStock.slice(0, 6).map(l => `<div class="unit" style="margin-top:.3rem;">${esc(l.strain)} · ${l.daysLeft} days left</div>`).join('')}`;
-    $('ldCompliance').innerHTML = `<div class="kv"><span>Record chain</span><b>${c.chainOk ? 'Intact' : 'Broken at record ' + c.brokenAt}</b></div><div class="kv"><span>Records kept</span><b>${c.records}</b></div><div class="kv"><span>Last record check</span><b>${c.lastCheckpointAt ? c.lastCheckpointAt.slice(0, 10) : 'Never'}</b></div><div class="unit" style="margin-top:.5rem;">Records are kept for at least five years (9 NYCRR 125.13), with a copy on the licensed premises.</div>`;
+    $('ldCompliance').innerHTML = `<div class="kv"><span>Record chain</span><b>${c.chainOk ? 'Intact' : 'Broken at record ' + c.brokenAt}</b></div><div class="kv"><span>Records kept</span><b>${c.records}</b></div><div class="kv"><span>Last record check</span><b>${c.lastCheckpointAt ? c.lastCheckpointAt.slice(0, 10) : 'Never'}</b></div><div class="unit" style="margin-top:.5rem;">Records are kept for the time state rules require, with a copy on the licensed premises.</div>`;
   }
   async function downloadQueue() {
     const res = await fetch('/api/v1/compliance/queue.csv' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''), { headers: { 'X-Admin-Token': token() } });
@@ -2391,7 +2391,7 @@
   }
   function showRules(rules) {
     $('stRules').innerHTML = rules.configured
-      ? `${esc(rules.stateName)} · tax ${(rules.taxRate * 100).toFixed(0)}% <b>placeholder, not verified</b> · age ${rules.ageMin}+ · online limit ${rules.onlinePurchaseLimitGrams} g <b>placeholder</b> · traceability: ${esc(rules.traceability.system || 'not researched yet')}`
+      ? `${esc(rules.stateName)} · tax ${(rules.taxRate * 100).toFixed(1).replace(/\.0$/, '')}% ${rules.verified ? '<b>verified</b>' : '<b>placeholder, not verified</b>'} · age ${rules.ageMin}+ · online limit ${rules.onlinePurchaseLimitGrams} g${rules.verified ? '' : ' <b>placeholder</b>'} · traceability: ${esc(rules.traceability.system || 'not researched yet')}`
       : '<span style="color:#9b1c1c;">No state set. Online ordering stays closed until you set one.</span>';
   }
   async function saveStore() {

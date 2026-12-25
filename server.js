@@ -3114,7 +3114,7 @@ app.get('/api/v1/reports/sales', requireAdmin, requirePerm('reports_view'), (req
 });
 
 // Owner summary for a date range, compared with the range before it. Times use the store's time zone.
-const DEFAULT_TIMEZONE = process.env.STORE_TIMEZONE || 'America/New_York';
+const DEFAULT_TIMEZONE = process.env.STORE_TIMEZONE || 'America/Detroit';
 function validTimezone(tz) {
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
 }
