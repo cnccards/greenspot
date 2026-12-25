@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Green Spot compared with other cannabis POS systems</title>
+<style>
+  :root { --green: #24503c; --ink: #1d2b24; --muted: #5d6b63; --bg: #f5f6f3; --line: #dde3dd; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.6rem; margin: .2rem 0 .4rem; }
+  .sub { color: var(--muted); margin: 0 0 1.2rem; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: .65rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; font-size: .95rem; }
+  th { background: #eef3ee; }
+  td.yes { color: var(--green); font-weight: 600; }
+  td.no { color: var(--muted); }
+  .note { color: var(--muted); font-size: .88rem; margin-top: 1rem; }
+  a { color: var(--green); }
+  .back { display: inline-block; margin-bottom: .8rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="back" href="/demo.html">Back to the demo</a>
+  <h1>What Green Spot does, and what it does not yet</h1>
+  <p class="sub">A plain comparison with the public feature list of Dutchie, a cannabis POS and online ordering platform. Dutchie's features are from its public pages and reviews. We check only what Green Spot's demo shows. Items marked "not yet" are on the build list.</p>
+
+  <table>
+    <thead>
+      <tr><th>Feature</th><th>Green Spot demo</th><th>Dutchie (public pages)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Counter sale with split payment and ID check</td><td class="yes">Yes. Shown in the walkthrough.</td><td>Yes</td></tr>
+      <tr><td>Pickup queue with parking spots</td><td class="yes">Yes. Shown in the walkthrough.</td><td>Yes (online ordering)</td></tr>
+      <tr><td>Age and per-visit limit refusals</td><td class="yes">Yes. Refused in the walkthrough.</td><td>Yes (compliance tools)</td></tr>
+      <tr><td>Edibles sold by the package with a milligram limit per sale</td><td class="yes">Yes. The limit is set by the store and enforced at the counter and online.</td><td>Not listed on the public pages we reviewed</td></tr>
+      <tr><td>Voids and returns, with stock put back</td><td class="yes">Yes. Shown in the walkthrough.</td><td>Yes (returns management)</td></tr>
+      <tr><td>Lab result gate: a failed lot cannot be sold</td><td class="yes">Yes. Refused in the walkthrough.</td><td>Yes (traceability)</td></tr>
+      <tr><td>Tamper-evident record chain</td><td class="yes">Yes. Checked at the end of the walkthrough.</td><td>Traceability and reporting are listed</td></tr>
+      <tr><td>Each store sees only its own data</td><td class="yes">Yes. Tested in the test suite.</td><td>Multi-location reporting is listed</td></tr>
+      <tr><td>Owner numbers by product, with edibles in packages</td><td class="yes">Yes</td><td>Advanced reporting is listed</td></tr>
+      <tr><td>Grower portal: post a lot, see the lab result, offer specials</td><td class="yes">Yes</td><td>Not listed on the public pages we reviewed</td></tr>
+      <tr><td>Loyalty points</td><td class="no">Not yet</td><td>Yes (loyalty programs)</td></tr>
+      <tr><td>Embeddable online menu for a dispensary's own website</td><td class="no">Not yet</td><td>Yes (embedded menu)</td></tr>
+      <tr><td>Customer-facing second screen at the register</td><td class="no">Not yet</td><td>Yes (dual-screen register)</td></tr>
+      <tr><td>Third-party integrations</td><td class="no">Not yet</td><td>Yes (100+ partners)</td></tr>
+      <tr><td>State reporting for edibles</td><td class="no">Not yet. Edible sales are held from the state.</td><td>Yes (state integrations)</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Dutchie's public pages: <a href="https://dutchie.com/business/pos" rel="noopener">dutchie.com/business/pos</a> and <a href="https://dutchie.com/business/ecommerce" rel="noopener">dutchie.com/business/ecommerce</a>. Green Spot's demo claims are checked by the automatic walkthrough at <a href="/demo-live.html">the live demo</a>.</p>
+</div>
+</body>
+</html>

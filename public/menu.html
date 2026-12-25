@@ -11,6 +11,7 @@
   header { display:flex; justify-content:space-between; align-items:center; padding:.9rem 1.1rem; border-bottom:1px solid var(--line); position:sticky; top:0; background:rgba(13,26,18,.94); z-index:5; }
   .brand { font-weight:800; font-size:1.15rem; letter-spacing:.02em; }
   .brand span { color:var(--lime); }
+  body.embed header { display: none; }
   .cart { background:var(--lime); color:var(--ink); border:0; border-radius:999px; padding:.5rem .9rem; font-weight:700; }
   .hero { padding:1.4rem 1.1rem 0.6rem; }
   .hero h1 { font-size:1.6rem; margin:0 0 .2rem; }
@@ -48,6 +49,7 @@
 </style>
 </head>
 <body>
+<script>if (new URLSearchParams(location.search).get('embed') === '1') document.body.classList.add('embed');</script>
 <header>
   <div class="brand" id="brand">Sample <span>Store</span></div>
   <span>

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add the Green Spot menu to your website</title>
+<style>
+  :root { --green: #24503c; --ink: #1d2b24; --muted: #5d6b63; --bg: #f5f6f3; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 1.5rem; }
+  h1 { font-size: 1.6rem; margin: .2rem 0 .4rem; }
+  .sub { color: var(--muted); margin: 0 0 1rem; }
+  pre { background: #1d2b24; color: #e8f3ec; padding: 1rem; border-radius: 12px; overflow-x: auto; font-size: .88rem; }
+  .preview { border: 1px solid #dde3dd; border-radius: 12px; background: #fff; width: 100%; height: 520px; }
+  a { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a href="/demo.html">Back to the demo</a>
+  <h1>Put the menu on your own website</h1>
+  <p class="sub">Paste this into your web page. The menu is the store's own live menu: prices, products and the Edibles section update when the store changes them. Nothing is typed twice.</p>
+  <pre>&lt;iframe src="https://YOUR-GREEN-SPOT-ADDRESS/menu.html?store=YOUR-STORE-ID&amp;embed=1"
+        title="Our menu" style="width:100%;height:600px;border:0"&gt;&lt;/iframe&gt;</pre>
+  <p class="sub">Below is the sample store's menu, embedded the same way.</p>
+  <iframe class="preview" src="/menu.html?store=1&embed=1" title="Sample menu preview"></iframe>
+</div>
+</body>
+</html>
