@@ -24,7 +24,7 @@
   <div class="card">
     <h2>1. Your products</h2>
     <p class="muted">Export your product list as a CSV with columns for SKU, product name, quantity in grams, and price.</p>
-    <input type="file" id="products" accept=".csv,text/csv">
+    <input type="file" id="products" accept=".csv,text/csv" aria-label="Product list CSV file">
     <button id="importProducts">Import products</button>
     <p id="productsMsg" class="muted"></p>
   </div>
@@ -32,14 +32,14 @@
   <div class="card">
     <h2>2. Your sales history</h2>
     <p class="muted">Export your sales as a CSV. Needed columns: date, SKU, grams, total. Tax and receipt number help the check.</p>
-    <input type="file" id="sales" accept=".csv,text/csv">
+    <input type="file" id="sales" accept=".csv,text/csv" aria-label="Sales history CSV file">
     <button id="importSales">Import sales history</button>
     <p id="salesMsg" class="muted"></p>
   </div>
   <div class="card">
     <h2>Daily shadow check</h2>
     <p class="muted">Run each day's sales from your current system through our rules. Nothing changes in your register. Optional columns: "ID checked" (yes or no) and "medical" (yes or no).</p>
-    <input type="file" id="dailySales" accept=".csv,text/csv">
+    <input type="file" id="dailySales" accept=".csv,text/csv" aria-label="Daily sales CSV file">
     <button id="runDaily">Run the daily check</button>
     <p id="dailyMsg" class="muted"></p>
     <div id="dailyOut"></div>
