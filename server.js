@@ -1754,7 +1754,8 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
   res.json(item);
 });
 
-const offerPosts = createRateLimit({ max: 20, windowMs: 60 * 60 * 1000 });
+// The demo's automatic run posts a sample lot each time, and every visitor shares one address, so the demo gets a much higher limit.
+const offerPosts = createRateLimit({ max: isDemoMode() ? 5000 : 20, windowMs: 60 * 60 * 1000 });
 // Growers must sign in. The grower's name comes from their login, not from the form.
 app.post('/api/grower/offers', requireGrower, (req, res) => {
   if (!offerPosts.allow(req.ip || 'local')) return res.status(429).json({ error: 'Too many lots. Try again later.' });
