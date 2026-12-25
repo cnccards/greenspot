@@ -10,11 +10,11 @@ Show: the lot is accepted, then the lab result comes back as a pass. It can't be
 
 ## 2. The customer orders (about 1 minute)
 Say: "This is the customer's side. They confirm their age, pick curbside, and plan how they'll pay."
-Show: the order goes in. Taps parking spot 4. Taps "I am on my way."
+Show: the order goes in. The customer taps "I'm on my way." When they park, they open the link and tap their spot (spot 4). The screen shows "They're coming out."
 
 ## 3. Staff run the pickup (about 1.5 minutes)
-Say: "Staff see the order on the queue. Nothing is handed over until the ID is checked."
-Show: the order is marked ready. The planned split is taken at pickup: $5.00 cash, then debit with tax.
+Say: "Staff see the order on the queue with the spot number and the first name. Nothing is handed over until the ID is checked."
+Show: the order is marked ready, then the staff member taps "They're here" and scans the ID into the box on the card before "Walk it out." The planned split is taken at pickup: $5.00 cash, then debit with tax.
 
 ## 4. Returns (about 30 seconds)
 Say: "Returns go back on the card, with the approval code kept on the record."
