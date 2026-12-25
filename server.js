@@ -3607,23 +3607,9 @@ app.get('/api/v1/cs/demo-requests', requireGreenSpotAdmin, (req, res) => {
 // Demo site only: runs one order from start to finish through the real routes, on sample data.
 // The staff token is read on the server and never sent to the browser.
 if (isDemoMode()) {
-  // Demo only. Signs a visitor straight into the sample store's real screens: the owner app, the customer shop, and the grower portal.
-  // All of the accounts are fake and are created on first use.
-  app.post('/api/demo/sessions', asyncRoute(async (req, res) => {
-    const DEMO = {
-      owner: { email: 'owner@sample.greenspot.example', pass: 'sample-owner-demo-pass' },
-      shopper: { email: 'shopper@sample.greenspot.example', pass: 'sample-shopper-demo-pass' },
-      grower: { email: 'sample-farm@demo.greenspot.example', pass: 'sample-farm-demo-pass' },
-    };
-    const base = `http://127.0.0.1:${req.socket.localPort}`;
-    // The visitor's demo sign-in cookie goes with each internal call, so the demo gate lets them through.
-    const cookie = req.headers.cookie || '';
-    const post = async (path, body, headers = {}) => {
-      const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: JSON.stringify(body) });
-      let data = null;
-      try { data = await r.json(); } catch (e) { data = null; }
-      return { status: r.status, data };
-    };
+  // Sets up the sample store: state, rules, hours, card terminal, confirmed answers, deals, and shop categories.
+  // Safe to run more than once. Called by the sample sign-in and by the automatic demo, so a run never depends on the other.
+  async function prepareSampleStore(base, cookie) {
     // The sample store needs a state and sample rules before online accounts open. Set them once, the same way the walkthrough does.
     const sampleStore = stores[0];
     if (sampleStore && !sampleStore.state) {
@@ -3652,6 +3638,26 @@ if (isDemoMode()) {
         await fetch(`${base}/api/v1/inventory/${lot.id}/menu`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ menuCategory: lot.category === 'Edibles' ? 'Edibles' : 'Flower' }) });
       }
     }
+  }
+
+  // Demo only. Signs a visitor straight into the sample store's real screens: the owner app, the customer shop, and the grower portal.
+  // All of the accounts are fake and are created on first use.
+  app.post('/api/demo/sessions', asyncRoute(async (req, res) => {
+    const DEMO = {
+      owner: { email: 'owner@sample.greenspot.example', pass: 'sample-owner-demo-pass' },
+      shopper: { email: 'shopper@sample.greenspot.example', pass: 'sample-shopper-demo-pass' },
+      grower: { email: 'sample-farm@demo.greenspot.example', pass: 'sample-farm-demo-pass' },
+    };
+    const base = `http://127.0.0.1:${req.socket.localPort}`;
+    // The visitor's demo sign-in cookie goes with each internal call, so the demo gate lets them through.
+    const cookie = req.headers.cookie || '';
+    const post = async (path, body, headers = {}) => {
+      const r = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), ...headers }, body: JSON.stringify(body) });
+      let data = null;
+      try { data = await r.json(); } catch (e) { data = null; }
+      return { status: r.status, data };
+    };
+    await prepareSampleStore(base, cookie);
     // The first-run setup is done for the sample company, so the store app opens straight to the register.
     if (!company) company = { name: 'Sample Cannabis Co (demo)', createdAt: new Date().toISOString() };
     // Owner: a real staff session for a fake owner account.
@@ -3685,6 +3691,8 @@ if (isDemoMode()) {
 
   app.post('/api/demo/run', asyncRoute(async (req, res) => {
     const steps = [];
+    // The automatic demo sets up the sample store itself, so it works on a fresh server or straight from a test.
+    await prepareSampleStore(`http://127.0.0.1:${req.socket.localPort}`, req.headers.cookie || '');
     const call = async (method, path, body, opts = {}) => {
       const headers = { 'Content-Type': 'application/json' };
       if (req.headers.cookie) headers.cookie = req.headers.cookie;
@@ -3835,10 +3843,6 @@ if (isDemoMode()) {
     const overLimit = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'BD-001', grams: 99999 }], paymentMethod: 'cash' }, { admin: true });
     if (overLimit.status === 409 && /limit/i.test((overLimit.data && overLimit.data.error) || '')) passed('A sale over the per-visit limit is refused', overLimit.data.error);
     else return failed('A sale over the per-visit limit is refused', overLimit);
-    // The sample store's edible limit (150 mg per transaction, demo only) is confirmed here, so the edible steps never depend on the setup above.
-    const edibleSet = await call('PUT', `/api/v1/store-setup/${defaultStoreId()}/edible_limit`, { value: 150, source: 'https://www.michigan.gov/cra' }, { admin: true });
-    const edibleConf = edibleSet.status === 200 ? await call('PUT', `/api/v1/cs/setup/${defaultStoreId()}/edible_limit/confirm`, {}, { admin: true }) : edibleSet;
-    if (edibleConf.status !== 200) return failed('The sample store edible limit is set (demo only)', edibleConf);
     // Edibles sell by the package. One package (100 mg) goes over the counter, and the receipt counts packages, not grams.
     const edible = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'GUM-101', units: 1 }], paymentMethod: 'cash' }, { admin: true });
     if (edible.status === 200 && edible.data && edible.data.items && edible.data.items[0].unit === 'each' && edible.data.items[0].grams === 1) passed('Edibles sell by the package at the counter', `1 package of gummies (100 mg), $${Number(edible.data.total).toFixed(2)} with tax`);
