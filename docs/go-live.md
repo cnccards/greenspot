@@ -17,7 +17,7 @@ This is the one living list for getting to customers. Update it as items change.
 - Open items tab on the CS page: platform checks (Metrc sandbox, Michigan medical accounts, New York tracking) closed by CS with a note and source; each store's unanswered and unconfirmed setup questions listed for the customer admin and CS.
 - Support promise: every store question gets a reply within 24 hours. The CS page shows the average first reply and anything waiting past the promise (`/api/v1/support-promise`).
 - Cross-store check: the leadership report's store rows add up to the company totals (tested with two stores).
-- Tests: 341 passing (`npm test`).
+- Tests: 342 passing (`npm test`).
 - Michigan delivery: driver name and employee ID are required at dispatch. Approval must be confirmed before delivery turns on, customer consent is saved on each delivery order, and dispatch blocks a Michigan delivery over $3,000 (see `docs/laws-and-facts.md`).
 - Metrc stand-in (`scripts/metrc-stand-in.js`): a local stand-in that checks our request format. It is not Metrc; the state sandbox confirms the real format.
 - Delivery is real: the driver board shows orders out now, and the daily delivery log shows driver, times, and ID checks (`GET /api/v1/delivery`, `GET /api/v1/delivery/log`). Dispatch needs a driver name, and the fake delivery stub is removed.

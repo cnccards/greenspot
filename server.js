@@ -3568,7 +3568,7 @@ if (isDemoMode()) {
     }
     // The sample store has opening hours and a card terminal set up, so the readiness checklist shows what a live store would show.
     if (sampleStore) {
-      const hoursText = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `${d} 09:00-21:00`).join('\n');
+      const hoursText = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `${d} 08:00-23:59`).join('\n'); // sample store is open late so the demo never shows the closed warning
       const adminHeaders = { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN };
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/hours`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ text: hoursText }) });
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/payment-provider`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ provider: 'terminal' }) });

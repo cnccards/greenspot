@@ -283,7 +283,7 @@
         </div>
         <div id="readiness" style="margin-bottom:1rem;"></div>
         <div class="grid kpis" id="kpis"><div class="card"><div class="skeleton"></div></div></div>
-        <div class="grid cols-2" style="margin-top:1rem;">
+        <div class="grid cols-2" style="margin-top:1rem; align-items:start;">
           <div class="card">
             <div class="between"><h3>Sales by hour</h3><span class="unit" id="chartTotal"></span></div>
             <div class="hint">Completed sales today.</div>
@@ -1192,7 +1192,7 @@
     const recent = r.data.filter(o => o.status === 'completed').slice(-5).reverse();
     $('recent').innerHTML = recent.length ? recent.map(o => `
       <tr>
-        <td>${new Date(o.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</td>
+        <td style="white-space:nowrap;">${new Date(o.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: storeTz || undefined })}</td>
         <td>${esc(o.items.map(i => i.strain).join(', '))}</td>
         <td><span class="tag neutral">${esc(PAY_LABEL[o.paymentMethod] || o.paymentMethod)}</span></td>
         <td class="num"><b>${money(o.total)}</b></td>
