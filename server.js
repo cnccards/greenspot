@@ -3286,7 +3286,7 @@ app.get('/api/v1/shadow/report', requireAdmin, requirePerm('reports_view'), (req
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to check' });
   const hist = shadowSales.find(x => x.storeId === sid);
-  if (!hist) return res.status(404).json({ error: 'Import the sales history first' });
+  if (!hist) return res.status(409).json({ error: 'Import the sales history first' });
   const st = storeById(sid);
   const products = inventory.filter(i => (i.storeId || defaultStoreId()) === sid);
   res.json({ storeId: sid, importedAt: hist.importedAt, ...shadowReport(hist.sales, { products, confirmed: st && st.rulesConfirmed ? st.rulesConfirmed : null }) });

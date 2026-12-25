@@ -3,7 +3,7 @@
 This is the one living list for getting to customers. Update it as items change. Nothing here is a reminder to do work now: items under "Once we have customers" wait until a real store is signed up.
 
 ## Done (built and tested)
-- Pre-launch check: `npm run smoke` loads every page, checks scripts parse, and checks the key routes (29 checks).
+- Pre-launch check: `npm run smoke` loads every page, checks scripts parse, and checks the key routes (56 checks).
 - Live-site check: `LIVE_URL=https://your-site.onrender.com npm run live-check`. It makes read-only requests and never signs in. It confirms the data is in Postgres, the demo pages and demo sessions are closed, sample records are locked without a sign-in, first-run setup is done, and the uptime endpoint answers. Run it right after each deploy. Any FAIL line says what to fix.
 - State rules for all 23 adult-use states and 16 medical-only states, each with a source and date (`lib/jurisdictions.js`).
 - Wisconsin, Virginia (until July 1, 2027), and DC are locked.
@@ -17,7 +17,7 @@ This is the one living list for getting to customers. Update it as items change.
 - Open items tab on the CS page: platform checks (Metrc sandbox, Michigan medical accounts, New York tracking) closed by CS with a note and source; each store's unanswered and unconfirmed setup questions listed for the customer admin and CS.
 - Support promise: every store question gets a reply within 24 hours. The CS page shows the average first reply and anything waiting past the promise (`/api/v1/support-promise`).
 - Cross-store check: the leadership report's store rows add up to the company totals (tested with two stores).
-- Tests: 174 passing (`npm test`).
+- Tests: 340 passing (`npm test`).
 - Michigan delivery: driver name and employee ID are required at dispatch. Approval must be confirmed before delivery turns on, customer consent is saved on each delivery order, and dispatch blocks a Michigan delivery over $3,000 (see `docs/laws-and-facts.md`).
 - Metrc stand-in (`scripts/metrc-stand-in.js`): a local stand-in that checks our request format. It is not Metrc; the state sandbox confirms the real format.
 - Delivery is real: the driver board shows orders out now, and the daily delivery log shows driver, times, and ID checks (`GET /api/v1/delivery`, `GET /api/v1/delivery/log`). Dispatch needs a driver name, and the fake delivery stub is removed.
@@ -41,12 +41,12 @@ This is the one living list for getting to customers. Update it as items change.
 - Positioning notes in docs/positioning.md.
 - Switch page (`/switch.html`): import products, import sales history, run the side-by-side check, and estimate ROI from the owner's own numbers.
 - Sales history import (read-only, never sent to the state). Side-by-side check: unknown products, over-limit sales, tax mismatches against the confirmed rate.
-- Browser check: all four screens load with no script errors. Clicking through each one is still to do.
+- Browser check: all four screens load with no script errors. Every button on the switch page and every CS tab was clicked through with no script errors (Dec 24).
 
 ## Closed in this round
 - Product state package tags: product import reads a Metrc tag column and refuses bad tags.
 - Backup restore check: a backup downloads and passes the completeness check (test).
-- Switch page loads with no script errors. Clicking through it is still to do by you.
+- Switch page: every button clicked through (sample import, daily check, report, time, sandbox, estimate). A missing sales history now answers 409 with a plain message, not a 404.
 
 ## Still open (outside the build)
 - Metrc Michigan sandbox: confirm field names and login with a real sandbox account. Owner: store and vendor.
