@@ -1776,9 +1776,21 @@
     // Medical orders: check the registry ID in the state's dispensing system, then confirm here.
     const all = await api('/api/v1/orders');
     const order = all.ok ? (all.data || []).find(o => o.id == id) : null;
+    // A gift card pays the whole pickup, so it is asked first. Leave it empty to pay another way. Cancel stops the handover.
+    const gc = await askText('Gift card', 'Type the gift card code to pay this whole pickup. Leave it empty to pay another way.', { optional: true, min: 0, max: 20 });
+    if (gc === null) return;
+    if (gc.trim()) body.giftCardCode = gc.trim().toUpperCase();
+    // Points: the member can use them in blocks of 100 (100 points = $5 off). Leave empty for none.
+    if (order && order.customerId && !body.giftCardCode) {
+      const pts = await askText('Loyalty points', 'Points to use for this pickup, in blocks of 100 (100 points = $5 off). Leave it empty for none.', { optional: true, min: 0, max: 7 });
+      if (pts === null) return;
+      if (pts.trim()) body.redeemPoints = Number(pts.trim());
+    }
     // Card or bank orders need the approval code from the store's terminal or bank. Cash needs nothing.
     const method = (order && order.paymentMethod) || 'cash';
-    if (order && order.paymentPlan) {
+    if (body.giftCardCode) {
+      // The gift card pays the whole pickup. No terminal approval is needed.
+    } else if (order && order.paymentPlan) {
       // The customer planned a split. Each card or bank part needs its own approval code from the terminal or bank.
       if (!window.confirm('The customer planned this payment: ' + order.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit card', ach: 'bank transfer' })[p.method]} ${p.amount === 'rest' ? 'the rest' : '$' + Number(p.amount).toFixed(2)}`).join(', ') + '. Use this plan?')) return;
       const parts = order.paymentPlan.map(p => ({ method: p.method, amount: p.amount }));
