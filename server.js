@@ -602,8 +602,10 @@ app.get('/api/v1/compliance/records', requireAdmin, requirePerm('reports_view'),
 
 // Inspector pack: a plain-text summary a state inspector can read. No customer names or birth dates.
 app.get('/api/v1/compliance/inspector-pack', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  // The chain is checked across all records, but only this caller's records are counted or named.
   const brokenAt = recordBreak(complianceRecords);
-  const st = stores[0];
+  const mine = recordsInScope(req);
+  const st = myStore(req);
   const rules = st && st.rulesConfirmed ? st.rulesConfirmed : null;
   const lines = [
     'Green Spot inspector pack',
@@ -620,9 +622,9 @@ app.get('/api/v1/compliance/inspector-pack', requireAdmin, requirePerm('reports_
     rules ? `  Confirmed: ${rules.at} by ${rules.by}` : null,
     '',
     'Compliance record chain:',
-    `  Records: ${complianceRecords.length}`,
-    `  Chain check: ${brokenAt === -1 ? 'PASSED, no record has been changed' : 'FAILED at record ' + complianceRecords[brokenAt].id}`,
-    `  Latest record hash: ${complianceRecords.length ? complianceRecords[complianceRecords.length - 1].hash : 'none'}`,
+    `  Records: ${mine.length}`,
+    `  Chain check: ${brokenAt === -1 ? 'PASSED, no record has been changed' : 'FAILED. Ask Green Spot support which record.'}`,
+    `  Latest record hash: ${mine.length ? mine[mine.length - 1].hash : 'none'}`,
     '',
     'No customer names or birth dates are included in this pack.',
   ].filter(l => l !== null).join('\n');
@@ -634,10 +636,14 @@ app.get('/api/v1/compliance/inspector-pack', requireAdmin, requirePerm('reports_
 
 // Checks the whole chain. Returns counts and the first broken entry, if any. No record contents.
 app.get('/api/v1/compliance/records/verify', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  // Whole chain checked; only this caller's count, latest hash and (if in their scope) failing record are returned.
   const brokenAt = recordBreak(complianceRecords);
+  const mine = recordsInScope(req);
+  const broken = brokenAt === -1 ? null : complianceRecords[brokenAt];
+  const brokenInScope = broken && mine.some(r => r.id === broken.id);
   res.json({
-    ok: brokenAt === -1, records: complianceRecords.length, brokenAt: brokenAt === -1 ? null : complianceRecords[brokenAt].id,
-    latestHash: complianceRecords.length ? complianceRecords[complianceRecords.length - 1].hash : null,
+    ok: brokenAt === -1, records: mine.length, brokenAt: brokenInScope ? broken.id : null,
+    latestHash: mine.length ? mine[mine.length - 1].hash : null,
   });
 });
 
@@ -2611,7 +2617,13 @@ app.put('/api/v1/stores/:id(\\d+)', requireAdmin, requirePerm('stores_manage'), 
 });
 
 // The first store, for the single-store screens.
-app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: publicStore(stores[0]), rules: storeRules(stores[0]) }));
+// The store the caller is working in: the one they name (if allowed), otherwise their first store. Never another store's.
+const myStore = req => { const id = resolveStore(req); return id ? storeById(id) : (stores.find(st => canSeeStore(req, st.id)) || null); };
+app.get('/api/v1/store', requireAdmin, (req, res) => {
+  const st = myStore(req);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  res.json({ profile: publicStore(st), rules: storeRules(st) });
+});
 
 // What a store still needs before its first sale, in plain steps. The owner sees this on the overview until every required step is done.
 app.get('/api/v1/stores/:id(\\d+)/readiness', requireAdmin, (req, res) => {
@@ -2631,9 +2643,11 @@ app.get('/api/v1/stores/:id(\\d+)/readiness', requireAdmin, (req, res) => {
 });
 
 app.put('/api/v1/store', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const error = applyStoreFields(stores[0], req.body || {});
+  const st = myStore(req);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  const error = applyStoreFields(st, req.body || {});
   if (error) return res.status(400).json({ error });
-  res.json({ profile: publicStore(stores[0]), rules: storeRules(stores[0]) });
+  res.json({ profile: publicStore(st), rules: storeRules(st) });
 });
 
 // ========== CUSTOMER ACCOUNTS AND ONLINE PICKUP ==========
