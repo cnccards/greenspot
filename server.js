@@ -700,7 +700,8 @@ app.put('/api/v1/inventory/:id(\\d+)/menu', requireAdmin, requirePerm('stock_edi
   if (!MENU_CATEGORIES.includes(menuCategory)) return res.status(400).json({ error: `Menu category must be one of: ${MENU_CATEGORIES.join(', ')}` });
   const from = lot.menuCategory || null;
   lot.menuCategory = menuCategory;
-  auditRecord('menu_category', { storeId: lot.storeId, by: who(req), summary: `${lot.sku || lot.strain} menu category ${from || 'none'} -> ${menuCategory}`, details: { sku: lot.sku || null, from, to: menuCategory } });
+  // Only a real change goes on the state record; re-saving the same category is not a change.
+  if (from !== menuCategory) auditRecord('menu_category', { storeId: lot.storeId, by: who(req), summary: `${lot.sku || lot.strain} menu category ${from || 'none'} -> ${menuCategory}`, details: { sku: lot.sku || null, from, to: menuCategory } });
   persist();
   res.json({ id: lot.id, menuCategory });
 });

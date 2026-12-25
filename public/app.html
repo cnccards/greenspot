@@ -743,7 +743,7 @@
           </div>
           <div id="recordsStatus" style="margin-top:.6rem;"></div>
           <div style="margin-top:.8rem; overflow:auto;">
-            <table><thead><tr><th>When (UTC)</th><th>What</th><th>Store</th><th>By</th><th>Summary</th></tr></thead><tbody id="recordsBody"></tbody></table>
+            <table><thead><tr><th>When (store time)</th><th>What</th><th>Store</th><th>By</th><th>Summary</th></tr></thead><tbody id="recordsBody"></tbody></table>
           </div>
         </div>
         <div class="card" style="max-width:640px; margin-bottom:1rem;" id="stateQueueCard">
@@ -882,10 +882,10 @@
               <h3>Sample data</h3>
               <div class="hint" style="margin:.15rem 0 0;">Lots, customers, sales and discounts used to preview the console. Removing it keeps any real records you have added.</div>
             </div>
-            <div class="row" style="flex-wrap:wrap;justify-content:flex-end;gap:.4rem;">
-              <span class="pill off" id="sampleState">Checking…</span>
-              <button class="btn" id="sampleLoad" onclick="setSample(true)">Load</button>
-              <button class="btn ghost" id="sampleClear" onclick="setSample(false)">Remove</button>
+            <div class="row" style="flex-wrap:wrap;justify-content:flex-end;gap:.4rem;min-width:16rem;align-items:center;">
+              <span class="pill off" id="sampleState" style="flex:none; width:max-content;">Checking…</span>
+              <button class="btn" id="sampleLoad" style="flex-shrink:0;" onclick="setSample(true)">Load</button>
+              <button class="btn ghost" id="sampleClear" style="flex-shrink:0;" onclick="setSample(false)">Remove</button>
             </div>
           </div>
           <div class="unit" id="sampleCounts" style="margin-top:.7rem;"></div>
@@ -1110,6 +1110,14 @@
     const list = await api('/api/v1/stores');
     const first = list.ok && list.data && list.data[0];
     return first ? String(first.id) : '';
+  }
+  // One phone format on screen: 10-digit US numbers as 555-555-5555, 7-digit as 555-5555; anything else is shown as entered.
+  function fmtPhone(v) {
+    const d = String(v || '').replace(/\D/g, '');
+    const ten = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
+    if (ten.length === 10) return `${ten.slice(0, 3)}-${ten.slice(3, 6)}-${ten.slice(6)}`;
+    if (ten.length === 7) return `${ten.slice(0, 3)}-${ten.slice(3)}`;
+    return String(v || '');
   }
   async function loadCash() {
     if (!$('cashDate').value) $('cashDate').value = todayISO();
@@ -1534,10 +1542,10 @@
     const r = await api('/api/v1/deals');
     if (!r.ok) { toast(errText(r), true); return; }
     const d = r.data;
-    $('dealLots').innerHTML = d.lots.length ? d.lots.map(l => `<li><b>${esc(l.strain)}</b> <span class="hint">${esc(l.sku)} · ${l.quantity}g · $${Number(l.price).toFixed(2)}</span> <button class="btn ghost sm" type="button" onclick="previewDeal(${JSON.stringify(l.strain)}, ${Number(l.price)})">Who bought it</button></li>`).join('') : '<li>No cleared lots.</li>';
+    $('dealLots').innerHTML = d.lots.length ? d.lots.map(l => `<li style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap;"><span><b>${esc(l.strain)}</b> <span class="hint">${esc(l.sku)} · ${l.quantity}g · $${Number(l.price).toFixed(2)}</span></span> <button class="btn ghost sm" type="button" onclick="previewDeal(${JSON.stringify(l.strain)}, ${Number(l.price)})">Who bought it</button></li>`).join('') : '<li>No cleared lots.</li>';
     const rep = d.report || { reached: 0, revenue: 0, specials: [], sitting: [] };
     $('dealReport').textContent = `${rep.specials.length} specials sent · ${rep.reached} people reached · $${Number(rep.revenue).toFixed(0)} back from those offers.`;
-    $('dealSitting').innerHTML = (rep.sitting || []).map(l => `<li>${esc(l.strain)} · ${l.grams}g still has no special</li>`).join('') || '<li>Every cleared lot has a special.</li>';
+    $('dealSitting').innerHTML = (rep.sitting || []).map(l => `<li>${esc(l.strain)} · ${l.grams}g has no special yet</li>`).join('') || '<li>Every cleared lot has a special.</li>';
   }
   async function previewDeal(strain, price) {
     dealStrain = strain;
@@ -2057,7 +2065,7 @@
             ${g.customers.slice(1).map(c => `<button class="btn ghost sm" onclick="mergeFlow(${g.customers[0].id}, ${c.id})">Merge ${esc(c.name)} into ${esc(g.customers[0].name)}</button>`).join('')}
           </div>
         </div>
-        <div class="s" style="margin-top:.5rem;">${g.customers.map(c => `${esc(c.name)} · ${esc(c.phone)} · ${c.loyaltyPoints} pts`).join(' &nbsp;|&nbsp; ')}</div>
+        <div class="s" style="margin-top:.5rem;">${g.customers.map(c => `${esc(c.name)} · ${esc(fmtPhone(c.phone))} · ${c.loyaltyPoints} pts`).join(' &nbsp;|&nbsp; ')}</div>
       </li>`).join('') : '<li class="empty"><b>No duplicates</b>Every customer looks unique.</li>';
   }
   // Two-step merge: preview what changes, then confirm.
@@ -2115,7 +2123,7 @@
   async function loadRecords() {
     const r = await api('/api/v1/compliance/records?limit=100' + (STORE_SCOPE ? '&storeId=' + STORE_SCOPE : ''));
     $('recordsBody').innerHTML = r.ok && r.data.items.length
-      ? r.data.items.map(x => `<tr><td>${esc(x.at.slice(0, 19).replace('T', ' '))}</td><td>${esc(x.kind.replace(/_/g, ' '))}</td><td>${esc(x.store || '')}</td><td>${esc(x.by)}</td><td>${esc(x.summary)}</td></tr>`).join('')
+      ? r.data.items.map(x => `<tr><td style="white-space:nowrap;">${esc(new Date(x.at).toLocaleString('en-US', { timeZone: storeTz || undefined, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td>${esc(x.kind.replace(/_/g, ' '))}</td><td>${esc(x.store || '')}</td><td>${esc(x.by)}</td><td>${esc(x.summary)}</td></tr>`).join('')
       : '<tr><td colspan="5" class="unit">No records yet.</td></tr>';
   }
   async function checkRecords() {
@@ -2626,7 +2634,7 @@
     if (!r.ok) return;
     const s = r.data;
     $('sampleState').textContent = s.demoLoaded ? 'Loaded' : 'Not loaded';
-    $('sampleState').className = 'pill dot ' + (s.demoLoaded ? 'demo' : 'off');
+    $('sampleState').className = 'pill ' + (s.demoLoaded ? 'demo' : 'off');
     $('sampleLoad').disabled = s.demoLoaded;
     $('sampleClear').disabled = !s.demoLoaded;
     $('sampleCounts').textContent = `Sample: ${s.demoCounts.lots} lots, ${s.demoCounts.customers} customers, ${s.demoCounts.orders} orders · In system: ${s.counts.lots} lots, ${s.counts.customers} customers, ${s.counts.orders} orders`;
