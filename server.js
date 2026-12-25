@@ -879,6 +879,12 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (receiptEmail && !validEmail(receiptEmail)) return res.status(400).json({ error: 'Enter a valid email for the receipt, or leave it empty' });
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this sale is for' });
+  // A repeated submit (a double tap, or a retry after a dropped connection) returns the sale already made, never a second one.
+  const idemKey = typeof (req.body || {}).idempotencyKey === 'string' ? req.body.idempotencyKey.trim().slice(0, 80) : '';
+  if (idemKey) {
+    const prior = orders.find(o => o.idempotencyKey === idemKey && o.storeId === sid);
+    if (prior) return res.json({ ...prior, receiptEmailed: false, duplicate: true });
+  }
   const store = storeById(sid);
   if (!salesOpen(store)) return res.status(409).json({ error: 'Sales are not open at this store until Green Spot confirms its state rules.' });
   if (!Array.isArray(items) || items.length === 0) {
@@ -901,8 +907,6 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     }
     if (!acceptsMethod(sid, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
   }
-  const paid = splitParts ? null : payChosen(store, { method, payment: (req.body || {}).payment });
-  if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
   const checked = verifyIdScan(req.body.idScan, store, !!(req.body && req.body.medical));
@@ -944,6 +948,11 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
       return res.status(409).json({ error: `Insufficient stock for ${inv.strain}: ${inv.quantity}g available, ${grams}g requested` });
     }
   }
+
+  // Approve a single card or bank payment only now: every check that can refuse the sale has passed, so a declined
+  // approval is the only reason to stop, and an approved payment always has a sale behind it.
+  const paid = splitParts ? null : payChosen(store, { method, payment: (req.body || {}).payment });
+  if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
 
   // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
   const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: unitPrice(inv, sid) })), discounts);
@@ -992,7 +1001,16 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
         continue;
       }
       const r = payChosen(store, { method: part.method, payment: { approvalCode: part.approvalCode } });
-      if (!r.ok) return res.status(402).json({ error: r.error, live: false });
+      if (!r.ok) {
+        // Earlier card or bank parts were already approved. No sale is recorded, so they must be voided, and the record shows it.
+        const approvedSoFar = takes.filter(t => t.method !== 'cash');
+        if (approvedSoFar.length) {
+          const held = approvedSoFar.map(t => `${t.method.replace('_', ' ')} $${t.amount.toFixed(2)}`).join(', ');
+          auditRecord('split_needs_void', { storeId: sid, by: who(req), summary: `Split sale declined after approval: void ${held} on the terminal`, details: { parts: approvedSoFar } });
+          return res.status(402).json({ error: `${r.error} Nothing was sold. Void the approved part on the terminal first: ${held}.`, live: false, voidFirst: approvedSoFar });
+        }
+        return res.status(402).json({ error: r.error, live: false });
+      }
       takes.push({ method: part.method, amount: part.amount, processor: r.processor, ref: r.ref, last4: r.last4 || null, live: r.live, status: r.status });
     }
   }
@@ -1014,6 +1032,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     createdAt: new Date().toISOString(),
     saleType: medical ? 'medical' : 'adult-use',
   };
+  if (idemKey) order.idempotencyKey = idemKey;
   if (medical) order.medical = medical; // registry ID is kept as its last four characters only
   if (idCheck) order.idCheck = idCheck;
   if (cashTendered !== null) { order.cashTendered = cashTendered; order.change = round2(cashTendered - total); }
@@ -2991,8 +3010,6 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
     if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
   }
-  const paid = splitParts ? null : payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment });
-  if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before you hand over the order." });
@@ -3014,6 +3031,9 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     return res.status(400).json({ error: 'Check the registry ID in the state dispensing system, then confirm it before handing over.' });
   }
   if (medicalOrder) o.medical.verifiedInSystem = true;
+  // The card or bank approval comes last: the ID, registry and total checks have all passed, so an approval always ends in a completed handover.
+  const paid = splitParts ? null : payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment });
+  if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
@@ -3027,7 +3047,15 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     for (const part of filled.parts) {
       if (part.method === 'cash') { takes.push({ method: 'cash', amount: part.amount, processor: 'cash' }); continue; }
       const r = payChosen(storeById(o.storeId), { method: part.method, payment: { approvalCode: part.approvalCode } });
-      if (!r.ok) return res.status(402).json({ error: r.error, live: false });
+      if (!r.ok) {
+        const approvedSoFar = takes.filter(t => t.method !== 'cash');
+        if (approvedSoFar.length) {
+          const held = approvedSoFar.map(t => `${t.method.replace('_', ' ')} $${t.amount.toFixed(2)}`).join(', ');
+          auditRecord('split_needs_void', { storeId: o.storeId, by: who(req), summary: `Pickup split declined after approval: void ${held} on the terminal`, details: { orderId: o.id, parts: approvedSoFar } });
+          return res.status(402).json({ error: `${r.error} Nothing was handed over. Void the approved part on the terminal first: ${held}.`, live: false, voidFirst: approvedSoFar });
+        }
+        return res.status(402).json({ error: r.error, live: false });
+      }
       takes.push({ method: part.method, amount: part.amount, processor: r.processor, ref: r.ref, last4: r.last4 || null, live: r.live, status: r.status });
     }
   }

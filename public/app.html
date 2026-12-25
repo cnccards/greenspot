@@ -1356,7 +1356,15 @@
     toast(`Sale ${id} voided. Stock is back on the shelf.`);
     $('receipt').innerHTML = `<div class="note-box warn">Sale ${id} was voided.</div>`;
   }
+  // One sale at a time: a second tap while a sale is in progress does nothing.
+  let SALE_BUSY = false;
+  let SALE_KEY = null; // the same key is sent on a retry, so the server never makes two sales from one tap
   async function completeSale() {
+    if (SALE_BUSY) return;
+    SALE_BUSY = true;
+    try { await completeSaleInner(); } finally { SALE_BUSY = false; }
+  }
+  async function completeSaleInner() {
     if (!CART.length) return;
     const items = CART.flatMap(l => Array.from({ length: l.qty }, () => ({ sku: l.sku, grams: UNIT_G })));
     // Medical: the registry ID, role and certified supply come from the certification, and staff confirm the registry check.
@@ -1387,10 +1395,12 @@
     $('chargeBtn').disabled = true;
     const cashGot = PAY === 'cash' && val('cashIn').trim() !== '' ? Number(val('cashIn')) : null;
     const receiptEmail = val('receiptEmail').trim() || undefined;
+    if (!SALE_KEY) SALE_KEY = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'k' + Date.now() + Math.random().toString(36).slice(2);
     const payBody = splitBody
-      ? { items, splits: splitBody, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined }
-      : { items, paymentMethod: PAY, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
+      ? { items, splits: splitBody, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined, idempotencyKey: SALE_KEY }
+      : { items, idempotencyKey: SALE_KEY, paymentMethod: PAY, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
     const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
+    if (r.ok) SALE_KEY = null; // a finished sale gets a new key next time
     if (!r.ok) {
       $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
       renderCart();

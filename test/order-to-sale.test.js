@@ -118,7 +118,7 @@ test('the register sends the cart items with every sale (a sale without items is
   assert.ok(start > 0, 'the sale request is in the register');
   const block = src.slice(start, start + 400);
   assert.match(block, /\{ items, splits: splitBody/, 'split sales send items');
-  assert.match(block, /: \{ items, paymentMethod: PAY/, 'plain sales send items');
+  assert.match(block, /: \{ items, idempotencyKey: SALE_KEY, paymentMethod: PAY/, 'plain sales send items');
 });
 
 test('an error inside an async route answers with a plain 500 message instead of stopping the server', async () => {
