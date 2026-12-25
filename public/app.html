@@ -1424,6 +1424,44 @@
   // A cashier can sell, but a void or a return needs a manager or the owner. When the server refuses,
   // a manager signs in on this screen for that one action. The server checks that manager's own permissions,
   // and the audit record names the manager who approved.
+  // In-app text box for reasons and short answers. Resolves to the trimmed text, or null when cancelled.
+  // opts: min, max (characters), optional, initial, placeholder, detail (shown above the box as plain text).
+  function askText(title, label, opts = {}) {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.style.cssText = 'position:fixed;inset:0;background:rgba(13,33,24,.55);display:grid;place-items:center;z-index:80;padding:1rem;';
+      wrap.innerHTML = `<form style="background:#fff;border-radius:14px;padding:1.2rem 1.3rem;width:min(420px,100%);box-shadow:0 18px 40px rgba(0,0,0,.25);">
+        <h3 style="margin:0 0 .4rem;">${esc(title)}</h3>
+        ${opts.detail ? `<pre style="white-space:pre-wrap;font:inherit;font-size:.9rem;background:#f3f5f4;padding:.6rem;border-radius:8px;margin:.4rem 0;">${esc(opts.detail)}</pre>` : ''}
+        <label class="hint" for="askInput">${esc(label)}</label>
+        <input id="askInput" class="input" type="text" autocomplete="off" style="width:100%;margin:.3rem 0 .3rem;">
+        <p class="hint" id="askErr" role="alert" style="min-height:1.2em;color:#a33;margin:0 0 .6rem;"></p>
+        <div style="display:flex;gap:.5rem;justify-content:flex-end;">
+          <button type="button" class="btn ghost" id="askCancel">Cancel</button>
+          <button type="submit" class="btn">OK</button>
+        </div>
+      </form>`;
+      document.body.appendChild(wrap);
+      const input = wrap.querySelector('#askInput');
+      input.value = opts.initial || '';
+      input.placeholder = opts.placeholder || '';
+      const done = v => { wrap.remove(); resolve(v); };
+      wrap.querySelector('#askCancel').onclick = () => done(null);
+      wrap.addEventListener('keydown', e => { if (e.key === 'Escape') done(null); });
+      wrap.querySelector('form').onsubmit = e => {
+        e.preventDefault();
+        const v = input.value.trim();
+        const err = wrap.querySelector('#askErr');
+        if (!opts.optional && v.length < (opts.min || 1)) { err.textContent = `Enter at least ${opts.min || 1} characters.`; input.focus(); return; }
+        if (opts.max && v.length > opts.max) { err.textContent = `Keep it to ${opts.max} characters or fewer.`; input.focus(); return; }
+        done(v);
+      };
+      input.focus();
+    });
+  }
+
   function askManager(message) {
     return new Promise(resolve => {
       const wrap = document.createElement('div');
@@ -1471,7 +1509,7 @@
     return r;
   }
   async function voidSale(id) {
-    const reason = window.prompt('Why is this sale being voided? (5 to 140 characters)');
+    const reason = await askText('Void this sale', 'Why is this sale being voided?', { min: 5, max: 140 });
     if (reason === null) return;
     const r = await actWithApproval(`/api/v1/orders/${id}/void`, { reason });
     if (!r.ok) { toast(errText(r), true); return; }
@@ -1752,7 +1790,7 @@
   }
   // Cancel an online order the store cannot fill. A reason is required, and the customer is emailed.
   async function cancelOnline(id) {
-    const reason = window.prompt('Why can the store not fill this order? The customer sees this. (5 to 140 characters)');
+    const reason = await askText('Cancel this order', 'Why can the store not fill this order? The customer sees this.', { min: 5, max: 140 });
     if (reason === null) return;
     const r = await api(`/api/v1/orders/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
     if (!r.ok) { toast(errText(r), true); return; }
@@ -2316,13 +2354,13 @@
     const sale = list.ok ? list.data.find(o => o.id === id) : null;
     if (!sale || !sale.items) { toast('Sale not found', true); return; }
     const lineText = sale.items.map((it, i) => `${i}: ${it.strain} ${it.grams} g  ${money(it.price)}`).join('\n');
-    const pick = window.prompt(`Which lines are coming back? Type their numbers separated by commas, or leave empty for the whole sale.\n\n${lineText}`, '');
+    const pick = await askText('Return this sale', 'Which lines are coming back? Type their numbers separated by commas, or leave empty for the whole sale.', { optional: true, detail: lineText, placeholder: 'For example 0,2' });
     if (pick === null) return;
     const numbers = pick.split(',').map(x => x.trim()).filter(Boolean);
     const items = numbers.length ? numbers.map(n => ({ line: Number(n), grams: sale.items[Number(n)] ? sale.items[Number(n)].grams : 0 })) : undefined;
-    const reason = window.prompt('Why is this sale being returned? (5 to 140 characters)');
+    const reason = await askText('Return this sale', 'Why is this sale being returned?', { min: 5, max: 140 });
     if (reason === null) return;
-    const how = window.prompt('Refund how? Type cash or card.', 'cash');
+    const how = await askText('Return this sale', 'Refund how? Type cash or card.', { initial: 'cash', min: 3, max: 4 });
     if (how === null) return;
     const r = await actWithApproval(`/api/v1/orders/${id}/return`, { reason, items, refundMethod: String(how).trim().toLowerCase() });
     if (!r.ok) { toast(errText(r), true); return; }
