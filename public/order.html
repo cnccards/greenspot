@@ -169,6 +169,9 @@
         </div>
       </div>
       <p class="err" id="orderErr"></p>
+      <label class="hint" for="giftIn" style="display:block; margin-top:.6rem;">Gift card (optional). Paid when you pick up.</label>
+      <input class="input" id="giftIn" autocomplete="off" placeholder="Gift card code, like GC-1A2B3C4D" style="width:100%;" aria-describedby="giftNote">
+      <p class="hint" id="giftNote" style="margin:.2rem 0 0;">The card must cover the subtotal. Leave this empty to pay another way.</p>
       <button class="btn primary" id="placeBtn" onclick="placeOrder()" disabled style="width:100%; margin-top:.5rem;">Place pickup order</button>
     </div>
   </section>
@@ -399,6 +402,8 @@
     if ($('medOn').checked) {
       body.medical = { registryId: $('medRegistry').value.trim(), role: $('medRole').value, supplyGrams: Number($('medSupply').value) };
     }
+    const giftTyped = $('giftIn') ? $('giftIn').value.trim() : '';
+    if (giftTyped) body.giftCardCode = giftTyped;
     if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
     if (!delivery && !$('slotBox').hidden && $('slotSel').value) body.pickupTime = $('slotSel').value;
     if ($('planOn').checked) {

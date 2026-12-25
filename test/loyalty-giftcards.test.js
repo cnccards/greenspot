@@ -89,3 +89,15 @@ test('an unknown gift card code is refused', async () => {
 });
 
 function round2(n) { return Math.round(n * 100) / 100; }
+
+test('gift cards sold for cash on the day count in the drawer; other stores and days do not', () => {
+  const { expectedCash } = require('../lib/cash-close');
+  const gifts = [
+    { storeId: 1, date: '2026-12-25', amount: 25 },
+    { storeId: 1, date: '2026-12-24', amount: 50 },
+    { storeId: 2, date: '2026-12-25', amount: 40 },
+  ];
+  const r = expectedCash([], 1, '2026-12-25', [], 200, gifts);
+  assert.strictEqual(r.expected, 225, 'float 200 plus the $25 card sold today at store 1');
+  assert.strictEqual(expectedCash([], 1, '2026-12-25', [], 200).expected, 200, 'no gift sales passed means no change');
+});

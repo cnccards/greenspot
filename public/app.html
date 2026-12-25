@@ -1777,7 +1777,8 @@
     const all = await api('/api/v1/orders');
     const order = all.ok ? (all.data || []).find(o => o.id == id) : null;
     // A gift card pays the whole pickup, so it is asked first. Leave it empty to pay another way. Cancel stops the handover.
-    const gc = await askText('Gift card', 'Type the gift card code to pay this whole pickup. Leave it empty to pay another way.', { optional: true, min: 0, max: 20 });
+    // If the shopper gave a card at checkout, it is already on the order: no need to ask again.
+    const gc = order && order.giftCardLast4 ? '' : await askText('Gift card', 'Type the gift card code to pay this whole pickup. Leave it empty to pay another way.', { optional: true, min: 0, max: 20 });
     if (gc === null) return;
     if (gc.trim()) body.giftCardCode = gc.trim().toUpperCase();
     // Points: the member can use them in blocks of 100 (100 points = $5 off). Leave empty for none.

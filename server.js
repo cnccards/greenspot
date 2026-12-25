@@ -1737,7 +1737,7 @@ app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res)
     rules: storeRules(st),
     hoursText: hoursToText(st.hours),
     openNow: hasHrs ? isOpenAt(st.hours, new Date(), tz) : null,
-    cash: expectedCash(orders, ctx.sid, storeToday(tz), saleReturns, 0),
+    cash: expectedCash(orders, ctx.sid, storeToday(tz), saleReturns, 0, giftCashSales()),
   };
   res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions, customers: ctx.customers, extras }) });
 });
@@ -1845,6 +1845,8 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
 
 // The demo's automatic run posts a sample lot each time, and every visitor shares one address, so the demo gets a much higher limit.
 const offerPosts = createRateLimit({ max: isDemoMode() ? 5000 : 20, windowMs: 60 * 60 * 1000 });
+// Gift card codes typed on the shop are checked slowly, so a code cannot be guessed by trying many.
+const giftCodeTries = createRateLimit({ max: 20, windowMs: 60 * 60 * 1000 });
 // Growers must sign in. The grower's name comes from their login, not from the form.
 app.post('/api/grower/offers', requireGrower, (req, res) => {
   if (!offerPosts.allow(req.ip || 'local')) return res.status(429).json({ error: 'Too many lots. Try again later.' });
@@ -2969,6 +2971,16 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     createdAt: new Date().toISOString(),
   };
   if (plan) order.paymentPlan = plan;
+  // A gift card typed on the shop is kept on the order and paid at pickup. Only a card from this store, with enough left for the subtotal, is kept.
+  const giftTyped = typeof req.body.giftCardCode === 'string' ? req.body.giftCardCode.trim().toUpperCase() : '';
+  if (giftTyped) {
+    if (!giftCodeTries.allow(`acct-${req.account.id}`)) return res.status(429).json({ error: 'Too many gift card checks. Try again later.' });
+    const card = giftCards.find(g => g.code === giftTyped && g.storeId === sid);
+    if (!card) return res.status(400).json({ error: 'That gift card was not found at this store.' });
+    if (card.balance < order.subtotal) return res.status(409).json({ error: `This gift card has $${card.balance.toFixed(2)} left, less than the $${order.subtotal.toFixed(2)} subtotal. Add another way to pay at pickup.` });
+    order.giftCardCode = card.code;
+    order.giftCardLast4 = card.code.slice(-4);
+  }
   orders.push(order);
   let hereUrl = null;
   let email = null;
@@ -3161,7 +3173,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     splitParts = n.parts;
   }
   // A gift card pays the whole pickup. It cannot be split with another method yet.
-  const giftIn = typeof (req.body || {}).giftCardCode === 'string' ? req.body.giftCardCode.trim().toUpperCase() : '';
+  const giftIn = typeof (req.body || {}).giftCardCode === 'string' && req.body.giftCardCode.trim() ? req.body.giftCardCode.trim().toUpperCase() : (o.giftCardCode || '');
   const giftCard = giftIn ? giftCards.find(g => g.code === giftIn && g.storeId === o.storeId) : null;
   if (giftIn && !giftCard) return res.status(400).json({ error: 'That gift card was not found at this store.' });
   if (giftCard && splitParts) return res.status(400).json({ error: 'A gift card pays the whole pickup. Remove the split.' });
@@ -3434,6 +3446,8 @@ app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (re
 });
 
 // Side-by-side check: the old system's history against the rules Green Spot uses. Nothing is changed.
+// Gift cards sold for cash, for the drawer count: the day each was issued, and how much cash came in.
+const giftCashSales = () => giftCards.filter(g => g.soldFor === 'cash').map(g => ({ storeId: g.storeId, date: dayOf(g.issuedAt), amount: g.initial }));
 // End-of-day cash count. GET shows what should be in the drawer; POST saves the count once per store per day.
 app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
@@ -3441,7 +3455,7 @@ app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const date = req.query.date || storeToday();
   const fl = parseFloat_(req.query.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
-  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount);
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales());
   const openingFloat = fl.floatAmount;
   const done = cashCloses.find(c => c.storeId === sid && c.date === date) || null;
   res.json({ storeId: sid, date, expected, openingFloat, salesCount, alreadyCounted: !!done, close: done });
@@ -3458,7 +3472,7 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const fl = parseFloat_(body.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
-  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount);
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales());
   const openingFloat = fl.floatAmount;
   const result = varianceResult(expected, parsed.counted);
   const note = String(body.note || '').trim().slice(0, 500);
