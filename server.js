@@ -347,6 +347,9 @@ const storeId = req => req.get('X-Store-Id') || 'default';
 // Tax, age and purchase rules come from the store's state. See lib/jurisdictions.js.
 const PAYMENT_METHODS = ['cash', 'pin_debit', 'ach'];
 const DEFAULT_UNIT_GRAMS = 3.5; // assumed sale unit when a line gives no weight
+// Edibles are sold by the package (unit 'each'). Their stock and sales count packages, never grams.
+const isEach = inv => !!inv && inv.unit === 'each';
+const amountPer = inv => (isEach(inv) ? 1 : DEFAULT_UNIT_GRAMS);
 const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or listed
 
 // ========== PRODUCT DATA MODELS (Postgres-ready) ==========
@@ -683,7 +686,7 @@ function medicalLogRows(req) {
   return recordsInScope(req).filter(r => r.kind === 'sale' && r.details.medical && inDateRange(r, from, to)).map(r => ({
     date: r.at.slice(0, 10), time: r.at.slice(11, 19), sale: r.details.orderId, store: r.store || '', staff: r.by,
     registryLast4: r.details.medical.registryLast4, role: r.details.medical.role, certifiedSupplyGrams: r.details.medical.supplyGrams,
-    gramsSold: r.details.lines.reduce((sum, l) => sum + (Number(l.grams) || 0), 0), total: r.details.total,
+    gramsSold: r.details.lines.reduce((sum, l) => sum + (l.unit === 'each' ? 0 : (Number(l.grams) || 0)), 0), total: r.details.total,
     pickup: r.details.pickup, verifiedInSystem: r.details.medical.verifiedInSystem ? 'yes' : 'no',
   }));
 }
@@ -764,7 +767,7 @@ app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
   if (!st || !salesOpen(st)) return res.status(404).json({ error: 'This menu is not open yet' });
   const products = inventory
     .filter(i => i.storeId === st.id && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity > 0)
-    .map(i => ({ id: i.id, name: i.strain || i.sku || 'Product', category: i.menuCategory || 'Other', price: i.price, thc: i.thc ?? null }));
+    .map(i => ({ id: i.id, name: i.strain || i.sku || 'Product', category: i.menuCategory || 'Other', price: i.price, thc: i.thc ?? null, unit: i.unit || 'g', mgPerPiece: i.mgPerPiece ?? null }));
   const specials = menuSpecials({ specials: growerSpecials, storeId: st.id, lots: inventory.filter(i => i.storeId === st.id && !i.demo), growers, now: new Date() });
   res.json({ store: { id: st.id, name: st.name, state: st.state || null, address: st.address || '', hours: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ }, categories: MENU_CATEGORIES, deals: st.deals || [], specials, products });
 });
@@ -875,12 +878,17 @@ function queueSale(o) {
     createdAt: new Date().toISOString(),
     sale: {
       date: dayOf(o.completedAt || o.createdAt), total: o.total, paymentMethod: o.paymentMethod,
-      lines: (o.items || []).map(i => ({ sku: i.sku, strain: i.strain, grams: i.grams, price: i.price, discount: i.discount || 0 })),
+      lines: (o.items || []).map(i => ({ sku: i.sku, strain: i.strain, grams: i.grams, unit: i.unit || 'g', price: i.price, discount: i.discount || 0 })),
     },
   });
 }
 
 async function sendOne(item) {
+  // Edible packages have no state unit mapped yet. Hold the sale rather than send packages as grams.
+  if (((item.sale && item.sale.lines) || []).some(l => l.unit === 'each')) {
+    item.status = 'held'; item.lastError = 'Edible packages are not sent to the state yet. Their state unit is not set up.';
+    return { status: 'held', error: item.lastError };
+  }
   const st = storeById(item.storeId);
   const cfg = trackingConfig(st, st && st.state);
   const tagFor = sku => {
@@ -958,22 +966,23 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     if (inv.labResult && inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not cleared for sale (lab result: ${inv.labResult})` });
     }
-    needed.set(inv, (needed.get(inv) || 0) + grams);
-    lines.push({ inv, grams });
+    const amount = isEach(inv) ? Math.max(1, Math.floor(Number(raw && raw.units) || 1)) : grams;
+    needed.set(inv, (needed.get(inv) || 0) + amount);
+    lines.push({ inv, grams: amount });
   }
   // Per-transaction limit. Adult use: the store's flower limit (3 oz). Medical: the greater of that or the certified 60-day supply.
-  const totalGrams = lines.reduce((sum, l) => sum + l.grams, 0);
+  const totalGrams = lines.filter(l => !isEach(l.inv)).reduce((sum, l) => sum + l.grams, 0);
   const cap = medical ? Math.max(storeRules(store).onlinePurchaseLimitGrams, medical.supplyGrams) : storeRules(store).onlinePurchaseLimitGrams;
   if (totalGrams > cap) {
     return res.status(409).json({ error: `This sale is ${totalGrams} g. The limit per transaction is ${cap} g. Split it or lower the amount.` });
   }
-  const concentrateGrams = lines.filter(l => l.inv.category !== 'flower').reduce((sum, l) => sum + l.grams, 0);
+  const concentrateGrams = lines.filter(l => l.inv.category !== 'flower' && !isEach(l.inv)).reduce((sum, l) => sum + l.grams, 0);
   if (concentrateGrams > storeRules(store).concentrateLimitGrams) {
     return res.status(409).json({ error: `Concentrates in this sale are ${concentrateGrams} g. The limit is ${storeRules(store).concentrateLimitGrams} g. Lots not tagged as flower count as concentrate.` });
   }
   for (const [inv, grams] of needed) {
     if (inv.quantity < grams) {
-      return res.status(409).json({ error: `Insufficient stock for ${inv.strain}: ${inv.quantity}g available, ${grams}g requested` });
+      return res.status(409).json({ error: `Insufficient stock for ${inv.strain}: ${inv.quantity}${isEach(inv) ? ' packages' : 'g'} available, ${grams}${isEach(inv) ? ' packages' : 'g'} requested` });
     }
   }
 
@@ -989,7 +998,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     const d = decisions[idx];
     subtotal += unitPrice(inv, sid);
     discountTotal += d.discount;
-    return { sku: inv.sku, strain: inv.strain, grams, price: unitPrice(inv, sid), discount: d.discount, discountRule: d.ruleName };
+    return { sku: inv.sku, strain: inv.strain, grams, unit: isEach(inv) ? 'each' : 'g', price: unitPrice(inv, sid), discount: d.discount, discountRule: d.ruleName };
   });
   subtotal = round2(subtotal);
   discountTotal = round2(discountTotal);
@@ -1134,7 +1143,7 @@ function receiptText(o) {
     `Spot ${o.spotNumber}  ·  Sale #${o.id}`,
     o.createdAt ? new Date(o.createdAt).toLocaleString('en-US') : '',
     '------------------------------------',
-    ...o.items.map(i => `${i.strain.padEnd(20).slice(0, 20)} ${String(i.grams + ' g').padStart(6)} ${money(i.price).padStart(9)}`
+    ...o.items.map(i => `${i.strain.padEnd(20).slice(0, 20)} ${String(i.grams + (i.unit === 'each' ? ' pkg' : ' g')).padStart(6)} ${money(i.price).padStart(9)}`
       + (i.discount ? `\n   ${(i.discountRule || 'Discount').slice(0, 26)}  -${money(i.discount)}` : '')),
     '------------------------------------',
     `Subtotal${' '.repeat(22)}${money(o.subtotal).padStart(9)}`,
@@ -2798,7 +2807,7 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     if (inv.labResult && inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not available (lab result: ${inv.labResult})` });
     }
-    need.set(inv, (need.get(inv) || 0) + qty * DEFAULT_UNIT_GRAMS);
+    need.set(inv, (need.get(inv) || 0) + qty * amountPer(inv));
     for (let k = 0; k < qty; k++) units.push(inv);
   }
   const fulfilment = req.body.fulfilment === 'delivery' ? 'delivery' : 'pickup';
@@ -2832,12 +2841,12 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   const medical = parsed.medical;
   const plan = req.body.paymentPlan ? paymentPlanFor(req.body.paymentPlan, sid, round2(units.reduce((s, inv) => s + unitPrice(inv, sid), 0))) : null;
   if (plan && plan.error) return res.status(400).json({ error: plan.error });
-  const totalGrams = [...need.values()].reduce((a, b) => a + b, 0);
+  const totalGrams = [...need].filter(([inv]) => !isEach(inv)).reduce((a, [, b]) => a + b, 0);
   const cap = medical ? Math.max(rules.onlinePurchaseLimitGrams, medical.supplyGrams) : rules.onlinePurchaseLimitGrams;
   if (totalGrams > cap) {
     return res.status(400).json({ error: `Online orders are limited to ${cap} g per transaction` });
   }
-  const concentrateGrams = [...need].filter(([inv]) => inv.category !== 'flower').reduce((sum, [, grams]) => sum + grams, 0);
+  const concentrateGrams = [...need].filter(([inv]) => inv.category !== 'flower' && !isEach(inv)).reduce((sum, [, grams]) => sum + grams, 0);
   if (concentrateGrams > rules.concentrateLimitGrams) {
     return res.status(400).json({ error: `Concentrates in this order are ${concentrateGrams} g. The limit is ${rules.concentrateLimitGrams} g.` });
   }
@@ -2847,7 +2856,7 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
 
   for (const [inv, grams] of need) inv.quantity -= grams;
   const lineItems = units.map(inv => ({
-    sku: inv.sku, strain: inv.strain, grams: DEFAULT_UNIT_GRAMS, price: unitPrice(inv, sid), discount: 0, discountRule: null,
+    sku: inv.sku, strain: inv.strain, grams: amountPer(inv), unit: isEach(inv) ? 'each' : 'g', price: unitPrice(inv, sid), discount: 0, discountRule: null,
   }));
   const order = {
     id: nextOrderId++, spotNumber: nextSpot++, status: 'pending', arrived: false, storeId: sid,
@@ -3156,7 +3165,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const sales = all.filter(o => o.status === 'completed' && dayOf(o.createdAt) === today);
   const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
-  const lowStock = lots.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
+  const lowStock = lots.filter(i => i.quantity < (isEach(i) ? 10 : LOW_STOCK_GRAMS)).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
   const openPickups = all.filter(isOpenPickup).length;
   const untestedLots = lots.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
   const attention = [];
@@ -3628,7 +3637,7 @@ if (isDemoMode()) {
       ] }) });
       const sampleLots = await (await fetch(`${base}/api/v1/inventory`, { headers: adminHeaders })).json().catch(() => []);
       for (const lot of (Array.isArray(sampleLots) ? sampleLots : [])) {
-        await fetch(`${base}/api/v1/inventory/${lot.id}/menu`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ menuCategory: 'Flower' }) });
+        await fetch(`${base}/api/v1/inventory/${lot.id}/menu`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ menuCategory: lot.category === 'Edibles' ? 'Edibles' : 'Flower' }) });
       }
     }
     // The first-run setup is done for the sample company, so the store app opens straight to the register.
@@ -3811,6 +3820,10 @@ if (isDemoMode()) {
     const overLimit = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'BD-001', grams: 99999 }], paymentMethod: 'cash' }, { admin: true });
     if (overLimit.status === 409 && /limit/i.test((overLimit.data && overLimit.data.error) || '')) passed('A sale over the per-visit limit is refused', overLimit.data.error);
     else return failed('A sale over the per-visit limit is refused', overLimit);
+    // Edibles sell by the package. Two packages go over the counter, and the receipt counts packages, not grams.
+    const edible = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'GUM-101', units: 2 }], paymentMethod: 'cash' }, { admin: true });
+    if (edible.status === 200 && edible.data && edible.data.items && edible.data.items[0].unit === 'each' && edible.data.items[0].grams === 2) passed('Edibles sell by the package at the counter', `2 packages of gummies, $${Number(edible.data.total).toFixed(2)} with tax`);
+    else return failed('Edibles sell by the package at the counter', edible);
     const chain = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });
     if (chain.status !== 200 || !chain.data || chain.data.ok !== true) return failed('Every state record checks out (tamper check)', chain);
     passed('Every state record checks out (tamper check)', `${chain.data.records} records checked. Any edit to an old record would show here.`);

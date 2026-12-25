@@ -40,7 +40,7 @@ test('a store menu shows only lab-passed lots with stock, and no internal fields
   const menu = await call('GET', `/api/v1/public/stores/${sid}/menu`);
   assert.strictEqual(menu.status, 200);
   assert.deepStrictEqual(menu.body.products.map(p => p.name), ['Menu Gelato']);
-  assert.deepStrictEqual(Object.keys(menu.body.products[0]).sort(), ['category', 'id', 'name', 'price', 'thc']);
+  assert.deepStrictEqual(Object.keys(menu.body.products[0]).sort(), ['category', 'id', 'mgPerPiece', 'name', 'price', 'thc', 'unit']);
   assert.strictEqual(menu.body.products[0].category, 'Other');
 });
 

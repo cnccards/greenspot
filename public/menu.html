@@ -112,7 +112,7 @@
   // Until a product has a photo, its card shows a plain tile with the category. No illustrations.
   const PHOTOS = {};
   // Category photos: used when a product has no photo of its own. Only add licensed photos here.
-  const CAT_PHOTOS = { 'Flower': '/photos/flower-field.jpg' };
+  const CAT_PHOTOS = { 'Flower': '/photos/flower-field.jpg', 'Edibles': '/photos/edibles-gummies-dark.jpg' };
   const photoFor = p => PHOTOS[p.name] || CAT_PHOTOS[p.cat || p.category] || '';
   const artFor = p => photoFor(p)
     ? `<img src="${esc(photoFor(p))}" alt="${esc(p.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;">`
@@ -136,7 +136,7 @@
       document.getElementById('heroTitle').textContent = d.store.name;
       document.getElementById('heroSub').textContent = d.store.address || (d.store.state ? 'Michigan menu' : 'Menu');
       document.title = 'Menu | ' + d.store.name;
-      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.thc != null ? p.thc + '%' : '', thcNum: p.thc != null ? Number(p.thc) : null, color: PALETTE[i % PALETTE.length], tags: [] }));
+      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.unit === 'each' ? (p.mgPerPiece + ' mg THC per piece') : (p.thc != null ? p.thc + '%' : ''), thcNum: p.thc != null ? Number(p.thc) : null, color: PALETTE[i % PALETTE.length], tags: [] }));
       const specialByLot = new Map((d.specials || []).map(x => [x.lotId, x]));
       products.forEach(p => { p.special = specialByLot.get(p.id) || null; });
       deals = d.deals.map((x, i) => ({ title: x.title, sub: x.detail, color: DEAL_COLORS[i % DEAL_COLORS.length] }));
