@@ -3409,7 +3409,7 @@ app.get('/api/v1/compliance/queue.csv', requireAdmin, requirePerm('reports_view'
     rows.push({ date: q.sale.date, sale: q.orderId, store: (storeById(q.storeId) || {}).name || '', sku: l.sku, strain: l.strain, grams: l.unit === 'each' ? '' : l.grams, units: l.unit === 'each' ? l.grams : '', price: l.price, discount: l.discount, payment: q.sale.paymentMethod });
   }
   const report = {
-    columns: ['Date', 'Sale #', 'Store', 'SKU', 'Product', 'Grams', 'Price', 'Discount', 'Payment'].map((label, i) => ({ key: ['date', 'sale', 'store', 'sku', 'strain', 'grams', 'price', 'discount', 'payment'][i], label })),
+    columns: ['Date', 'Sale #', 'Store', 'SKU', 'Product', 'Grams', 'Units', 'Price', 'Discount', 'Payment'].map((label, i) => ({ key: ['date', 'sale', 'store', 'sku', 'strain', 'grams', 'units', 'price', 'discount', 'payment'][i], label })),
     rows,
   };
   res.set('Content-Type', 'text/csv; charset=utf-8');
