@@ -9,6 +9,7 @@ const { buildDemoDataset } = require('./lib/demo');
 const { createDemoGate } = require('./lib/demo-gate');
 const { createSandbox, enabledHere: sandboxEnabled } = require('./lib/sandbox');
 const { isDemoMode, DEMO_BANNER } = require('./lib/demo-mode');
+const emailIsOn = () => !isDemoMode() && !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
 const { evaluate: evaluateDiscounts, validateRule } = require('./lib/discounts');
 const { findDuplicates, planMerge } = require('./lib/crm');
 const { salesReport, toCsv, reorderSuggestions, groupedSales, GROUP_BY } = require('./lib/reports');
@@ -2542,13 +2543,17 @@ async function sendResetEmail(req, to, name, token, kind = 'staff') {
   if (!result.sent && process.env.NODE_ENV !== 'production') console.log('Reset link (development only):', link);
   return result;
 }
-const RESET_REPLY = { ok: true, message: 'If that email has a Green Spot login, we have sent a reset link. Check your inbox and spam folder.' };
+// Same answer for every email, so nothing reveals which emails have a login. Only the email setting is told apart:
+// without it, no link is sent, and the reply says so instead of promising one.
+const resetReply = () => emailIsOn()
+  ? { ok: true, message: 'If that email has a Green Spot login, we have sent a reset link. Check your inbox and spam folder.', emailOn: true }
+  : { ok: true, message: 'Email is not set up on this site yet, so no reset link can be sent. Ask the store to reset your password in person.', emailOn: false };
 
 app.post('/api/v1/session/forgot', asyncRoute(async (req, res) => {
   const email = req.body && req.body.email;
   const member = validEmail(email) ? staff.find(m => m.email === email.trim().toLowerCase() && !m.disabled) : null;
   if (member && resetRequests.allow(member.email)) await sendResetEmail(req, member.email, member.name, issueReset('staff', member.id));
-  res.json(RESET_REPLY);
+  res.json(resetReply());
 }));
 
 app.post('/api/v1/session/reset', (req, res) => {
@@ -2570,7 +2575,7 @@ app.post('/api/account/forgot', asyncRoute(async (req, res) => {
     const customer = customers.find(c => c.id === account.customerId);
     await sendResetEmail(req, account.email, customer ? customer.name : 'there', issueReset('customer', account.id), 'customer');
   }
-  res.json(RESET_REPLY);
+  res.json(resetReply());
 }));
 
 app.post('/api/account/reset', (req, res) => {

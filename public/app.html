@@ -1084,8 +1084,8 @@
     e.preventDefault();
     const email = $('loginEmail').value.trim();
     if (!email) { $('lockErr').textContent = 'Type your email above, then tap Forgot password again.'; return; }
-    await fetch('/api/v1/session/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).catch(() => {});
-    $('lockErr').textContent = 'If that email has a login, a reset link is on its way. Check your inbox and spam folder.';
+    const fr = await fetch('/api/v1/session/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).then(r => r.json()).catch(() => ({}));
+    $('lockErr').textContent = fr.message || 'If that email has a login, a reset link is on its way. Check your inbox and spam folder.';
   }
   function lockNow() { sessionStorage.removeItem('gsAdminToken'); location.reload(); }
 

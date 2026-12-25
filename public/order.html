@@ -267,8 +267,8 @@
     e.preventDefault();
     const email = $('email').value.trim();
     if (!email) { $('authErr').textContent = 'Type your email first, then tap Forgot password.'; return; }
-    await fetch('/api/account/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).catch(() => {});
-    $('authErr').textContent = 'If that email has an account, a reset link is on its way.';
+    const fr = await fetch('/api/account/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) }).then(r => r.json()).catch(() => ({}));
+    $('authErr').textContent = fr.message || 'If that email has an account, a reset link is on its way.';
   }
 
   function signOut() {
