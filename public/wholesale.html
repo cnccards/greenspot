@@ -22,6 +22,12 @@
 <body>
 <header><h1>Wholesale and grower specials</h1><div class="muted" style="color:#b9d7c4;">Growers' lots and specials. Nothing is final until Green Spot confirms it.</div></header>
 <main>
+  <div class="card" id="signinNote" hidden>
+    <h2 style="margin-top:0;">Sign in first</h2>
+    <p class="muted">This page is for store staff. Open the Green Spot staff app and sign in, then come back to this page in the same browser.</p>
+    <a href="/app.html" style="color:#2d6a4f; font-weight:600;">Open the staff app</a>
+  </div>
+  <div id="staffOnly">
   <div class="card">
     <h2 style="margin-top:0;">Grower specials for your store</h2>
     <p class="muted">A special shows on your menu only after you accept it.</p>
@@ -37,6 +43,7 @@
   <div class="card">
     <h2 style="margin-top:0;">Your wholesale requests</h2>
     <table><thead><tr><th>#</th><th>Units</th><th>Status</th><th>Requested</th></tr></thead><tbody id="requests"></tbody></table>
+  </div>
   </div>
 </main>
 <script>
@@ -92,7 +99,8 @@
       <tr><td>${x.id}</td><td>${x.units}</td><td>${esc(label[x.status] || x.status)}</td><td>${new Date(x.createdAt).toLocaleDateString()}</td></tr>`).join('')
       : '<tr><td colspan="4" class="muted">No requests yet.</td></tr>';
   }
-  loadSpecials(); loadListings(); loadRequests();
+  if (!token) { document.getElementById('signinNote').hidden = false; document.getElementById('staffOnly').hidden = true; }
+  else { loadSpecials(); loadListings(); loadRequests(); }
 </script>
 </body>
 </html>

@@ -3515,13 +3515,21 @@ async function closeStorage() {
 if (isDemoMode() || process.env.DEMO_DATA === 'on') loadDemoRecords();
 
 // Landing page "Request a demo" form. Saves the request for Green Spot to follow up.
+const demoRequestTries = new Map(); // contact -> recent request times (in memory)
 app.post('/api/v1/demo-requests', (req, res) => {
   const b = req.body || {};
   const clean = v => String(v || '').trim().slice(0, 200);
   const name = clean(b.name), store = clean(b.store), contact = clean(b.contact), note = clean(b.note);
   if (name.length < 2) return res.status(400).json({ error: 'Add your name' });
   if (store.length < 2) return res.status(400).json({ error: 'Add your store name' });
-  if (contact.length < 5) return res.status(400).json({ error: 'Add an email or phone number to reach you' });
+  const phoneDigits = contact.replace(/\D/g, '').length;
+  if (!(validEmail(contact) || (phoneDigits >= 10 && /^[+\d\s().-]+$/.test(contact)))) return res.status(400).json({ error: 'Add an email or a phone number with area code to reach you' });
+  // A few requests per address in ten minutes is plenty. Anything more is refused, so the form cannot be used to flood the inbox.
+  const now = Date.now();
+  const key = contact.toLowerCase();
+  const recent = (demoRequestTries.get(key) || []).filter(t => now - t < 10 * 60 * 1000);
+  if (recent.length >= 5) return res.status(429).json({ error: 'That contact has sent several requests already. Try again in a few minutes.' });
+  demoRequestTries.set(key, [...recent, now]);
   const item = { id: demoRequests.length + 1, at: new Date().toISOString(), name, store, contact, note };
   demoRequests.push(item);
   persist();
