@@ -98,8 +98,8 @@
       </div>
       <label for="email">Email</label>
       <input id="email" type="email" autocomplete="email" required>
-      <label for="password">Password (8 characters or more)</label>
-      <input id="password" type="password" autocomplete="current-password" required minlength="8">
+      <label for="password" id="passLabel">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
       <div id="ageRow" class="hidden" style="margin-top:.7rem;">
         <label style="display:flex; gap:.5rem; align-items:flex-start; color:var(--ink);">
           <input type="checkbox" id="age" style="width:auto; margin-top:.2rem;"> I confirm I am 21 or older.
@@ -241,6 +241,8 @@
     $('upFields').classList.toggle('hidden', which !== 'up');
     $('ageRow').classList.toggle('hidden', which !== 'up');
     $('password').autocomplete = which === 'up' ? 'new-password' : 'current-password';
+    $('passLabel').textContent = which === 'up' ? 'Password (8 characters or more)' : 'Password';
+    $('password').minLength = which === 'up' ? 8 : 0; // a sign-in must not be blocked by the new-account rule
     $('authBtn').textContent = which === 'up' ? 'Create account' : 'Sign in';
     $('authErr').textContent = '';
   }
