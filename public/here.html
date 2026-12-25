@@ -20,8 +20,8 @@
 <main>
   <h1 id="title">What spot are you in?</h1>
   <p id="help">Tap the number on the stall.</p>
+  <p class="err" id="err" role="alert"></p>
   <div class="spots" id="spots"></div>
-  <p class="err" id="err"></p>
 </main>
 <script>
   const token = new URLSearchParams(location.search).get('t') || '';
