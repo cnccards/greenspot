@@ -200,10 +200,32 @@
   const money = n => '$' + Number(n || 0).toFixed(2);
   const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
 
+  // Demo only: if the sample login has expired (the demo store restarted), sign in again once and reload, so the screen never shows a lock or an error.
+  // Returns true while a recovery is under way, so every caller waits for the reload instead of acting on a dead login.
+  let DEMO_RECOVERING = false;
+  async function demoRecover(status) {
+    if (DEMO_RECOVERING) return true;
+    if (status !== 401 || !document.getElementById('demoBanner')) { if (status && status < 400) sessionStorage.removeItem('demoRecovering'); return false; }
+    const last = Number(sessionStorage.getItem('demoRecovering') || 0);
+    if (Date.now() - last < 20000) return false; // tried in the last 20 seconds: stop, so the page cannot loop
+    DEMO_RECOVERING = true;
+    sessionStorage.setItem('demoRecovering', String(Date.now()));
+    try {
+      const r = await fetch('/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+      if (!r.ok) { DEMO_RECOVERING = false; return false; }
+      const s = await r.json();
+      sessionStorage.setItem('gsAdminToken', s.staffToken);
+      sessionStorage.setItem('gsCustomerToken', s.shopperToken);
+      if (s.growerToken) sessionStorage.setItem('gsGrowerToken', s.growerToken);
+      location.reload();
+      return true;
+    } catch (e) { DEMO_RECOVERING = false; return false; }
+  }
   async function call(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(token() ? { Authorization: 'Bearer ' + token() } : {}) };
     try {
       const res = await fetch(path, { ...opts, headers });
+      if (!/login|register|activate|forgot|reset/i.test(path) && await demoRecover(res.status)) return new Promise(() => {}); // reloading now
       let data = null; try { data = await res.json(); } catch (e) {}
       return { ok: res.ok, status: res.status, data };
     } catch (e) {

@@ -81,6 +81,7 @@ function say(id, text, good) {
 }
 
 async function load() {
+  if (!sessionStorage.getItem('gsAdminToken')) { $('growersOut').innerHTML = '<div class="empty">Sign in to the staff app first, then come back to this page in the same browser.</div>'; return; }
   const rows = await api('/api/v1/growers');
   if (!rows.length) { $('growersOut').innerHTML = '<div class="empty">No growers yet.</div>'; return; }
   $('growersOut').innerHTML = `<table><thead><tr><th>Grower</th><th>Approval</th><th>Sign-in</th><th></th></tr></thead><tbody>${rows.map(g => `
