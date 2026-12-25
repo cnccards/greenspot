@@ -39,7 +39,7 @@ Show: the result. The second store sees 0 orders and 0 customers.
 
 ## 9. The rules stop a bad sale (about 30 seconds)
 Say: "The system won't let staff sell to someone under 21, won't let one visit go over the state limit, and keeps proof that every record is unchanged."
-Show: the walkthrough's sale to a customer whose ID shows a 2012 birth date is refused with the age message, and a sale of 99 kg is refused for going over the per-visit limit. Then the record check: every state record is in order, and the count of records is shown.
+Show: the walkthrough's sale to a customer whose ID shows a 2012 birth date is refused with the age message, and a sale of 150 g is refused for going over the 70 g per-visit limit. Then the record check: every state record is in order, and the count of records is shown.
 
 ## 10. Edibles (about 45 seconds)
 Say: "Edibles sell by the package, and the milligram limit is a setting the state figure has to confirm. Until it's confirmed, edibles can't be sold."
