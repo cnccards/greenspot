@@ -3494,6 +3494,9 @@ if (isDemoMode()) {
       const adminHeaders = { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN };
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/hours`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ text: hoursText }) });
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/payment-provider`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ provider: 'terminal' }) });
+      // The one setup question every adult-use store answers is answered and confirmed by Green Spot, so the sample store shows no open items.
+      await fetch(`${base}/api/v1/store-setup/${sampleStore.id}/concentrate_limit`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ value: 15, source: 'https://www.law.cornell.edu/regulations/michigan/Mich-Admin-Code-R-420-506' }) });
+      await fetch(`${base}/api/v1/cs/setup/${sampleStore.id}/concentrate_limit/confirm`, { method: 'PUT', headers: adminHeaders, body: '{}' });
       // Shop categories for the sample lots, two sample deals, and a store address, so the shop and the store list look finished.
       await fetch(`${base}/api/v1/stores/${sampleStore.id}`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ address: '1200 Sample Ave, Detroit, MI 48201' }) });
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/deals`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ deals: [
