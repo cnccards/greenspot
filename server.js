@@ -1731,19 +1731,19 @@ app.put('/api/v1/inventory/:id(\\d+)/lab', requireAdmin, requirePerm('stock_edit
 app.post('/api/v1/grower/offers/:id(\\d+)/accept', requireAdmin, requirePerm('stock_edit'), (req, res) => {
   const offer = growerOffers.find(o => o.id == req.params.id && canSeeStore(req, o.storeId));
   if (!offer || offer.status !== 'waiting') return res.status(404).json({ error: 'That lot is not waiting.' });
-  offer.status = 'accepted';
-  const tag = String((req.body || {}).metrcTag || '').trim();
-  // THC is optional when the store accepts a lot. If given, it must be a percentage from 0 to 100.
+  // THC is optional when the store accepts a lot. If given, it must be a percentage from 0 to 100. Checked before anything changes.
   const thcIn = (req.body || {}).thc;
   const thc = thcIn === undefined || thcIn === null || thcIn === '' ? null : Number(thcIn);
   if (thc !== null && !(thc >= 0 && thc <= 100)) return res.status(400).json({ error: 'THC must be a percentage from 0 to 100' });
+  offer.status = 'accepted';
+  const tag = String((req.body || {}).metrcTag || '').trim();
   const item = {
     id: nextInventoryId++, storeId: offer.storeId, sku: 'GROW-' + offer.id, strain: offer.strain,
     quantity: offer.quantity, price: offer.price, notes: 'From ' + offer.grower, thc,
     labResult: 'Pending', category: 'Flower', grower: offer.grower, metrcTag: tag || null,
   };
   inventory.push(item);
-  res.json({ offerId: offer.id, lot: { id: item.id, sku: item.sku, strain: item.strain, labResult: item.labResult } });
+  res.json({ offerId: offer.id, lot: { id: item.id, sku: item.sku, strain: item.strain, thc: item.thc, labResult: item.labResult } });
 });
 
 app.get('/api/note', (req, res) => {

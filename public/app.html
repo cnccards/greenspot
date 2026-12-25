@@ -1674,11 +1674,16 @@
     $('offerList').innerHTML = rows.length ? rows.map(o => `
       <div class="between" style="gap:.6rem; margin-top:.6rem;">
         <div><b>${esc(o.strain)}</b><div class="unit">${esc(o.grower)} · ${o.quantity} g · ${money(o.price)}</div></div>
-        <button class="btn" onclick="acceptOffer(${o.id})">Accept</button>
+        <div class="row" style="gap:.4rem;">
+          <input id="thc-${o.id}" type="number" min="0" max="100" step="0.1" placeholder="THC %" aria-label="THC percent for ${esc(o.strain)}" style="width:110px;">
+          <button class="btn" onclick="acceptOffer(${o.id})">Accept</button>
+        </div>
       </div>`).join('') : '<p class="hint">None waiting.</p>';
   }
   async function acceptOffer(id) {
-    const r = await api('/api/v1/grower/offers/' + id + '/accept', { method: 'POST', body: '{}' });
+    const thcRaw = ($('thc-' + id) || {}).value || '';
+    if (thcRaw !== '' && !(Number(thcRaw) >= 0 && Number(thcRaw) <= 100)) { toast('THC must be a percentage from 0 to 100', true); return; }
+    const r = await api('/api/v1/grower/offers/' + id + '/accept', { method: 'POST', body: JSON.stringify(thcRaw === '' ? {} : { thc: Number(thcRaw) }) });
     toast(r.ok ? 'On the shelf list. Off the menu until the lab says pass.' : errText(r), !r.ok);
     loadInventory();
   }
