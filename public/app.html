@@ -2309,7 +2309,7 @@
     api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) { $('hoursText').value = h.data.text || ''; $('hoursCap').value = h.data.capacityPerSlot || ''; } });
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
-      ? lots.map(l => `<div class="row" style="justify-content:space-between; margin:.3rem 0; gap:.5rem;"><span><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="max-width:180px;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
+      ? lots.map(l => `<div class="row" style="justify-content:space-between; align-items:center; flex-wrap:nowrap; margin:.3rem 0; gap:.5rem;"><span style="min-width:0; overflow-wrap:anywhere;"><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="width:9.5rem; flex:none;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
       : '<p class="hint">No lab-passed lots with stock yet. A lot shows here once its lab result is Pass.</p>';
   }
   async function saveMenu() {
