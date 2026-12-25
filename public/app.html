@@ -2572,6 +2572,55 @@
       document.body.prepend(b);
     }
   }
+  // Demo tour: a short walk through the screens in the order a buyer cares about. Demo copy only.
+  const DEMO_STOPS = [
+    { view: 'overview', title: 'Start here', text: 'The overview shows today at a glance: sales, who is waiting for pickup, and anything that needs a look.' },
+    { view: 'pickup', title: 'Online pickup', text: 'Customers order ahead and choose a parking spot. Staff check the ID, hand the order over, and take the planned payment.' },
+    { view: 'register', title: 'Walk-in sale', text: 'Tap products to add them. Scan the ID, then take cash, a card, or a split. Discounts apply on their own.' },
+    { view: 'cash', title: 'End of day', text: 'Count the drawer with the float left in it. Green Spot shows what the drawer should hold and the deposit to take to the bank.' },
+    { view: 'inventory', title: 'Stock and lab results', text: 'Every lot has its lab result. A lot that has not passed cannot be sold, and low stock is flagged before it runs out.' },
+    { view: 'reports', title: 'Owner numbers', text: 'Sales, payment mix, top products, and busy times for any range. Preview the weekly email, or ask the store a question in plain words.' },
+    { view: 'compliance', title: 'Records you can trust', text: 'Every sale, return, and change is written to a record that cannot be edited without showing. Inspectors can download it.' },
+  ];
+  function startDemoTour() {
+    let i = 0;
+    const box = document.createElement('div');
+    box.id = 'demoTour';
+    box.setAttribute('role', 'region');
+    box.setAttribute('aria-label', 'Demo tour');
+    box.style.cssText = 'position:fixed;right:16px;bottom:16px;width:min(340px,calc(100vw - 32px));background:#0d2118;color:#e8f5e9;border-radius:14px;padding:1rem 1.1rem;box-shadow:0 12px 30px rgba(0,0,0,.3);z-index:60;font-size:.92rem;';
+    const btn = 'border:1px solid #6fbf8e;background:transparent;color:#e8f5e9;border-radius:10px;padding:.45rem .8rem;font-weight:600;cursor:pointer;';
+    const go = view => { const a = document.querySelector('.nav a[data-view="' + view + '"]'); if (a) a.click(); };
+    function show() {
+      const s = DEMO_STOPS[i];
+      box.innerHTML = `<div style="font-size:.72rem;letter-spacing:.08em;color:#9fd3b3;">DEMO TOUR · ${i + 1} OF ${DEMO_STOPS.length}</div>
+        <div style="font-weight:700;font-size:1.05rem;margin:.25rem 0 .35rem;">${s.title}</div>
+        <div style="line-height:1.45;color:#d6ece0;">${s.text}</div>
+        <div style="display:flex;gap:.5rem;margin-top:.85rem;justify-content:space-between;align-items:center;">
+          <button id="tourBack" style="${btn}${i === 0 ? 'opacity:.35;cursor:default;' : ''}" ${i === 0 ? 'disabled' : ''}>Back</button>
+          <button id="tourClose" style="background:none;border:0;color:#9fd3b3;cursor:pointer;">Close tour</button>
+          <button id="tourNext" style="${btn}background:#c6f36b;color:#0d2118;border-color:#c6f36b;">${i === DEMO_STOPS.length - 1 ? 'Done' : 'Next'}</button>
+        </div>`;
+      go(s.view);
+    }
+    box.addEventListener('click', e => {
+      if (e.target.id === 'tourNext') { if (i >= DEMO_STOPS.length - 1) return closeTour(); i++; show(); }
+      if (e.target.id === 'tourBack' && i > 0) { i--; show(); }
+      if (e.target.id === 'tourClose') closeTour();
+    });
+    function closeTour() {
+      box.remove();
+      const reopen = document.createElement('button');
+      reopen.id = 'tourReopen';
+      reopen.textContent = 'Demo tour';
+      reopen.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:60;background:#0d2118;color:#e8f5e9;border:0;border-radius:999px;padding:.55rem .9rem;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer;';
+      reopen.onclick = () => { reopen.remove(); i = 0; document.body.appendChild(box); show(); };
+      document.body.appendChild(reopen);
+    }
+    document.body.appendChild(box);
+    show();
+  }
+  if (document.getElementById('demoBanner')) setTimeout(startDemoTour, 800);
   fetch('/api/v1/setup/status').then(r => r.json()).then(s => { if (!s.setUp) location.replace('/setup.html'); }).catch(() => {});
 </script>
 </body>

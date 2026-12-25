@@ -2611,7 +2611,8 @@ app.get('/api/v1/store', requireAdmin, (req, res) => res.json({ profile: publicS
 app.get('/api/v1/stores/:id(\\d+)/readiness', requireAdmin, (req, res) => {
   const st = stores.find(x => x.id == req.params.id);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
-  const sellable = inventory.some(i => (i.storeId || defaultStoreId()) === st.id && !i.demo && i.quantity > 0 && i.labResult === 'Passed');
+  // A lot counts once it has stock and a passed lab result. Sample lots count only on the demo copy, so the demo reads as set up.
+  const sellable = inventory.some(i => (i.storeId || defaultStoreId()) === st.id && (!i.demo || isDemoMode()) && i.quantity > 0 && i.labResult === LAB_CLEARED);
   const items = [
     { key: 'profile', label: 'Store name and state', done: !!(st.name && st.state), required: true, where: 'Settings > Store' },
     { key: 'hours', label: 'Opening hours', done: hasHours(st.hours) || hasClosures(st.hours), required: true, where: 'Settings > Hours and payments' },
