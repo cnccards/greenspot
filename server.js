@@ -876,9 +876,11 @@ function parseMedical(med, st, fulfilment) {
 }
 
 // Every completed sale goes on the compliance queue. It keeps what a state tracking system needs, and no names.
+const EDIBLE_HOLD_TEXT = 'Edible packages are not sent to the state yet. Their state unit is not set up.';
 function queueSale(o) {
+  const hasEdible = (o.items || []).some(i => i.unit === 'each');
   complianceQueue.push({
-    id: nextQueueId++, kind: 'sale', orderId: o.id, storeId: o.storeId, status: 'waiting', attempts: 0, lastError: null,
+    id: nextQueueId++, kind: 'sale', orderId: o.id, storeId: o.storeId, status: hasEdible ? 'held' : 'waiting', attempts: 0, lastError: hasEdible ? EDIBLE_HOLD_TEXT : null,
     createdAt: new Date().toISOString(),
     sale: {
       date: dayOf(o.completedAt || o.createdAt), total: o.total, paymentMethod: o.paymentMethod,
@@ -890,7 +892,7 @@ function queueSale(o) {
 async function sendOne(item) {
   // Edible packages have no state unit mapped yet. Hold the sale rather than send packages as grams.
   if (((item.sale && item.sale.lines) || []).some(l => l.unit === 'each')) {
-    item.status = 'held'; item.lastError = 'Edible packages are not sent to the state yet. Their state unit is not set up.';
+    item.status = 'held'; item.lastError = EDIBLE_HOLD_TEXT;
     return { status: 'held', error: item.lastError };
   }
   const st = storeById(item.storeId);
