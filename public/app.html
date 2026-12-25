@@ -1604,7 +1604,7 @@
     const waiting = all.filter(isOpenPickup).sort((a, b) => (due(a) - due(b)) || (a.spotNumber - b.spotNumber));
     $('queue').innerHTML = waiting.length ? waiting.map(o => {
       const stall = o.parkingSpot;
-      const num = stall ? `<div class="spot-num">${stall}</div>` : '';
+      const num = stall ? `<div class="spot-num">${stall}</div>` : (o.fulfilment !== 'delivery' && o.pickupType === 'curbside' ? '<p class="spot-order" style="margin:0 0 .4rem;color:#6b7280;">Not parked yet</p>' : '');
       const what = (o.items || []).map(i => i.strain).filter(Boolean).join(', ') || 'Walk-up';
       let button = '';
       if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') button = `<button class="btn huge" onclick="dispatch(${o.id})">Send it out</button>`;
