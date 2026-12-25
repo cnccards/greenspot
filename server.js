@@ -3861,6 +3861,8 @@ function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
   res.status(err && err.status ? err.status : 500).json({ error: err && err.status && err.status < 500 ? err.message : 'Something went wrong on our side. Try again. If it keeps happening, tell Green Spot support.' });
 }
+// Unknown API address: answer in the same JSON shape as every other error, not an HTML page.
+app.use('/api', (req, res) => res.status(404).json({ error: 'That address is not part of the Green Spot server.' }));
 app.use(errorHandler);
 process.on('unhandledRejection', err => console.error('[unhandled]', err && err.message ? err.message : err));
 
