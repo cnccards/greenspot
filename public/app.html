@@ -1446,6 +1446,7 @@
       document.body.appendChild(wrap);
       const input = wrap.querySelector('#askInput');
       input.value = opts.initial || '';
+      if (opts.secret) { input.type = 'password'; input.autocomplete = 'new-password'; }
       input.placeholder = opts.placeholder || '';
       const done = v => { wrap.remove(); resolve(v); };
       wrap.querySelector('#askCancel').onclick = () => done(null);
@@ -1745,20 +1746,20 @@
       const parts = order.paymentPlan.map(p => ({ method: p.method, amount: p.amount }));
       for (const part of parts) {
         if (part.method === 'cash') continue;
-        const code = window.prompt(`Approval code for the ${part.method === 'ach' ? 'bank' : 'card'} part, from the terminal or bank. Never type card or account numbers here.`);
+        const code = await askText('Approval code', `Approval code for the ${part.method === 'ach' ? 'bank' : 'card'} part, from the terminal or bank. Never type card or account numbers here.`, { min: 1, max: 40 });
         if (!code || !code.trim()) { toast('Enter every approval code to finish this pickup', true); return; }
         part.approvalCode = code.trim();
       }
       body.splits = parts;
     } else if (method !== 'cash') {
-      const code = window.prompt(`Approval code for this ${method === 'ach' ? 'bank' : 'card'} payment, from the terminal or bank. Never type card or account numbers here.`);
+      const code = await askText('Approval code', `Approval code for this ${method === 'ach' ? 'bank' : 'card'} payment, from the terminal or bank. Never type card or account numbers here.`, { min: 1, max: 40 });
       if (!code || !code.trim()) { toast('Enter the approval code to finish this pickup', true); return; }
       body.payment = { approvalCode: code.trim() };
       body.paymentMethod = method;
     }
     if (order && order.saleType === 'medical') {
       const last4 = order.medical && order.medical.registryLast4;
-      const typed = window.prompt('Medical order. Type the last four characters of the registry ID on the certification to match it.');
+      const typed = await askText('Medical order', 'Type the last four characters of the registry ID on the certification to match it.', { min: 1, max: 20 });
       if (typed !== last4) { toast('Those characters do not match this order', true); return; }
       if (!window.confirm('Did you check this registry ID in the state dispensing system?')) { toast('Check the registry ID in the state system before handover', true); return; }
       body.registryLast4 = typed;
@@ -1773,9 +1774,9 @@
     loadQueue();
   }
   async function dispatch(id) {
-    const driver = (prompt('Driver name for this order:') || '').trim();
+    const driver = (await askText('Send it out', 'Driver name for this order:', { min: 1, max: 80 }) || '').trim();
     if (!driver) { toast('Enter the driver name to send the order out', true); return; }
-    const driverId = (prompt('Driver employee ID (from their delivery badge):') || '').trim();
+    const driverId = (await askText('Send it out', 'Driver employee ID (from their delivery badge):', { min: 1, max: 40 }) || '').trim();
     if (!driverId) { toast('Enter the driver employee ID to send the order out', true); return; }
     if (!confirm('Confirm before the order leaves: the vehicle carries no more than $5,000 of product (Michigan rule). Continue?')) return;
     const r = await api(`/api/v1/orders/${id}/dispatch`, { method: 'POST', body: JSON.stringify({ driver, driverId, vehicleChecked: true }) });
@@ -2412,7 +2413,7 @@
     loadProducts();
   }
   async function markCardRefund(id) {
-    const code = window.prompt('Enter the approval code the terminal printed for this refund. Never enter card numbers.');
+    const code = await askText('Card refund', 'Enter the approval code the terminal printed for this refund. Never enter card numbers.', { min: 1, max: 40 });
     if (!code) return;
     const r = await api(`/api/v1/returns/${id}/card-refund`, { method: 'PUT', body: JSON.stringify({ approvalCode: code.trim() }) });
     if (!r.ok) { toast(errText(r), true); return; }
@@ -2540,7 +2541,7 @@
   }
   // Owner-assisted reset: the owner sets a new starting password and tells the person in person.
   async function resetPassword(id, name) {
-    const pw = window.prompt(`New password for ${name} (8 characters or more). Tell them in person.`);
+    const pw = await askText('Reset password', `New password for ${name} (8 characters or more). Tell them in person.`, { min: 8, max: 128, secret: true });
     if (pw === null) return;
     const r = await api('/api/v1/staff/' + id, { method: 'PUT', body: JSON.stringify({ password: pw }) });
     toast(r.ok ? 'Password changed. They will need to sign in again with the new one.' : errText(r), !r.ok);
