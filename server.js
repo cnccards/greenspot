@@ -3118,7 +3118,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
   if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
   untestedLots.forEach(l => attention.push({ kind: 'lab', severity: 'high', text: `${l.strain} lab result: ${l.labResult}` }));
-  stores.filter(st => !salesOpen(st)).forEach(st => attention.push({
+  stores.filter(st => canSeeStore(req, st.id) && !salesOpen(st)).forEach(st => attention.push({
     kind: 'store', severity: 'high', text: `Set the state for ${st.name} in Settings. Tax, age and online rules depend on it.`,
   }));
   if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });
@@ -3130,7 +3130,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
     lowStock,
     storage: storageStatus().storage,
     company: company ? company.name : null,
-    stores: stores.map(publicStore),
+    stores: stores.filter(st => canSeeStore(req, st.id)).map(publicStore),
     scope: scopeStore(req) || 'all',
     dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
   });
@@ -3778,14 +3778,25 @@ if (isDemoMode()) {
     const isoOrders = await call('GET', '/api/v1/orders', undefined, { token: isoTok });
     const isoCustomers = await call('GET', '/api/v1/customers', undefined, { token: isoTok });
     const isoStores = await call('GET', '/api/v1/stores', undefined, { token: isoTok });
+    const isoDash = await call('GET', '/api/v1/dashboard', undefined, { token: isoTok });
     const allOrders = await call('GET', '/api/v1/orders', undefined, { admin: true });
     if (isoOrders.status !== 200 || isoCustomers.status !== 200 || isoStores.status !== 200) return failed("A second store cannot see the sample store's data", isoOrders);
     const leakedOrders = isoOrders.data.filter(o => (o.storeId || sampleStore) !== twoId).length;
     const leakedCustomers = isoCustomers.data.filter(c => c.storeId !== twoId).length;
-    const seesOtherStores = isoStores.data.some(x => x.id !== twoId);
+    const seesOtherStores = isoStores.data.some(x => x.id !== twoId) || ((isoDash.data && isoDash.data.stores) || []).some(x => x.id !== twoId);
     const ownerSees = (allOrders.data || []).filter(o => (o.storeId || sampleStore) === sampleStore).length;
     if (leakedOrders || leakedCustomers || seesOtherStores || ownerSees === 0) return failed("A second store cannot see the sample store's data", { data: { error: `Leak check: orders ${leakedOrders}, customers ${leakedCustomers}, other stores ${seesOtherStores}, control ${ownerSees}` } });
     passed("A second store cannot see the sample store's data", `Store two's login sees 0 orders, 0 customers, and only its own store. The owner sees ${ownerSees} sample orders.`);
+
+    // Roles: a cashier can sell, but the compliance records need the reports permission.
+    const cashierRecords = await call('GET', '/api/v1/compliance/records/verify', undefined, { token: isoTok });
+    if (cashierRecords.status !== 403) return failed('A cashier cannot open the state records', cashierRecords);
+    passed('A cashier cannot open the state records', 'Cashier login refused (403). Sales and pickups only.');
+
+    // The state record is a tamper-evident chain: each entry is linked to the one before it.
+    const chainOk = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });
+    if (chainOk.status !== 200 || !chainOk.data || chainOk.data.ok !== true) return failed('The state record chain checks out', chainOk);
+    passed('The state record chain checks out', `${chainOk.data.records} entries link back in order. Any edit breaks the chain.`);
 
     const note = await call('GET', '/api/note');
     passed('The thank-you note is ready', note.data ? note.data.text : '');
