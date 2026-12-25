@@ -3641,6 +3641,14 @@ if (isDemoMode()) {
     }
   }
 
+  // Start over, when no sandbox is running: put back the sample records, so the demo starts clean again.
+  // With the sandbox on, the sandbox answers this route itself, so this only runs without it.
+  app.post('/demo/reset', (req, res) => {
+    if (sandboxEnabled()) return res.status(404).json({ error: 'Not found' });
+    loadDemoRecords();
+    res.json({ ok: true });
+  });
+
   // Demo only. Signs a visitor straight into the sample store's real screens: the owner app, the customer shop, and the grower portal.
   // All of the accounts are fake and are created on first use.
   app.post('/api/demo/sessions', asyncRoute(async (req, res) => {
