@@ -981,6 +981,11 @@
   const money = n => '$' + (Math.round(Number(n || 0) * 100) / 100).toFixed(2);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   const UNIT_G = 3.5;
+  // Edibles are counted in packages. Everything else is counted in grams.
+  const isEachLot = p => !!p && p.unit === 'each';
+  const unitNeed = p => (isEachLot(p) ? 1 : UNIT_G);
+  const qtyLabel = p => (isEachLot(p) ? `${p.quantity} packages` : `${p.quantity} g`);
+  const isLowLot = p => p.quantity < (isEachLot(p) ? 10 : 200);
   const STATUS_TEXT = {
     not_configured: 'Not configured',
     saved_unverified: 'Saved. Not verified. No live connection yet.',
@@ -1287,8 +1292,8 @@
   }
   function lotState(p) {
     if (p.labResult && p.labResult !== 'Pass') return { ok: false, why: `Lab: ${p.labResult}` };
-    if (p.quantity < UNIT_G) return { ok: false, why: 'Out of stock' };
-    return { ok: true, why: `${p.thc == null || p.thc === '' ? 'THC not entered' : p.thc + '% THC'} · ${p.quantity} g` };
+    if (p.quantity < unitNeed(p)) return { ok: false, why: 'Out of stock' };
+    return { ok: true, why: `${isEachLot(p) ? (p.mgPerPiece + ' mg THC per piece') : (p.thc == null || p.thc === '' ? 'THC not entered' : p.thc + '% THC')} · ${qtyLabel(p)}` };
   }
   function renderProducts() {
     const q = val('regSearch').trim().toLowerCase();
@@ -1309,7 +1314,7 @@
     const p = PRODUCTS.find(x => x.sku === sku); if (!p) return;
     const line = CART.find(l => l.sku === sku);
     const next = (line ? line.qty : 0) + 1;
-    if (next * UNIT_G > p.quantity) { toast('Not enough ' + p.strain + ' in stock', true); return; }
+    if (next * unitNeed(p) > p.quantity) { toast('Not enough ' + p.strain + ' in stock', true); return; }
     if (line) line.qty++; else CART.push({ sku, strain: p.strain, price: p.price, qty: 1 });
     renderProducts(); renderCart();
   }
@@ -1583,7 +1588,7 @@
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>
-        ${o.items.map(i => `${esc(i.strain)} · ${i.grams} g  ${money(i.price)}${i.discount ? `  <span style="color:#166534">−${money(i.discount)}</span>` : ''}`).join('<br>')}
+        ${o.items.map(i => `${esc(i.strain)} · ${isEachLot(i) ? i.grams + ' pkg' : i.grams + ' g'}  ${money(i.price)}${i.discount ? `  <span style="color:#166534">−${money(i.discount)}</span>` : ''}`).join('<br>')}
         <br>Subtotal ${money(o.subtotal)}${o.discount ? ` · Discount −${money(o.discount)}` : ''} · Tax ${money(o.tax)}${o.taxRateVerified ? '' : ' (placeholder rate)'}
         <br><b>Total ${money(o.total)}</b> · ${esc(PAY_LABEL[o.paymentMethod])}${o.change !== undefined && o.change !== null ? `<br><b>Change due ${money(o.change)}</b>` : ''}
       </div>
@@ -1914,7 +1919,7 @@
         <td><b>${esc(p.strain)}</b><div class="unit">${esc(p.category || '')}</div></td>
         <td><span class="mono">${esc(p.sku || '')}</span><div class="unit">${esc(p.batchId || '')}</div></td>
         <td class="num">${p.thc == null ? '—' : esc(p.thc) + '%'}</td>
-        <td class="num"><b>${p.quantity} g</b>${p.quantity < 200 ? ' <span class="tag fail">Low</span>' : ''}</td>
+        <td class="num"><b>${qtyLabel(p)}</b>${isLowLot(p) ? ' <span class="tag fail">Low</span>' : ''}</td>
         <td class="num">${money(p.price)}</td>
         <td>${labTag(p.labResult)}</td>
         <td>${esc(p.location || '—')}</td>
@@ -2501,8 +2506,8 @@
     const lots = inv.ok ? inv.data : [];
     const specials = lots.filter(l => (l.notes || '').includes('special'));
     $('deals').innerHTML = specials.length ? specials.map(l => `<li class="item"><span class="dot ok"></span><div><div class="t">${esc(l.strain)}</div><div class="s">${esc(l.notes)} · ${l.quantity} g</div></div></li>`).join('') : '<li class="empty"><b>No specials running</b>Mark a lot as a special to feature it.</li>';
-    const low = lots.filter(l => l.quantity < 200);
-    $('alerts').innerHTML = low.length ? low.map(l => `<li class="item"><span class="dot high"></span><div><div class="t">${esc(l.strain)} is low</div><div class="s">${l.quantity} g left</div></div></li>`).join('') : '<li class="empty"><b>Stock looks healthy</b>No lots below 200 g.</li>';
+    const low = lots.filter(isLowLot);
+    $('alerts').innerHTML = low.length ? low.map(l => `<li class="item"><span class="dot high"></span><div><div class="t">${esc(l.strain)} is low</div><div class="s">${qtyLabel(l)} left</div></div></li>`).join('') : '<li class="empty"><b>Stock looks healthy</b>No lots below 200 g.</li>';
   }
 
   // ---------- settings ----------
