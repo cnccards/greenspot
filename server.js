@@ -316,7 +316,7 @@ function requireAdmin(req, res, next) {
 function requirePerm(permission) {
   return (req, res, next) => {
     if (hasPermission(req.staff && req.staff.permissions, permission)) return next();
-    return res.status(403).json({ error: `Your login cannot do this: ${PERMISSIONS[permission]}. Ask an owner to change your role.` });
+    return res.status(403).json({ error: `Your login cannot do this: ${PERMISSIONS[permission]}. A store manager or the owner has to do it.` });
   };
 }
 
@@ -1051,7 +1051,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
 
 // Returns: refunds part or all of a completed sale. Product is NOT put back on the shelf: returned cannabis needs
 // compliance sign-off first, so the record says restocked: false. Cash refunds come out of the day's drawer.
-app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('sell'), (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('refunds'), (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Sale not found' });
   if (featureOn(o.storeId, 'stateTracking')) return res.status(409).json({ error: 'Returns are not recorded for state reporting yet. Handle this return in your state system.' });
@@ -1070,7 +1070,7 @@ app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('sell'), (
 });
 
 // A card refund is done on the store's terminal. Staff record the refund's approval code here once it is done.
-app.put('/api/v1/returns/:id(\\d+)/card-refund', requireAdmin, requirePerm('sell'), (req, res) => {
+app.put('/api/v1/returns/:id(\\d+)/card-refund', requireAdmin, requirePerm('refunds'), (req, res) => {
   const r = saleReturns.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!r) return res.status(404).json({ error: 'Return not found' });
   if (r.refundMethod !== 'card') return res.status(409).json({ error: 'This refund was made in cash. Nothing to record on the terminal.' });
@@ -1086,7 +1086,7 @@ app.put('/api/v1/returns/:id(\\d+)/card-refund', requireAdmin, requirePerm('sell
   res.json(r);
 });
 
-app.get('/api/v1/returns', requireAdmin, requirePerm('sell'), (req, res) => {
+app.get('/api/v1/returns', requireAdmin, requirePerm('refunds'), (req, res) => {
   const sid = resolveStore(req) || defaultStoreId();
   if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
   res.json(saleReturns.filter(r => r.storeId === sid).slice().reverse());
@@ -1169,7 +1169,7 @@ function assistantContext(req) {
 // Stores that report to the state system cannot void yet: void reporting is not built, so the void is refused.
 const sameDay = (iso, now = new Date()) => dayOf(iso) === dayOf(now);
 
-app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('sell'), (req, res) => {
+app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Sale not found' });
   if (o.status !== 'completed') return res.status(409).json({ error: 'Only a completed sale can be voided' });
@@ -3791,7 +3791,9 @@ if (isDemoMode()) {
     // Roles: a cashier can sell, but the compliance records need the reports permission.
     const cashierRecords = await call('GET', '/api/v1/compliance/records/verify', undefined, { token: isoTok });
     if (cashierRecords.status !== 403) return failed('A cashier cannot open the state records', cashierRecords);
-    passed('A cashier cannot open the state records', 'Cashier login refused (403). Sales and pickups only.');
+    const cashierVoid = await call('POST', '/api/v1/orders/1/void', { reason: 'demo' }, { token: isoTok });
+    if (cashierVoid.status !== 403) return failed('A cashier cannot void a sale', cashierVoid);
+    passed('A cashier cannot open the state records or void a sale', 'Cashier login refused (403). Sales and pickups only; a manager or the owner approves voids and returns.');
 
     // The state record is a tamper-evident chain: each entry is linked to the one before it.
     const chainOk = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });

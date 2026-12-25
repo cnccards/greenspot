@@ -1044,7 +1044,7 @@
       $('lockErr').textContent = 'Cannot reach the server.';
     }
   }
-  function showApp() { $('lock').hidden = true; $('app').hidden = false; loadStoreList().then(boot); }
+  function showApp() { $('lock').hidden = true; $('app').hidden = false; loadStoreList().then(boot); if (document.getElementById('demoBanner')) setTimeout(() => { if (token()) startDemoTour(); }, 800); }
   async function forgotPassword(e) {
     e.preventDefault();
     const email = $('loginEmail').value.trim();
@@ -2605,6 +2605,7 @@
     { view: 'compliance', title: 'Records you can trust', text: 'Every sale, return, and change is written to a record that cannot be edited without showing. Inspectors can download it.' },
   ];
   function startDemoTour() {
+    if (document.getElementById('demoTour')) return; // one tour at a time
     let i = 0;
     const box = document.createElement('div');
     box.id = 'demoTour';
@@ -2642,7 +2643,8 @@
     document.body.appendChild(box);
     show();
   }
-  if (document.getElementById('demoBanner')) setTimeout(startDemoTour, 800);
+  // The tour walks the app, so it starts only once someone is signed in; on the sign-in screen it would fire data calls with no login.
+  if (document.getElementById('demoBanner')) setTimeout(() => { if (token() && !$('app').hidden) startDemoTour(); }, 800);
   fetch('/api/v1/setup/status').then(r => r.json()).then(s => { if (!s.setUp) location.replace('/setup.html'); }).catch(() => {});
 </script>
 </body>

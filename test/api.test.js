@@ -621,6 +621,8 @@ test('a staff login limited to one store cannot sell in, or see figures for, ano
   const dash = await json('GET', '/api/v1/dashboard', undefined, t);
   assert.strictEqual(dash.status, 200);
   assert.deepStrictEqual(dash.body.stores.map(x => x.id), [uptown.id], 'a one-store login sees only its own store on the dashboard');
+  const voidTry = await json('POST', '/api/v1/orders/' + right.body.id + '/void', { reason: 'test' }, t);
+  assert.strictEqual(voidTry.status, 403, 'a cashier cannot void a sale');
   const sales = await json('GET', '/api/v1/reports/sales', undefined, bearer((await json('POST', '/api/v1/session/login', { email: 'morgan@acme.example', password: 'morgan-password-1' })).body.token));
   assert.ok(sales.body.rows.length >= 0);
   const denied = await json('GET', '/api/v1/reports/sales', undefined, t);
