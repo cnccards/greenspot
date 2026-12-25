@@ -46,6 +46,15 @@
   .tools input, .tools select { background:var(--card); color:#f1f7f2; border:1px solid var(--line); border-radius:12px; padding:.55rem .7rem; font-size:.95rem; }
   .tools input { flex:1; min-width:0; }
   @media (max-width:420px) { .deals { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; grid-template-columns:none; padding:.8rem 1.1rem; -webkit-overflow-scrolling:touch; } .deal { flex:0 0 78%; scroll-snap-align:start; min-height:0; } .tools { flex-wrap:wrap; } .tools input { flex:1 1 100%; } .tools select { flex:1 1 calc(50% - .3rem); min-width:0; } }
+  .agegate { position: fixed; inset: 0; background: rgba(20,30,25,.86); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
+  .agegate[hidden] { display: none; }
+  .agegate .box { background: #fff; color: var(--ink); border-radius: 16px; max-width: 380px; width: 100%; padding: 1.4rem; text-align: center; }
+  .agegate h2 { margin: 0 0 .5rem; font-size: 1.3rem; }
+  .agegate p { color: var(--muted); margin: 0 0 1rem; font-size: .95rem; }
+  .agegate .row { display: flex; gap: .6rem; justify-content: center; }
+  .agegate button { border-radius: 999px; padding: .6rem 1.2rem; font-weight: 700; border: 0; cursor: pointer; font-size: 1rem; }
+  .agegate .yes { background: var(--green, #24503c); color: #fff; }
+  .agegate .no { background: #e6ebe6; color: var(--ink); }
 </style>
 </head>
 <body>
@@ -58,6 +67,17 @@
   </span>
 </header>
 
+<div class="agegate" id="ageGate" role="dialog" aria-modal="true" aria-labelledby="ageTitle" hidden>
+  <div class="box">
+    <h2 id="ageTitle">Are you 21 or older?</h2>
+    <p>Adult-use cannabis is sold only to adults 21 and over. Your answer is kept for this browser session only.</p>
+    <div class="row">
+      <button class="yes" id="ageYes" type="button">Yes, I am 21+</button>
+      <button class="no" id="ageNo" type="button">No</button>
+    </div>
+    <p id="ageNote" style="margin:.8rem 0 0;color:#8a3b2e;" hidden>Sorry, this shop is for adults 21 and over only.</p>
+  </div>
+</div>
 <section class="hero">
   <h1 id="heroTitle">Pickup today</h1>
   <p id="heroSub">Sample menu. Every product is for demonstration only.</p>
@@ -220,6 +240,24 @@
   (async () => {
     await loadLive();
     renderDeals(); renderCats(); renderGrid();
+  })();
+</script>
+<script>
+  // Age check for the public shop. One answer per browser session. A "No" blocks the shop; nothing is stored about the person.
+  (function () {
+    const gate = document.getElementById('ageGate');
+    const key = 'gsAgeOk';
+    let ok = false; try { ok = sessionStorage.getItem(key) === 'yes'; } catch (e) {}
+    if (ok) return;
+    gate.hidden = false;
+    document.getElementById('ageYes').addEventListener('click', () => {
+      try { sessionStorage.setItem(key, 'yes'); } catch (e) {}
+      gate.hidden = true;
+    });
+    document.getElementById('ageNo').addEventListener('click', () => {
+      document.getElementById('ageNote').hidden = false;
+      document.querySelectorAll('.agegate button').forEach(b => b.disabled = true);
+    });
   })();
 </script>
 </body>
