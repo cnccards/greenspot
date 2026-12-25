@@ -427,7 +427,7 @@
     if (delivery) {
       $('confirmNote').textContent = 'Your order is in. Have your photo ID ready when it arrives.';
     } else if (r.data.hereUrl && r.data.email !== 'sent') {
-      $('confirmNote').innerHTML = 'Email is not on yet. When you park, open this and tap the stall.<br><a href="' + r.data.hereUrl + '">I\'m here</a>';
+      $('confirmNote').innerHTML = 'When you park, open this page and tap the button below so staff can bring your order out.<br><a class="btn" style="display:block; text-align:center; margin-top:.8rem;" href="' + r.data.hereUrl + '">I\'m here</a>';
     } else {
       $('confirmNote').textContent = r.data.note
         ? r.data.note + ' Check your email. When you park, tap I\'m here.'
