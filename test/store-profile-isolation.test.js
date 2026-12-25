@@ -50,3 +50,26 @@ test('a store manager reads only their own store profile and cannot change store
   const oneAfter = await call('GET', '/api/v1/store', undefined, admin);
   assert.strictEqual(oneAfter.body.profile.name, 'Store One Original', 'store one profile must not be changed by store two edits');
 });
+
+test('a store-limited login cannot write into another store, even by leaving the store out', async () => {
+  const one = (await call('GET', '/api/v1/stores', undefined, admin)).body[0];
+  const made = await call('POST', '/api/v1/stores', { name: 'Store Three', state: 'MI' });
+  assert.strictEqual(made.status, 201, made.text);
+  const three = made.body.id;
+  const pw = 'three-manager-pass-1';
+  assert.strictEqual((await call('POST', '/api/v1/staff', { name: 'Three Manager', email: 'three-mgr@example.com', password: pw, role: 'manager', storeIds: [three] })).status, 201);
+  const login = await call('POST', '/api/v1/session/login', { email: 'three-mgr@example.com', password: pw });
+  const t = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const before = (await call('GET', `/api/v1/inventory?storeId=${one.id}`, undefined, admin)).body.length;
+
+  // Naming store one is refused.
+  const named = await call('POST', '/api/grower/lots', { strain: 'Intruder Kush', quantity: 50, price: 9, storeId: one.id }, t);
+  assert.strictEqual(named.status, 403, named.text);
+  // Leaving the store out must not fall back to store one either.
+  const unnamed = await call('POST', '/api/grower/lots', { strain: 'Intruder Kush', quantity: 50, price: 9 }, t);
+  assert.ok(unnamed.status === 200 || unnamed.status === 403, unnamed.text);
+  if (unnamed.status === 200) assert.strictEqual(unnamed.body.storeId, three, 'an unnamed write lands in the caller\'s own store');
+
+  const after = (await call('GET', `/api/v1/inventory?storeId=${one.id}`, undefined, admin)).body.length;
+  assert.strictEqual(after, before, 'store one stock is unchanged');
+});

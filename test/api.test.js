@@ -615,7 +615,7 @@ test('a staff login limited to one store cannot sell in, or see figures for, ano
   assert.strictEqual(made.status, 201);
   const t = bearer((await json('POST', '/api/v1/session/login', { email: 'uptown@acme.example', password: 'uptown-password-1' })).body.token);
   const wrong = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: downtown.id, items: [{ sku: 'OG-002', grams: 3.5 }], paymentMethod: 'cash' }, t);
-  assert.strictEqual(wrong.status, 400);
+  assert.strictEqual(wrong.status, 403, 'a login cannot sell in a store it is not allowed to use');
   const right = await json('POST', '/api/v1/checkout', { idScan: ID_CARD, storeId: uptown.id, items: [{ sku: 'UP-1', grams: 3.5 }], paymentMethod: 'cash' }, t);
   assert.strictEqual(right.status, 200);
   const dash = await json('GET', '/api/v1/dashboard', undefined, t);

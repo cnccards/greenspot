@@ -78,6 +78,18 @@ app.use(cors());
 const sandbox = createSandbox();
 app.use(sandbox.middleware);
 app.use(express.json());
+
+// A store-limited login can only name stores it is allowed to use. Refusing here means no route can fall back
+// to the first store and write into it. Owners, shoppers and public routes are not affected.
+app.use('/api', (req, res, next) => {
+  const raw = (req.body && req.body.storeId) || (req.query && req.query.storeId) || req.get('X-Store-Id');
+  if (!raw) return next();
+  const member = staffFromToken(bearerOf(req));
+  if (!member || !member.storeIds) return next();
+  const st = storeById(raw);
+  if (st && member.storeIds.includes(st.id)) return next();
+  return res.status(403).json({ error: 'Your login cannot use that store.' });
+});
 const uptime = createUptime();
 let uptimeDays = createUptimeHistory();
 setInterval(() => uptimeDays.beat(), 60000).unref();
@@ -1140,7 +1152,8 @@ app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
 // Replace with rolling purchase history and a real ID verification provider.
 app.post('/api/v1/compliance/check', requireAdmin, (req, res) => {
   const { customerId, items } = req.body || {};
-  const customer = customers.find(c => c.id == customerId);
+  // Only this caller's customers count, so a customer id from another store reads as not found.
+  const customer = customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId()));
   const totalGrams = (items || []).length * DEFAULT_UNIT_GRAMS;
   const limit = 28;
   res.json({
@@ -3649,7 +3662,7 @@ if (isDemoMode()) {
       if (opts.admin) headers['X-Admin-Token'] = process.env.ADMIN_TOKEN;
       if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
       // The walkthrough runs in the sample store unless a call names another store.
-      if (!headers['X-Store-Id']) headers['X-Store-Id'] = String(defaultStoreId());
+      if (!headers['X-Store-Id'] && !opts.noStore) headers['X-Store-Id'] = String(defaultStoreId());
       const r = await fetch(`http://127.0.0.1:${req.socket.localPort}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
       let data = null;
       try { data = await r.json(); } catch (e) { data = null; }
@@ -3799,10 +3812,10 @@ if (isDemoMode()) {
     const iso = await call('POST', '/api/v1/session/login', { email: ISO_EMAIL, password: ISO_PASS });
     if (iso.status !== 200) return failed('The second store login signs in', iso);
     const isoTok = iso.data.token;
-    const isoOrders = await call('GET', '/api/v1/orders', undefined, { token: isoTok });
-    const isoCustomers = await call('GET', '/api/v1/customers', undefined, { token: isoTok });
-    const isoStores = await call('GET', '/api/v1/stores', undefined, { token: isoTok });
-    const isoDash = await call('GET', '/api/v1/dashboard', undefined, { token: isoTok });
+    const isoOrders = await call('GET', '/api/v1/orders', undefined, { token: isoTok, noStore: true });
+    const isoCustomers = await call('GET', '/api/v1/customers', undefined, { token: isoTok, noStore: true });
+    const isoStores = await call('GET', '/api/v1/stores', undefined, { token: isoTok, noStore: true });
+    const isoDash = await call('GET', '/api/v1/dashboard', undefined, { token: isoTok, noStore: true });
     const allOrders = await call('GET', '/api/v1/orders', undefined, { admin: true });
     if (isoOrders.status !== 200 || isoCustomers.status !== 200 || isoStores.status !== 200) return failed("A second store cannot see the sample store's data", isoOrders);
     const leakedOrders = isoOrders.data.filter(o => (o.storeId || sampleStore) !== twoId).length;
@@ -3813,9 +3826,9 @@ if (isDemoMode()) {
     passed("A second store cannot see the sample store's data", `Store two's login sees 0 orders, 0 customers, and only its own store. The owner sees ${ownerSees} sample orders.`);
 
     // Roles: a cashier can sell, but the compliance records need the reports permission.
-    const cashierRecords = await call('GET', '/api/v1/compliance/records/verify', undefined, { token: isoTok });
+    const cashierRecords = await call('GET', '/api/v1/compliance/records/verify', undefined, { token: isoTok, noStore: true });
     if (cashierRecords.status !== 403) return failed('A cashier cannot open the state records', cashierRecords);
-    const cashierVoid = await call('POST', '/api/v1/orders/1/void', { reason: 'demo' }, { token: isoTok });
+    const cashierVoid = await call('POST', '/api/v1/orders/1/void', { reason: 'demo' }, { token: isoTok, noStore: true });
     if (cashierVoid.status !== 403) return failed('A cashier cannot void a sale', cashierVoid);
     passed('A cashier cannot open the state records or void a sale', 'Cashier login refused (403). Sales and pickups only; a manager or the owner approves voids and returns.');
 
