@@ -3808,6 +3808,9 @@ if (isDemoMode()) {
     const minor = await call('POST', '/api/v1/checkout', { idScan: minorId, items: [{ sku: 'BD-001', grams: 1 }], paymentMethod: 'cash' }, { admin: true });
     if (minor.status === 400 && /21|under/i.test((minor.data && minor.data.error) || '')) passed('A customer under 21 is refused at the counter', minor.data.error);
     else return failed('A customer under 21 is refused at the counter', minor);
+    const overLimit = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'BD-001', grams: 99999 }], paymentMethod: 'cash' }, { admin: true });
+    if (overLimit.status === 409 && /limit/i.test((overLimit.data && overLimit.data.error) || '')) passed('A sale over the per-visit limit is refused', overLimit.data.error);
+    else return failed('A sale over the per-visit limit is refused', overLimit);
     const chain = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });
     if (chain.status !== 200 || !chain.data || chain.data.ok !== true) return failed('Every state record checks out (tamper check)', chain);
     passed('Every state record checks out (tamper check)', `${chain.data.records} records checked. Any edit to an old record would show here.`);

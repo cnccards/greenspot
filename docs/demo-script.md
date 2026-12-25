@@ -2,7 +2,7 @@
 
 Use the live demo at `/demo.html`. The sample store is fake, and nothing is sent or charged. Before the call, run **Start over with fresh sample sessions** so the numbers start clean.
 
-The automatic walkthrough (`Run the automatic demo`) runs the 24 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
+The automatic walkthrough (`Run the automatic demo`) runs the 25 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
 
 ## 1. The grower posts a lot (about 30 seconds)
 Say: "A grower posts product. The store doesn't have to take it."
@@ -38,8 +38,8 @@ Say: "A second store is set up. Its login can't see this store's orders or custo
 Show: the result. The second store sees 0 orders and 0 customers.
 
 ## 9. The rules stop a bad sale (about 30 seconds)
-Say: "The system won't let staff sell to someone under 21, and it keeps proof that every record is unchanged."
-Show: the walkthrough's sale to a customer whose ID shows a 2012 birth date is refused with the age message. Then the record check: every state record is in order, and the count of records is shown.
+Say: "The system won't let staff sell to someone under 21, won't let one visit go over the state limit, and keeps proof that every record is unchanged."
+Show: the walkthrough's sale to a customer whose ID shows a 2012 birth date is refused with the age message, and a sale of 99 kg is refused for going over the per-visit limit. Then the record check: every state record is in order, and the count of records is shown.
 
 ## What a store owner checks, and where the demo answers it
 - **Can my staff see or change what they shouldn't?** The cashier and record checks at the end of the walkthrough: a cashier login can sell, but is refused the state records and voids. A manager or the owner approves voids and returns. Roles are set per person, and each store login sees only its own store (section 8).
