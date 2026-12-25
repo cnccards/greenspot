@@ -1567,7 +1567,8 @@
     const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
     if (r.ok) SALE_KEY = null; // a finished sale gets a new key next time
     if (!r.ok) {
-      $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}</div>`;
+      const storeMissing = /Choose which store/.test(errText(r));
+      $('receipt').innerHTML = `<div class="note-box warn">Sale not completed: ${esc(errText(r))}${storeMissing ? '. Pick the store in the store box at the top of the screen, then try again.' : ''}</div>`;
       renderCart();
       return;
     }
