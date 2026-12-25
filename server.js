@@ -144,7 +144,7 @@ let lastSaveError = null;
 
 function snapshot() {
   return {
-    inventory, customers, orders, campaigns, offerLog, discounts, accounts, sessions,
+    inventory, customers, giftCards, orders, campaigns, offerLog, discounts, accounts, sessions,
     company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, saleReturns, growers, growerLogins, growerSessions, growerInvites, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId, nextReturnId },
   };
@@ -154,6 +154,7 @@ function restore(s) {
   inventory = s.inventory || [];
   purchaseOrders = s.purchaseOrders || [];
   customers = s.customers || [];
+  giftCards = s.giftCards || [];
   orders = s.orders || [];
   campaigns = s.campaigns || [];
   offerLog = s.offerLog || [];
@@ -359,6 +360,7 @@ const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or
 let inventory = [];
 let purchaseOrders = [];
 let customers = [];
+let giftCards = [];
 let orders = [];
 let campaigns = [];
 let offerLog = [];
@@ -950,8 +952,13 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     }
     splitParts = n.parts;
   }
-  const method = splitParts ? 'split' : (paymentMethod || 'cash');
-  if (!splitParts) {
+  // A gift card pays the whole sale. It cannot be split with another method yet.
+  const giftCodeIn = typeof (req.body || {}).giftCardCode === 'string' ? req.body.giftCardCode.trim().toUpperCase() : '';
+  const giftCard = giftCodeIn ? giftCards.find(g => g.code === giftCodeIn && g.storeId === sid) : null;
+  if (giftCodeIn && !giftCard) return res.status(400).json({ error: 'That gift card was not found at this store.' });
+  if (giftCard && splitParts) return res.status(400).json({ error: 'A gift card pays the whole sale. Remove the split, or pay the rest another way later.' });
+  const method = giftCard ? 'gift_card' : (splitParts ? 'split' : (paymentMethod || 'cash'));
+  if (!splitParts && !giftCard) {
     if (!PAYMENT_METHODS.includes(method)) {
       return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
     }
@@ -1014,7 +1021,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
 
   // Approve a single card or bank payment only now: every check that can refuse the sale has passed, so a declined
   // approval is the only reason to stop, and an approved payment always has a sale behind it.
-  const paid = splitParts ? null : payChosen(store, { method, payment: (req.body || {}).payment });
+  const paid = splitParts ? null : (giftCard ? { ok: true, processor: 'gift_card', live: false, status: 'applied', ref: 'gift card' } : payChosen(store, { method, payment: (req.body || {}).payment }));
   if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
 
   // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
@@ -1041,6 +1048,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   const rate = medical ? storeRules(store).medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
+  if (giftCard && giftCard.balance < total) return res.status(409).json({ error: `This gift card has $${giftCard.balance.toFixed(2)} left. The sale is $${total.toFixed(2)}. Use another way to pay for the rest.` });
 
   // Cash handed over on a plain cash sale: the change is worked out here. Nothing is taken from stock if it is not enough.
   const tenderedRaw = req.body && req.body.cashTendered;
@@ -1107,6 +1115,11 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (idCheck) order.idCheck = idCheck;
   if (cashTendered !== null) { order.cashTendered = cashTendered; order.change = round2(cashTendered - total); }
   orders.push(order);
+  if (giftCard) {
+    giftCard.balance = round2(giftCard.balance - total);
+    giftCard.history.push({ at: new Date().toISOString(), kind: 'sale', amount: -total, saleId: order.id });
+    order.giftCardCode = giftCard.code;
+  }
   if (redeemer && pointsUsed > 0) {
     redeemer.loyaltyPoints = Math.max(0, (redeemer.loyaltyPoints || 0) - pointsUsed);
     order.loyaltyPointsRedeemed = pointsUsed;
@@ -1253,6 +1266,27 @@ function assistantContext(req) {
 // Stores that report to the state system cannot void yet: void reporting is not built, so the void is refused.
 const sameDay = (iso, now = new Date()) => dayOf(iso) === dayOf(now);
 
+// Gift cards: issued and checked at a store. A card's code is shown once, when it is issued. Logs keep only the last four characters.
+const giftCardView = g => ({ code: g.code, storeId: g.storeId, initial: g.initial, balance: g.balance, issuedAt: g.issuedAt, history: g.history });
+app.post('/api/v1/gift-cards', requireAdmin, requirePerm('sell'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this gift card is for' });
+  const amount = Number((req.body || {}).amount);
+  if (!Number.isFinite(amount) || amount < 5 || amount > 500) return res.status(400).json({ error: 'Gift cards are $5 to $500.' });
+  const soldFor = (req.body || {}).soldFor === 'debit' ? 'debit' : 'cash';
+  const code = 'GC-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  const card = { code, storeId: sid, initial: round2(amount), balance: round2(amount), soldFor, issuedAt: new Date().toISOString(), issuedBy: who(req), history: [{ at: new Date().toISOString(), kind: 'issued', amount: round2(amount) }] };
+  giftCards.push(card);
+  auditRecord('gift_card_issued', { storeId: sid, by: who(req), summary: `Gift card ending ${code.slice(-4)} issued for $${card.initial.toFixed(2)}`, details: { last4: code.slice(-4), amount: card.initial, soldFor } });
+  res.status(201).json(giftCardView(card));
+});
+app.get('/api/v1/gift-cards/:code', requireAdmin, requirePerm('sell'), (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  const card = giftCards.find(g => g.code === code && inScope(req, g.storeId));
+  if (!card) return res.status(404).json({ error: 'Gift card not found at this store' });
+  res.json(giftCardView(card));
+});
+
 app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Sale not found' });
@@ -1268,6 +1302,12 @@ app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), 
   }
   o.status = 'voided';
   o.voidedAt = new Date().toISOString();
+  // A voided sale puts the gift card money back on the card.
+  const voidedCard = o.giftCardCode ? giftCards.find(g => g.code === o.giftCardCode) : null;
+  if (voidedCard) {
+    voidedCard.balance = round2(voidedCard.balance + o.total);
+    voidedCard.history.push({ at: new Date().toISOString(), kind: 'void', amount: o.total, saleId: o.id });
+  }
   // A voided sale takes back the points it earned.
   const earner = o.loyaltyCustomerId ? customers.find(c => c.id === o.loyaltyCustomerId) : null;
   if (earner && (o.loyaltyPointsEarned || o.loyaltyPointsRedeemed)) {
