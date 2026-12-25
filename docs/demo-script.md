@@ -10,7 +10,7 @@ Show: the lot is accepted, then the lab result comes back as a pass. It can't be
 
 ## 2. The customer orders (about 1 minute)
 Say: "This is the customer's side. They confirm their age, pick curbside, and plan how they'll pay."
-Show: the order goes in. The customer taps "I'm on my way." When they park, they open the link and tap their spot (spot 4). The screen shows "They're coming out."
+Show: the order goes in. The customer taps "I'm on my way." When they park, they open the link and tap their spot (spot 4). The screen shows "They're coming out." If another open order already holds that spot, the shopper is told to pick another, so two orders never share one spot.
 
 ## 3. Staff run the pickup (about 1.5 minutes)
 Say: "Staff see the order on the queue with the spot number and the first name. Nothing is handed over until the ID is checked."
