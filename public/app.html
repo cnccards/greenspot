@@ -370,7 +370,7 @@
             </div>
             <div class="row" style="margin-top:1.1rem; justify-content:space-between;">
               <span class="unit" id="payHint"></span>
-              <input id="receiptEmail" type="email" placeholder="Email the receipt to the customer (optional)" style="margin:.4rem 0; width:100%;">
+              <input class="input" id="receiptEmail" type="email" placeholder="Email the receipt to the customer (optional)" style="margin:.4rem 0; width:100%;">
               <button class="btn" id="chargeBtn" onclick="completeSale()" disabled>Complete sale</button>
             </div>
             <div id="receipt" style="margin-top:1rem;"></div>
@@ -1184,7 +1184,7 @@
   function lotState(p) {
     if (p.labResult && p.labResult !== 'Pass') return { ok: false, why: `Lab: ${p.labResult}` };
     if (p.quantity < UNIT_G) return { ok: false, why: 'Out of stock' };
-    return { ok: true, why: `${p.thc}% THC · ${p.quantity} g` };
+    return { ok: true, why: `${p.thc == null || p.thc === '' ? 'THC not entered' : p.thc + '% THC'} · ${p.quantity} g` };
   }
   function renderProducts() {
     const q = val('regSearch').trim().toLowerCase();
@@ -1694,7 +1694,7 @@
       <tr>
         <td><b>${esc(p.strain)}</b><div class="unit">${esc(p.category || '')}</div></td>
         <td><span class="mono">${esc(p.sku || '')}</span><div class="unit">${esc(p.batchId || '')}</div></td>
-        <td class="num">${esc(p.thc ?? '—')}%</td>
+        <td class="num">${p.thc == null ? '—' : esc(p.thc) + '%'}</td>
         <td class="num"><b>${p.quantity} g</b>${p.quantity < 200 ? ' <span class="tag fail">Low</span>' : ''}</td>
         <td class="num">${money(p.price)}</td>
         <td>${labTag(p.labResult)}</td>
@@ -2503,6 +2503,7 @@
   if (token()) {
     api('/api/v1/session').then(r => { if (r.ok) { showApp(); if (r.data && r.data.demoData) showDemoBanner(); } else sessionStorage.removeItem('gsAdminToken'); });
     function showDemoBanner() {
+      if (document.getElementById('demoBanner')) return; // the demo banner already says sample data only
       const b = document.createElement('div');
       b.textContent = 'Demo data: the sales and stock numbers here are samples. Turn demo data off before you use real records.';
       b.style.cssText = 'background:#fff3cd;color:#333;padding:.5rem;text-align:center;font-weight:600';
