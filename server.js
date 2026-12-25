@@ -3392,7 +3392,7 @@ app.get('/api/v1/compliance/queue', requireAdmin, requirePerm('reports_view'), (
   const mine = complianceQueue.filter(q => inScope(req, q.storeId));
   const count = s => mine.filter(q => q.status === s).length;
   res.json({
-    waiting: count('waiting'), sent: count('sent'), failed: count('failed'),
+    waiting: count('waiting'), sent: count('sent'), failed: count('failed'), held: count('held'),
     sending: stores.some(st => st.tracking) ? 'connected' : 'not_connected',
     items: mine.slice(-100).reverse().map(q => ({ id: q.id, orderId: q.orderId, storeId: q.storeId, status: q.status, label: COMPLIANCE_LABEL[q.status], date: q.sale.date, total: q.sale.total, lines: q.sale.lines.length, createdAt: q.createdAt })),
   });

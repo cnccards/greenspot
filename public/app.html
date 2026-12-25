@@ -1778,7 +1778,7 @@
     const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
     let extra = '';
     if (r.ok && r.data.tracking) {
-      extra = r.data.tracking.status === 'sent' ? ' Sent to the state.' : r.data.tracking.status === 'failed' ? ' Not sent to the state. ' + (r.data.tracking.error || '') : ' Saved here. Metrc is not connected yet.';
+      extra = r.data.tracking.status === 'sent' ? ' Sent to the state.' : r.data.tracking.status === 'failed' ? ' Not sent to the state. ' + (r.data.tracking.error || '') : r.data.tracking.status === 'held' ? ' Held: edibles are not sent to the state yet.' : ' Saved here. Metrc is not connected yet.';
     }
     toast(r.ok ? 'Done. ' + money(r.data.total) + extra : errText(r), !r.ok);
     loadQueue();
@@ -2202,7 +2202,7 @@
   // ---------- compliance ----------
   async function loadComplianceQueue() {
     const r = await api('/api/v1/compliance/queue' + (STORE_SCOPE ? '?storeId=' + STORE_SCOPE : ''));
-    $('queueCounts').textContent = r.ok ? `${r.data.waiting} waiting · ${r.data.sent} sent · ${r.data.failed} failed` : errText(r);
+    $('queueCounts').textContent = r.ok ? `${r.data.waiting} waiting · ${r.data.sent} sent · ${r.data.failed} failed${r.data.held ? ' · ' + r.data.held + ' held (edibles, not sent to the state yet)' : ''}` : errText(r);
   }
   // Downloads a CSV with the staff token. Used by the records and medical log exports.
   async function downloadFile(path, name) {
