@@ -76,6 +76,8 @@
     .grid { display: grid; gap: 1rem; }
     .kpis { grid-template-columns: repeat(auto-fit, minmax(176px, 1fr)); }
     .kpi-link { cursor: pointer; }
+    /* Tablets: three columns, with the last card spanning two so no gap is left. */
+    @media (min-width: 601px) and (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kpis > .card:nth-child(5) { grid-column: span 2; } }
     .item-link { cursor: pointer; }
     .item-link:hover { border-color: var(--green, #2e7d4f); }
     .kpi-link:hover { border-color: var(--green, #2e7d4f); }
