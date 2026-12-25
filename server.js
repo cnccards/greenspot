@@ -74,6 +74,14 @@ const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next))
 const port = process.env.PORT || 3000;
 
 app.use(cors());
+// Basic browser protections on every response. Not a content security policy: the pages use inline scripts.
+app.use((req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('X-Frame-Options', 'DENY');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  if (req.secure || req.get('x-forwarded-proto') === 'https') res.set('Strict-Transport-Security', 'max-age=31536000');
+  next();
+});
 // The demo sandbox goes first, so visitors signed in to the demo are forwarded before anything else runs.
 const sandbox = createSandbox();
 app.use(sandbox.middleware);
