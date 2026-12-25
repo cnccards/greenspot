@@ -352,7 +352,7 @@
           <div class="card">
             <div class="products" id="prodGrid"></div>
             <div class="cart">
-              <div class="between"><h3>Cart</h3><button class="btn ghost sm" onclick="clearCart()" id="clearBtn" disabled>Clear</button></div>
+              <div class="between"><h3>Cart</h3><span><button class="btn ghost sm" onclick="openCustomerScreen()" type="button">Customer screen</button> <button class="btn ghost sm" onclick="clearCart()" id="clearBtn" disabled>Clear</button></span></div>
               <div id="cart" style="margin-top:.5rem;"><div class="empty"><b>Cart is empty</b>Tap a product to start a sale.</div></div>
               <div class="totals" id="totals"></div>
               <div id="discountNote" style="margin-top:.7rem;"></div>
@@ -1344,11 +1344,18 @@
   }
   const amountOf = (d, price) => d.kind === 'percent' ? Math.round(price * d.value) / 100 : Math.min(price, d.value);
 
+  // Customer second screen: the register posts the open sale to any Green Spot window on this computer (same browser). Product names and totals only: no customer, ID or payment details.
+  const CUSTOMER_CH = ('BroadcastChannel' in window) ? new BroadcastChannel('green-spot-register') : null;
+  function sendToCustomerScreen(lines, totals) {
+    if (CUSTOMER_CH) CUSTOMER_CH.postMessage({ lines, totals, at: Date.now() });
+  }
+  function openCustomerScreen() { window.open('/customer-screen.html', 'green-spot-customer', 'width=720,height=800'); }
   function renderCart() {
     const empty = !CART.length;
     $('clearBtn').disabled = empty;
     $('chargeBtn').disabled = empty;
     if (empty) {
+      sendToCustomerScreen([], null);
       $('cart').innerHTML = '<div class="empty"><b>Cart is empty</b>Tap a product to start a sale.</div>';
       $('totals').innerHTML = ''; $('discountNote').innerHTML = ''; $('payHint').textContent = '';
       return;
@@ -1386,6 +1393,7 @@
       : '';
     $('payHint').textContent = `${CART.reduce((s, l) => s + l.qty, 0)} unit(s) · ${PAY_LABEL[PAY]}`;
     LAST_ESTIMATE = net + tax;
+    sendToCustomerScreen(CART.map(l => ({ name: l.strain, qty: l.qty, price: l.price })), { subtotal: gross, discount, tax, total: net + tax });
     if (PAY === 'cash') {
       const got = Number($('cashIn').value) || 0;
       $('changeNote').textContent = got > 0
