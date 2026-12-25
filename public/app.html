@@ -2050,7 +2050,7 @@
     const topRev = Math.max(1, ...d.products.map(p => p.revenue));
     $('sumProducts').innerHTML = d.products.length ? d.products.map(p => `
       <div style="margin:.35rem 0;">
-        <div class="between"><span>${esc(p.strain)}</span><span>${money(p.revenue)} · ${p.grams} g</span></div>
+        <div class="between"><span>${esc(p.strain)}</span><span>${money(p.revenue)} · ${p.packages ? p.packages + ' packages' : p.grams + ' g'}</span></div>
         <div style="height:6px; background:var(--line, #e5e7eb); border-radius:3px;"><div style="height:6px; width:${Math.round(p.revenue / topRev * 100)}%; background:var(--brand-2, #2d6a4f); border-radius:3px;"></div></div>
       </div>`).join('') : '<div class="empty">No sales in this range</div>';
     const busy = d.busyTimes.cells.filter(x => x.sales).sort((a, b) => b.sales - a.sales || b.revenue - a.revenue).slice(0, 5);
@@ -2364,7 +2364,7 @@
     const list = await api('/api/v1/orders');
     const sale = list.ok ? list.data.find(o => o.id === id) : null;
     if (!sale || !sale.items) { toast('Sale not found', true); return; }
-    const lineText = sale.items.map((it, i) => `${i}: ${it.strain} ${it.grams} g  ${money(it.price)}`).join('\n');
+    const lineText = sale.items.map((it, i) => `${i}: ${it.strain} ${isEachLot(it) ? it.grams + ' pkg' : it.grams + ' g'}  ${money(it.price)}`).join('\n');
     const pick = await askText('Return this sale', 'Which lines are coming back? Type their numbers separated by commas, or leave empty for the whole sale.', { optional: true, detail: lineText, placeholder: 'For example 0,2' });
     if (pick === null) return;
     const numbers = pick.split(',').map(x => x.trim()).filter(Boolean);
@@ -2473,7 +2473,7 @@
       ? `<table><thead><tr><th>Store</th><th class="num">Sales</th><th class="num">Revenue</th><th>Selling</th><th class="num">Setup open</th></tr></thead><tbody>${d.stores.map(x => `<tr><td>${esc(x.name)}</td><td class="num">${x.sales}</td><td class="num">${money(x.revenue)}</td><td>${x.salesOpen ? 'Yes' : 'No'}</td><td class="num">${x.openSetup}</td></tr>`).join('')}</tbody></table>`
       : (d.stores[0] ? `<div class="kv"><span>Selling</span><b>${d.stores[0].salesOpen ? 'Yes' : 'No'}</b></div><div class="kv"><span>Setup questions open</span><b>${d.stores[0].openSetup}</b></div>` : '<p class="unit">No stores in view.</p>');
     $('ldProducts').innerHTML = d.topProducts.length
-      ? `<table><thead><tr><th>Product</th><th class="num">Grams</th><th class="num">Revenue</th></tr></thead><tbody>${d.topProducts.map(p => `<tr><td>${esc(p.strain)}</td><td class="num">${p.grams}</td><td class="num">${money(p.revenue)}</td></tr>`).join('')}</tbody></table>`
+      ? `<table><thead><tr><th>Product</th><th class="num">Amount</th><th class="num">Revenue</th></tr></thead><tbody>${d.topProducts.map(p => `<tr><td>${esc(p.strain)}</td><td class="num">${p.packages ? p.packages + ' packages' : p.grams + ' g'}</td><td class="num">${money(p.revenue)}</td></tr>`).join('')}</tbody></table>`
       : '<p class="unit">No sales in this period.</p>';
     $('ldPay').innerHTML = d.paymentMix.length
       ? d.paymentMix.map(p => `<div style="margin:.5rem 0;"><div class="between"><span>${esc(PAY_LABEL[p.method] || p.method)}</span><b>${money(p.revenue)} · ${p.share}%</b></div><div style="height:8px; background:#e6efe9; border-radius:4px; overflow:hidden;"><div style="height:100%; width:${p.share}%; background:var(--ok);"></div></div></div>`).join('')
