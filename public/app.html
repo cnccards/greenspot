@@ -634,7 +634,7 @@
         </div>
         <div class="grid cols-2">
           <div class="card">
-            <div class="grid cols-3" style="grid-template-columns: 1fr 1fr; margin-bottom:.9rem;">
+            <div class="grid cols-3" style="grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); margin-bottom:.9rem;">
               <div class="field" style="margin:0;"><label for="rpFrom">From</label><input class="input" id="rpFrom" type="date" onchange="loadReport()"></div>
               <div class="field" style="margin:0;"><label for="rpTo">To</label><input class="input" id="rpTo" type="date" onchange="loadReport()"></div>
             </div>
@@ -954,7 +954,11 @@
   const SECTION_IDS = { traceability: 'traceStatus', payments: 'payStatus', delivery: 'deliveryStatus', hardware: 'hwStatus' };
   const PAY_LABEL = { cash: 'Cash', pin_debit: 'PIN debit', ach: 'Pay by bank', split: 'Split (cash + card or bank)' };
   const DAY = 86400000;
-  const todayISO = () => new Date().toISOString().slice(0, 10);
+  // Days are the store's own day (its timezone), never UTC or the device clock.
+  let storeTz = 'America/Detroit';
+  const dayIn = date => new Intl.DateTimeFormat('en-CA', { timeZone: storeTz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+  const todayISO = () => dayIn(new Date());
+  const daysAgoISO = n => dayIn(new Date(Date.now() - n * DAY));
   const shortDate = iso => new Date(iso + 'T12:00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
   let PRODUCTS = [];
@@ -975,6 +979,8 @@
     const r = await api('/api/v1/stores');
     STORES = r.ok ? r.data : [];
     if (STORES.length === 1) STORE_SCOPE = String(STORES[0].id);
+    const scoped = STORES.find(x => String(x.id) === STORE_SCOPE) || STORES[0];
+    if (scoped && scoped.timezone) storeTz = scoped.timezone;
     $('storeScope').innerHTML = (STORES.length > 1 ? '<option value="">All stores</option>' : '')
       + STORES.map(s => `<option value="${s.id}">${esc(s.name)}${s.state ? ' · ' + esc(s.state) : ' · no state yet'}</option>`).join('');
     $('storeScope').value = STORE_SCOPE;
@@ -1806,7 +1812,7 @@
   // ---------- owner summary ----------
   function quickRange(days) {
     const today = todayISO();
-    $('rpFrom').value = days === 'month' ? today.slice(0, 8) + '01' : new Date(Date.now() - days * DAY).toISOString().slice(0, 10);
+    $('rpFrom').value = days === 'month' ? today.slice(0, 8) + '01' : daysAgoISO(days);
     $('rpTo').value = today;
     loadReport();
   }
@@ -1895,7 +1901,7 @@
   async function loadReportFields() {
     if (!$('rpTo').value) {
       $('rpTo').value = todayISO();
-      $('rpFrom').value = new Date(Date.now() - 6 * DAY).toISOString().slice(0, 10);
+      $('rpFrom').value = daysAgoISO(6);
     }
     if (!REPORT_FIELDS.length) {
       const r = await api('/api/v1/reports/fields');
@@ -1981,7 +1987,7 @@
   async function loadLoyaltyPage() {
     if (!CUSTOMERS.length) await loadCustomers();
     loadLoyalty();
-    const cutoff = new Date(Date.now() - 14 * DAY).toISOString().slice(0, 10);
+    const cutoff = daysAgoISO(14);
     const lapsed = CUSTOMERS.filter(c => c.lastVisit && c.lastVisit < cutoff);
     $('winback').innerHTML = lapsed.length ? lapsed.map(c => `
       <li class="item"><span class="dot medium"></span><div><div class="t">${esc(c.name)}</div><div class="s">Last visit ${esc(c.lastVisit)} · buys ${esc((c.pastPurchases || []).join(', ') || 'nothing yet')}</div></div></li>`).join('')
