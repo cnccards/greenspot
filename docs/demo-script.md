@@ -2,7 +2,7 @@
 
 Use the live demo at `/demo.html`. The sample store is fake, and nothing is sent or charged. Before the call, run **Start over with fresh sample sessions** so the numbers start clean.
 
-The automatic walkthrough (`Run the automatic demo`) runs the 22 steps below in order. You can run it live, or click through the same flow by hand.
+The automatic walkthrough (`Run the automatic demo`) runs the 22 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
 
 ## 1. The grower posts a lot (about 30 seconds)
 Say: "A grower posts product. The store doesn't have to take it."

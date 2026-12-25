@@ -89,6 +89,8 @@
     .kpi .label { color: var(--muted); font-size: .8rem; font-weight: 650; }
     .kpi .value { font-size: 1.9rem; font-weight: 800; letter-spacing: -.03em; margin: .3rem 0 .1rem; font-variant-numeric: tabular-nums; }
     .kpi .foot { font-size: .78rem; color: var(--muted); }
+    #cashExpected .value { font-size: 2.2rem; font-weight: 800; letter-spacing: -.03em; margin: .4rem 0 .1rem; font-variant-numeric: tabular-nums; }
+    #cashExpected .foot { font-size: .88rem; color: var(--muted); }
 
     .spot-card { background: var(--panel); border-radius: 22px; padding: 1.3rem 1.3rem 1.15rem; box-shadow: var(--shadow); }
     .spot-num { font-size: clamp(4.2rem, 12vw, 6.5rem); font-weight: 800; letter-spacing: -.05em; line-height: .9; }
@@ -486,15 +488,15 @@
           <div class="card">
             <h3>Cash sales for the day</h3>
             <div class="hint">This should match the cash in the drawer, plus any cash you started with.</div>
-            <label style="display:block; margin:.6rem 0;">Day <input type="date" id="cashDate" onchange="loadCash()"></label>
+            <label style="display:block; margin:.6rem 0;">Day <input type="date" id="cashDate" class="input" style="width:auto;" onchange="loadCash()"></label>
             <div id="cashExpected"></div>
           </div>
           <div class="card">
             <h3>Your count</h3>
             <div id="cashForm">
-              <label style="display:block; margin:.6rem 0;">Opening float ($, the cash left in the drawer when the day started) <input type="number" id="cashFloat" min="0" step="0.01" inputmode="decimal"></label>
-              <label style="display:block; margin:.6rem 0;">Cash counted ($) <input type="number" id="cashCounted" min="0" step="0.01" inputmode="decimal"></label>
-              <label style="display:block; margin:.6rem 0;">Note <span class="hint">Needed if the drawer is off by more than $2.</span><textarea id="cashNote" rows="3" style="width:100%;"></textarea></label>
+              <label style="display:block; margin:.6rem 0;">Opening float ($, the cash left in the drawer when the day started) <input type="number" id="cashFloat" class="input" min="0" step="0.01" inputmode="decimal"></label>
+              <label style="display:block; margin:.6rem 0;">Cash counted ($) <input type="number" id="cashCounted" class="input" min="0" step="0.01" inputmode="decimal"></label>
+              <label style="display:block; margin:.6rem 0;">Note <span class="hint">Needed if the drawer is off by more than $2.</span><textarea id="cashNote" class="input" rows="3" style="width:100%;"></textarea></label>
               <button class="btn" onclick="submitCash()">Save count</button>
             </div>
             <div id="cashResult"></div>
@@ -634,7 +636,7 @@
         </div>
         <div class="grid cols-2">
           <div class="card">
-            <div class="grid cols-3" style="grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); margin-bottom:.9rem;">
+            <div class="grid cols-3" style="grid-template-columns: minmax(0,1fr) minmax(0,1.6fr); margin-bottom:.9rem;">
               <div class="field" style="margin:0;"><label for="rpFrom">From</label><input class="input" id="rpFrom" type="date" onchange="loadReport()"></div>
               <div class="field" style="margin:0;"><label for="rpTo">To</label><input class="input" id="rpTo" type="date" onchange="loadReport()"></div>
             </div>
@@ -655,7 +657,7 @@
           <div class="card">
             <h3>Preview</h3>
             <div class="hint">The first 50 rows. The CSV includes every row in the range.</div>
-            <div style="overflow:auto; max-height:420px;"><table id="rpTable"></table></div>
+            <div style="overflow:auto; max-height:420px;"><table id="rpTable" style="white-space:nowrap;"></table></div>
           </div>
         </div>
       </section>
@@ -1102,21 +1104,30 @@
       <p>${esc(CASH_RESULT[c.status] || '')}</p></div>`;
     $('cashForm').hidden = true;
   }
+  // The drawer count works for one store. With "All stores" picked, it counts the first store and says so.
+  async function cashStore() {
+    if (STORE_SCOPE) return STORE_SCOPE;
+    const list = await api('/api/v1/stores');
+    const first = list.ok && list.data && list.data[0];
+    return first ? String(first.id) : '';
+  }
   async function loadCash() {
     if (!$('cashDate').value) $('cashDate').value = todayISO();
     $('cashResult').innerHTML = '';
     $('cashForm').hidden = false;
-    if (!STORE_SCOPE) { $('cashExpected').innerHTML = '<div class="empty">Choose one store first. Count drawer works for one store at a time.</div>'; return; }
+    const sid = await cashStore();
+    if (!sid) { $('cashExpected').innerHTML = '<div class="empty">Add a store first. The drawer count needs a store.</div>'; return; }
+    const note = STORE_SCOPE ? '' : '<div class="hint" style="margin-bottom:.4rem;">Counting the first store. Pick a store above to count another.</div>';
     const date = $('cashDate').value;
     const floatIn = $('cashFloat') ? $('cashFloat').value : '';
-    const r = await api(`/api/v1/cash/close?date=${encodeURIComponent(date)}&storeId=${STORE_SCOPE}&openingFloat=${encodeURIComponent(floatIn)}`);
+    const r = await api(`/api/v1/cash/close?date=${encodeURIComponent(date)}&storeId=${sid}&openingFloat=${encodeURIComponent(floatIn)}`);
     if (!r.ok) { $('cashExpected').innerHTML = `<div class="empty">${esc(errText(r))}</div>`; return; }
     const d = r.data;
-    $('cashExpected').innerHTML = `<div class="value">${money(d.expected)}</div><div class="foot">${money(d.openingFloat || 0)} float + ${d.salesCount} cash sale${d.salesCount === 1 ? '' : 's'} on ${esc(date)}, less cash refunds</div>`;
+    $('cashExpected').innerHTML = note + `<div class="value">${money(d.expected)}</div><div class="foot">${money(d.openingFloat || 0)} float + ${d.salesCount} cash sale${d.salesCount === 1 ? '' : 's'} on ${esc(date)}, less cash refunds</div>`;
     if (d.close) showCashClose(d.close);
   }
   async function submitCash() {
-    const body = { storeId: Number(STORE_SCOPE), date: $('cashDate').value, openingFloat: $('cashFloat').value, counted: $('cashCounted').value, note: $('cashNote').value };
+    const body = { storeId: Number(await cashStore()), date: $('cashDate').value, openingFloat: $('cashFloat').value, counted: $('cashCounted').value, note: $('cashNote').value };
     const r = await api('/api/v1/cash/close', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Count saved');
@@ -1771,7 +1782,7 @@
         <td><b>${esc(x.strain)}</b></td>
         <td class="num">${x.onHand} g</td>
         <td class="num">${x.gramsPerDay} g</td>
-        <td class="num">${x.daysLeft === null ? '—' : x.daysLeft}</td>
+        <td class="num">${x.daysLeft === null ? '—' : (x.daysLeft > 90 ? '90+' : Math.round(x.daysLeft))}</td>
         <td class="num">${x.suggestedGrams ? '<b>' + x.suggestedGrams + ' g</b>' : `<span class="muted">${({ hold: 'Waiting for lab', no_sales: 'No sales yet', ok: 'Not needed yet' })[x.status] || '—'}</span>`}</td>
         <td><span class="tag ${tagFor[x.status][0]}">${tagFor[x.status][1]}</span></td>
       </tr>`).join('') : '<tr><td colspan="6"><div class="empty">No data yet.</div></td></tr>';
