@@ -39,6 +39,7 @@
     .btn:disabled { opacity: .45; cursor: not-allowed; }
     .btn.ghost { background: #fff; color: var(--brand-2); border: 1px solid #d5dfd9; }
     .btn.ghost:hover:not(:disabled) { background: var(--soft); }
+    .muted { color: var(--muted); }
     .btn.danger { background: #fff; color: var(--bad); border: 1px solid #f3c2bd; }
     .btn.sm { padding: .35rem .65rem; font-size: .82rem; border-radius: 8px; }
     .btn.block { width: 100%; justify-content: center; }
@@ -441,7 +442,7 @@
           <div class="between"><h3>Import current stock</h3><a class="btn ghost sm" href="/stock-template.csv" download>Download template</a></div>
           <div class="hint">Export the stock from the current system as CSV and add it here. Columns: SKU, Product name, Quantity (g) on hand, Price per 3.5 g unit. Optional: Category (flower or concentrate), Lab result (Pass, Fail or Pending), Notes. Matching SKUs are updated, new SKUs are added. Nothing saves until you press Import.</div>
           <div class="row" style="margin-top:.6rem;"><input type="file" id="stockFile" accept=".csv,text/csv" aria-label="Stock file" onchange="readStock(this)"></div>
-          <div class="row" style="margin-top:.6rem;"><button class="ghost" onclick="checkStock()">Check the file</button><button class="btn" id="stockImportBtn" onclick="importStock()" disabled>Import</button></div>
+          <div class="row" style="margin-top:.6rem;"><button class="btn ghost" onclick="checkStock()">Check the file</button><button class="btn" id="stockImportBtn" onclick="importStock()" disabled>Import</button></div>
           <div id="stockPreview" style="margin-top:.6rem;"></div>
         </div>
         <div class="card" style="padding:0; overflow:auto;">
@@ -1663,7 +1664,7 @@
         <td class="num">${x.onHand} g</td>
         <td class="num">${x.gramsPerDay} g</td>
         <td class="num">${x.daysLeft === null ? '—' : x.daysLeft}</td>
-        <td class="num">${x.suggestedGrams ? '<b>' + x.suggestedGrams + ' g</b>' : '—'}</td>
+        <td class="num">${x.suggestedGrams ? '<b>' + x.suggestedGrams + ' g</b>' : `<span class="muted">${({ hold: 'Waiting for lab', no_sales: 'No sales yet', ok: 'Not needed yet' })[x.status] || '—'}</span>`}</td>
         <td><span class="tag ${tagFor[x.status][0]}">${tagFor[x.status][1]}</span></td>
       </tr>`).join('') : '<tr><td colspan="6"><div class="empty">No data yet.</div></td></tr>';
   }

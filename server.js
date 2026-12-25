@@ -3494,6 +3494,16 @@ if (isDemoMode()) {
       const adminHeaders = { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN };
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/hours`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ text: hoursText }) });
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/payment-provider`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ provider: 'terminal' }) });
+      // Shop categories for the sample lots, two sample deals, and a store address, so the shop and the store list look finished.
+      await fetch(`${base}/api/v1/stores/${sampleStore.id}`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ address: '1200 Sample Ave, Detroit, MI 48201' }) });
+      await fetch(`${base}/api/v1/stores/${sampleStore.id}/deals`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ deals: [
+        { title: '2 for $60', detail: 'Any two 3.5 g flower' },
+        { title: 'Free pre-roll', detail: 'With any 7 g order' },
+      ] }) });
+      const sampleLots = await (await fetch(`${base}/api/v1/inventory`, { headers: adminHeaders })).json().catch(() => []);
+      for (const lot of (Array.isArray(sampleLots) ? sampleLots : [])) {
+        await fetch(`${base}/api/v1/inventory/${lot.id}/menu`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ menuCategory: 'Flower' }) });
+      }
     }
     // The first-run setup is done for the sample company, so the store app opens straight to the register.
     if (!company) company = { name: 'Sample Cannabis Co (demo)', createdAt: new Date().toISOString() };
@@ -3587,7 +3597,13 @@ if (isDemoMode()) {
     if (reg.status !== 201) return failed('A customer creates an account and confirms their age', reg);
     passed('A customer creates an account and confirms their age', 'Account created');
 
-    const ord = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'curbside', storeId: defaultStoreId(), deliveryConsent: true }, { token: reg.data.token });
+    // Stores with hours take a pickup time from their list. Take the first open slot, so the demo works at any hour.
+    const nextPickup = async () => {
+      const slots = await call('GET', `/api/v1/public/stores/${defaultStoreId()}/pickup-slots`);
+      return slots.status === 200 && slots.data.slots && slots.data.slots[0] ? slots.data.slots[0].at : undefined;
+    };
+    const pickupTime = await nextPickup();
+    const ord = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'curbside', storeId: defaultStoreId(), deliveryConsent: true, pickupTime }, { token: reg.data.token });
     if (ord.status !== 201) return failed('The customer orders 3.5 g for curbside pickup', ord);
     passed('The customer orders 3.5 g for curbside pickup', `Order ${ord.data.id} is in`);
     const hereToken = ((ord.data.hereUrl || '').match(/[?&]t=([a-f0-9]{32})/) || [])[1];
@@ -3611,7 +3627,7 @@ if (isDemoMode()) {
     const planEmail = `demo-plan-${Date.now()}@example.com`;
     const planReg = await call('POST', '/api/account/register', { name: 'Planning Customer', email: planEmail, phone: '', password: 'demo-password-1', ageConfirmed: true });
     if (planReg.status !== 201) return failed('A second customer creates an account', planReg);
-    const planOrd = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'inside', storeId: defaultStoreId(), paymentPlan: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest' }] }, { token: planReg.data.token });
+    const planOrd = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'inside', storeId: defaultStoreId(), pickupTime: await nextPickup(), paymentPlan: [{ method: 'cash', amount: 5 }, { method: 'pin_debit', amount: 'rest' }] }, { token: planReg.data.token });
     if (planOrd.status !== 201) return failed('The customer plans cash plus debit', planOrd);
     passed('The customer plans cash plus debit', 'The plan is kept on the order for staff to confirm at pickup');
 
@@ -3638,7 +3654,7 @@ if (isDemoMode()) {
     // A third order the store cannot fill: staff cancel it with a reason. The customer is told and the stock goes back.
     const cancelReg = await call('POST', '/api/account/register', { name: 'Cancelled Customer', email: `demo-cancel-${Date.now()}@example.com`, phone: '', password: 'demo-password-1', ageConfirmed: true });
     if (cancelReg.status !== 201) return failed('A third customer creates an account', cancelReg);
-    const cancelOrd = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'inside', storeId: defaultStoreId() }, { token: cancelReg.data.token });
+    const cancelOrd = await call('POST', '/api/account/orders', { items: [{ sku, grams: 3.5 }], fulfilment: 'pickup', pickupType: 'inside', storeId: defaultStoreId(), pickupTime: await nextPickup() }, { token: cancelReg.data.token });
     if (cancelOrd.status !== 201) return failed('A third customer orders', cancelOrd);
     const cancelled = await call('POST', `/api/v1/orders/${cancelOrd.data.id}/cancel`, { reason: 'Out of stock on the shelf (demo)' }, { admin: true });
     if (cancelled.status !== 200) return failed('Staff cancel an order they cannot fill', cancelled);

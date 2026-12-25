@@ -26,11 +26,11 @@ Show: the cancelled order and the stock returning.
 
 ## 6. The owner's numbers (about 30 seconds)
 Say: "Net revenue is shown after returns, so the numbers match the drawer."
-Show: $297.20 net after returns.
+Show: $270.70 net after returns. The sample deals (2 for $60 flower, a free pre-roll with a 7 g order) apply at the register on their own.
 
 ## 7. End of day (about 45 seconds)
 Say: "The drawer is counted with a float. The system tells the owner what to take to the bank."
-Show: a $200 float, and $233.30 to take to the bank.
+Show: a $200 float, and $172.34 to take to the bank.
 
 ## 8. Stores can't see each other (about 45 seconds)
 Say: "A second store is set up. Its login can't see this store's orders or customers. The walkthrough checks this on every run."
