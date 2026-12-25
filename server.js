@@ -1733,9 +1733,13 @@ app.post('/api/v1/grower/offers/:id(\\d+)/accept', requireAdmin, requirePerm('st
   if (!offer || offer.status !== 'waiting') return res.status(404).json({ error: 'That lot is not waiting.' });
   offer.status = 'accepted';
   const tag = String((req.body || {}).metrcTag || '').trim();
+  // THC is optional when the store accepts a lot. If given, it must be a percentage from 0 to 100.
+  const thcIn = (req.body || {}).thc;
+  const thc = thcIn === undefined || thcIn === null || thcIn === '' ? null : Number(thcIn);
+  if (thc !== null && !(thc >= 0 && thc <= 100)) return res.status(400).json({ error: 'THC must be a percentage from 0 to 100' });
   const item = {
     id: nextInventoryId++, storeId: offer.storeId, sku: 'GROW-' + offer.id, strain: offer.strain,
-    quantity: offer.quantity, price: offer.price, notes: 'From ' + offer.grower, thc: null,
+    quantity: offer.quantity, price: offer.price, notes: 'From ' + offer.grower, thc,
     labResult: 'Pending', category: 'Flower', grower: offer.grower, metrcTag: tag || null,
   };
   inventory.push(item);
@@ -3579,7 +3583,7 @@ if (isDemoMode()) {
     if (offer.status !== 201) return failed('A grower posts 500 g of Gelato', offer);
     passed('A grower posts 500 g of Gelato', 'Waiting for the store to accept');
 
-    const acc = await call('POST', `/api/v1/grower/offers/${offer.data.id}/accept`, {}, { admin: true });
+    const acc = await call('POST', `/api/v1/grower/offers/${offer.data.id}/accept`, { thc: 26 }, { admin: true });
     if (acc.status !== 200) return failed('The store accepts the lot', acc);
     passed('The store accepts the lot', `Lot ${acc.data.lot.sku} is on the stock list, lab result pending`);
     const lotId = acc.data.lot.id;
