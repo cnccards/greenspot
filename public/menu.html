@@ -136,7 +136,7 @@
       document.getElementById('heroTitle').textContent = d.store.name;
       document.getElementById('heroSub').textContent = d.store.address || (d.store.state ? 'Michigan menu' : 'Menu');
       document.title = 'Menu | ' + d.store.name;
-      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.unit === 'each' ? (p.mgPerPiece + ' mg THC per piece') : (p.thc != null ? p.thc + '%' : ''), thcNum: p.thc != null ? Number(p.thc) : null, color: PALETTE[i % PALETTE.length], tags: [] }));
+      products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.unit === 'each' ? (p.mgPerPiece + ' mg per piece') : (p.thc != null ? p.thc + '%' : ''), thcNum: p.thc != null ? Number(p.thc) : null, color: PALETTE[i % PALETTE.length], tags: [] }));
       const specialByLot = new Map((d.specials || []).map(x => [x.lotId, x]));
       products.forEach(p => { p.special = specialByLot.get(p.id) || null; });
       deals = d.deals.map((x, i) => ({ title: x.title, sub: x.detail, color: DEAL_COLORS[i % DEAL_COLORS.length] }));
