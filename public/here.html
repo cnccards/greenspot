@@ -20,16 +20,13 @@
 <main>
   <h1 id="title">What spot are you in?</h1>
   <p id="help">Tap the number on the stall.</p>
-  <div class="spots" id="spots">
-    <button type="button" onclick="send(1)">1</button>
-    <button type="button" onclick="send(2)">2</button>
-    <button type="button" onclick="send(3)">3</button>
-    <button type="button" onclick="send(4)">4</button>
-  </div>
+  <div class="spots" id="spots"></div>
   <p class="err" id="err"></p>
 </main>
 <script>
   const token = new URLSearchParams(location.search).get('t') || '';
+  // Spots 1 to 12 cover a typical lot. Taken spots get a clear message and the shopper can pick another.
+  document.getElementById('spots').innerHTML = Array.from({ length: 12 }, (_, i) => '<button type="button" onclick="send(' + (i + 1) + ')">' + (i + 1) + '</button>').join('');
   async function send(spot) {
     document.querySelectorAll('button').forEach(b => b.disabled = true);
     document.getElementById('err').textContent = '';
