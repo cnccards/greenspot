@@ -1370,10 +1370,59 @@
   }
 
   // Void a sale from today: a reason is required, and the stock goes back on the shelf. Logged.
+  // A cashier can sell, but a void or a return needs a manager or the owner. When the server refuses,
+  // a manager signs in on this screen for that one action. The server checks that manager's own permissions,
+  // and the audit record names the manager who approved.
+  function askManager(message) {
+    return new Promise(resolve => {
+      const wrap = document.createElement('div');
+      wrap.id = 'mgrApprove';
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-modal', 'true');
+      wrap.setAttribute('aria-labelledby', 'mgrTitle');
+      wrap.style.cssText = 'position:fixed;inset:0;background:rgba(13,33,24,.55);display:grid;place-items:center;z-index:80;padding:1rem;';
+      wrap.innerHTML = `<form style="background:#fff;border-radius:14px;padding:1.2rem 1.3rem;width:min(380px,100%);box-shadow:0 18px 40px rgba(0,0,0,.25);">
+        <h3 id="mgrTitle" style="margin:0 0 .3rem;">Manager approval needed</h3>
+        <p class="hint" style="margin:0 0 .8rem;">${esc(message)} A manager or the owner signs in here for this one action.</p>
+        <label class="hint" for="mgrEmail">Manager email</label>
+        <input id="mgrEmail" type="email" autocomplete="username" style="width:100%;margin:.2rem 0 .6rem;">
+        <label class="hint" for="mgrPass">Manager password</label>
+        <input id="mgrPass" type="password" autocomplete="current-password" style="width:100%;margin:.2rem 0 .6rem;">
+        <div id="mgrErr" class="err" role="alert"></div>
+        <div style="display:flex;gap:.5rem;justify-content:flex-end;margin-top:.6rem;">
+          <button type="button" class="btn ghost" id="mgrCancel">Cancel</button>
+          <button type="submit" class="btn" id="mgrOk">Approve</button>
+        </div></form>`;
+      document.body.appendChild(wrap);
+      const done = v => { wrap.remove(); resolve(v); };
+      wrap.querySelector('#mgrCancel').onclick = () => done(null);
+      wrap.addEventListener('keydown', e => { if (e.key === 'Escape') done(null); });
+      wrap.querySelector('form').onsubmit = async e => {
+        e.preventDefault();
+        const btn = wrap.querySelector('#mgrOk'); btn.disabled = true;
+        const r = await fetch('/api/v1/session/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: wrap.querySelector('#mgrEmail').value.trim(), password: wrap.querySelector('#mgrPass').value }) });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.token) { btn.disabled = false; wrap.querySelector('#mgrErr').textContent = d.error || 'Could not sign in'; return; }
+        done(d.token);
+      };
+      setTimeout(() => wrap.querySelector('#mgrEmail').focus(), 0);
+    });
+  }
+  // Runs a sale-changing action. If the login cannot do it, asks a manager once and retries with the manager's login.
+  async function actWithApproval(path, body) {
+    let r = await api(path, { method: 'POST', body: JSON.stringify(body) });
+    if (r.status === 403 && /manager or the owner/.test(errText(r))) {
+      const tok = await askManager(errText(r));
+      if (!tok) return r;
+      r = await api(path, { method: 'POST', body: JSON.stringify(body), headers: { 'X-Admin-Token': tok } });
+      if (r.ok) toast('Approved by a manager.');
+    }
+    return r;
+  }
   async function voidSale(id) {
     const reason = window.prompt('Why is this sale being voided? (5 to 140 characters)');
     if (reason === null) return;
-    const r = await api(`/api/v1/orders/${id}/void`, { method: 'POST', body: JSON.stringify({ reason }) });
+    const r = await actWithApproval(`/api/v1/orders/${id}/void`, { reason });
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Sale ${id} voided. Stock is back on the shelf.`);
     $('receipt').innerHTML = `<div class="note-box warn">Sale ${id} was voided.</div>`;
@@ -2213,7 +2262,7 @@
     if (reason === null) return;
     const how = window.prompt('Refund how? Type cash or card.', 'cash');
     if (how === null) return;
-    const r = await api(`/api/v1/orders/${id}/return`, { method: 'POST', body: JSON.stringify({ reason, items, refundMethod: String(how).trim().toLowerCase() }) });
+    const r = await actWithApproval(`/api/v1/orders/${id}/return`, { reason, items, refundMethod: String(how).trim().toLowerCase() });
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Return recorded: ${money(r.data.refundAmount)} refunded by ${r.data.refundMethod}. The product is not put back on the shelf.`);
     if (r.data.note) toast(r.data.note);
