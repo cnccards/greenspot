@@ -2849,6 +2849,10 @@ app.post('/api/here', (req, res) => {
   const o = orders.find(x => x.hereTokenHash === tokenHash(token));
   if (!o || o.pickupType !== 'curbside') return res.status(404).json({ error: 'That link does not match an open order.' });
   if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'We already have your spot.' });
+  // Two open orders cannot share one parking spot at the same store.
+  if (orders.some(x => x !== o && x.storeId === o.storeId && isOpenPickup(x) && x.parkingSpot === spot)) {
+    return res.status(409).json({ error: `Spot ${spot} is taken by another order. Tap a different spot, or ask staff.` });
+  }
   o.arrived = true;
   o.status = 'arrived';
   o.parkingSpot = spot;
