@@ -398,6 +398,8 @@
             </div>
             <div class="row" style="margin-top:1.1rem; justify-content:space-between;">
               <span class="unit" id="payHint"></span>
+              <select class="input" id="loyaltyCust" aria-label="Loyalty member for this sale" style="margin:.4rem 0; width:100%;"><option value="">No loyalty member</option></select>
+              <div class="s" style="margin-bottom:.3rem;">A loyalty member earns 1 point per whole dollar. A voided sale takes its points back.</div>
               <input class="input" id="receiptEmail" type="email" placeholder="Email the receipt to the customer (optional)" style="margin:.4rem 0; width:100%;">
               <button class="btn" id="chargeBtn" onclick="completeSale()" disabled>Complete sale</button>
             </div>
@@ -1098,7 +1100,7 @@
 
   // ---------- navigation ----------
   const LOADERS = {
-    overview: () => loadOverview(), register: () => { loadProducts(); loadPendingRefunds(); loadRegisterWarnings(); }, pickup: () => loadQueue(),
+    overview: () => loadOverview(), register: () => { loadProducts(); loadPendingRefunds(); loadRegisterWarnings(); loadLoyaltyPicker(); }, pickup: () => loadQueue(),
     inventory: () => loadInventory(), discounts: () => loadDiscounts(), reports: () => loadReportFields(), leadership: () => loadLeadership(),
     customers: () => loadCustomers(), loyalty: () => loadLoyaltyPage(), deals: () => loadDeals(), compliance: () => { loadCustomers(); loadComplianceQueue(); loadRecords(); },
     insights: () => loadInsights(), settings: () => loadSettings(), cash: () => loadCash(),
@@ -1565,10 +1567,11 @@
     $('chargeBtn').disabled = true;
     const cashGot = PAY === 'cash' && val('cashIn').trim() !== '' ? Number(val('cashIn')) : null;
     const receiptEmail = val('receiptEmail').trim() || undefined;
+    const customerId = val('loyaltyCust') ? Number(val('loyaltyCust')) : undefined;
     if (!SALE_KEY) SALE_KEY = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'k' + Date.now() + Math.random().toString(36).slice(2);
     const payBody = splitBody
-      ? { items, splits: splitBody, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined, idempotencyKey: SALE_KEY }
-      : { items, idempotencyKey: SALE_KEY, paymentMethod: PAY, idScan, medical, receiptEmail, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
+      ? { items, splits: splitBody, idScan, medical, receiptEmail, customerId, storeId: STORE_SCOPE || undefined, idempotencyKey: SALE_KEY }
+      : { items, idempotencyKey: SALE_KEY, paymentMethod: PAY, idScan, medical, receiptEmail, customerId, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
     const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
     if (r.ok) SALE_KEY = null; // a finished sale gets a new key next time
     if (!r.ok) {
@@ -1585,6 +1588,7 @@
     $('cashIn').value = '';
     if (splitBody) $('splitCashIn').value = '';
     if ($('receiptEmail')) $('receiptEmail').value = '';
+    if ($('loyaltyCust')) $('loyaltyCust').value = '';
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>
@@ -2392,6 +2396,16 @@
     box.innerHTML = pending + list;
   }
   // Register warnings: store closed by its hours, and wholesale lots still waiting on lab results (they cannot be sold until Pass).
+  // Loyalty members for this store, for the register's optional picker. Only this store's customers are listed.
+  async function loadLoyaltyPicker() {
+    const sel = $('loyaltyCust'); if (!sel) return;
+    const r = await api('/api/v1/customers');
+    if (!r.ok || !Array.isArray(r.data)) return;
+    const list = r.data;
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">No loyalty member</option>' + list.map(c => `<option value="${c.id}">${esc(c.name)} · ${c.loyaltyPoints || 0} pts</option>`).join('');
+    sel.value = keep;
+  }
   async function loadRegisterWarnings() {
     const box = $('registerWarnings');
     if (!box) return;

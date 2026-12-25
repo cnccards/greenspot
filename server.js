@@ -1083,6 +1083,14 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (idCheck) order.idCheck = idCheck;
   if (cashTendered !== null) { order.cashTendered = cashTendered; order.change = round2(cashTendered - total); }
   orders.push(order);
+  // Loyalty: a counter sale for a customer of this store earns one point per whole dollar. The point is kept on the order so a void can take it back.
+  const earner = customerId ? customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId())) : null;
+  if (earner) {
+    const pts = Math.floor(total);
+    earner.loyaltyPoints = (earner.loyaltyPoints || 0) + pts;
+    order.loyaltyPointsEarned = pts;
+    order.loyaltyCustomerId = earner.id;
+  }
   queueSale(order);
   recordSale(order, who(req), 'counter');
   let receiptEmailed = false;
@@ -1231,6 +1239,9 @@ app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), 
   }
   o.status = 'voided';
   o.voidedAt = new Date().toISOString();
+  // A voided sale takes back the points it earned.
+  const earner = o.loyaltyCustomerId ? customers.find(c => c.id === o.loyaltyCustomerId) : null;
+  if (earner && o.loyaltyPointsEarned) earner.loyaltyPoints = Math.max(0, (earner.loyaltyPoints || 0) - o.loyaltyPointsEarned);
   o.voidedBy = who(req);
   o.voidReason = reason;
   auditRecord('sale_voided', { storeId: o.storeId, by: who(req), summary: `Sale ${o.id} voided: ${reason}`, details: { saleId: o.id, total: o.total, reason, restockedLines: restocked } });
