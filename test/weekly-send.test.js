@@ -33,5 +33,7 @@ test('after an address is saved, send now reports the result and the last-sent t
   assert.strictEqual(typeof sent.body.failed, 'number');
   const list = await json('GET', '/api/v1/summary-recipients');
   assert.deepStrictEqual(list.body.emails, ['owner@weekly.example']);
-  assert.ok(list.body.sentAt, 'the last-sent time is recorded once something was sent or attempted');
+  // Without a working mail setup nothing is delivered, so the last-sent time must not be stamped.
+  if (sent.body.sent === 0) assert.strictEqual(list.body.sentAt, null);
+  else assert.ok(list.body.sentAt, 'the last-sent time is recorded when something was delivered');
 });

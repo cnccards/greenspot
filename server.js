@@ -3370,10 +3370,11 @@ async function sendWeeklySummary({ withRecordCheck = true } = {}) {
   let sent = 0, failed = 0;
   for (const address of (company && company.summaryRecipients) || []) {
     const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: `${summaryText(result, title)}\n\n${leadershipSummary}` });
-    if (r.sent) sent += 1; else failed += 1;
+    if (r.sent) sent += 1; else if (!r.demo) failed += 1;
   }
   if (withRecordCheck) await sendRecordAnchor();
-  if (sent || failed) { company.weeklySentAt = new Date().toISOString(); }
+  // Only a real delivery counts as sent; a demo run or a failed run leaves the last-sent time alone.
+  if (sent) company.weeklySentAt = new Date().toISOString();
   return { sent, failed, demo: isDemoMode() };
 }
 
