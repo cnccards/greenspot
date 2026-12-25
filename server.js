@@ -1273,6 +1273,7 @@ app.post('/api/v1/gift-cards', requireAdmin, requirePerm('sell'), (req, res) => 
   if (!sid) return res.status(400).json({ error: 'Choose which store this gift card is for' });
   const amount = Number((req.body || {}).amount);
   if (!Number.isFinite(amount) || amount < 5 || amount > 500) return res.status(400).json({ error: 'Gift cards are $5 to $500.' });
+  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) return res.status(400).json({ error: 'Gift card amounts are in whole cents, like 25.50.' });
   const soldFor = (req.body || {}).soldFor === 'debit' ? 'debit' : 'cash';
   const code = 'GC-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const card = { code, storeId: sid, initial: round2(amount), balance: round2(amount), soldFor, issuedAt: new Date().toISOString(), issuedBy: who(req), history: [{ at: new Date().toISOString(), kind: 'issued', amount: round2(amount) }] };
