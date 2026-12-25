@@ -514,6 +514,10 @@ function setupSampleStoreRules() {
   if (!isDemoMode() || !st || st.state) return;
   st.state = 'MI';
   st.rulesConfirmed = { ageMin: 21, onlinePurchaseLimitGrams: 70, taxRate: 0.166, source: 'https://www.michigan.gov/cra', note: 'Demo store, sample rules', at: new Date().toISOString(), by: 'Green Spot' };
+  // Open late every day, so pickups show times on a fresh start, as the demo session sets them.
+  const hoursText = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `${d} 08:00-23:59`).join('\n');
+  const parsed = parseHoursText(hoursText);
+  if (!parsed.error) { st.hours = parsed.hours; st.timezone = st.timezone || DEFAULT_TZ; }
 }
 function loadDemoRecords() {
   removeDemoRecords();
@@ -3156,10 +3160,24 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     }
     splitParts = n.parts;
   }
-  const method = splitParts ? 'split' : ((req.body && req.body.paymentMethod) || 'cash');
-  if (!splitParts) {
+  // A gift card pays the whole pickup. It cannot be split with another method yet.
+  const giftIn = typeof (req.body || {}).giftCardCode === 'string' ? req.body.giftCardCode.trim().toUpperCase() : '';
+  const giftCard = giftIn ? giftCards.find(g => g.code === giftIn && g.storeId === o.storeId) : null;
+  if (giftIn && !giftCard) return res.status(400).json({ error: 'That gift card was not found at this store.' });
+  if (giftCard && splitParts) return res.status(400).json({ error: 'A gift card pays the whole pickup. Remove the split.' });
+  const method = giftCard ? 'gift_card' : (splitParts ? 'split' : ((req.body && req.body.paymentMethod) || 'cash'));
+  if (!splitParts && !giftCard) {
     if (!PAYMENT_METHODS.includes(method)) return res.status(400).json({ error: `paymentMethod must be one of: ${PAYMENT_METHODS.join(', ')}` });
     if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
+  }
+  // Points: the member on this pickup can use points in blocks of 100, the same rule as the counter.
+  const redeemRaw = Number((req.body || {}).redeemPoints) || 0;
+  let redeemer = null;
+  if (redeemRaw > 0) {
+    if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
+    redeemer = o.customerId ? customers.find(c => c.id == o.customerId) : null;
+    if (!redeemer) return res.status(400).json({ error: 'This pickup has no loyalty member, so points cannot be used.' });
+    if ((redeemer.loyaltyPoints || 0) < redeemRaw) return res.status(409).json({ error: `This member has ${redeemer.loyaltyPoints || 0} points, not ${redeemRaw}.` });
   }
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });
@@ -3183,11 +3201,15 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   }
   if (medicalOrder) o.medical.verifiedInSystem = true;
   // The card or bank approval comes last: the ID, registry and total checks have all passed, so an approval always ends in a completed handover.
-  const paid = splitParts ? null : payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment });
+  const paid = splitParts ? null : (giftCard ? { ok: true, processor: 'gift_card', live: false, status: 'applied', ref: 'gift card' } : payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment }));
   if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
-  const tax = round2(netSubtotal * rate);
-  const total = round2(netSubtotal + tax);
+  const loyaltyOff = redeemer ? round2(Math.min(redeemRaw / 100, netSubtotal)) : 0;
+  const pointsUsed = redeemer ? Math.round(loyaltyOff * 100) : 0;
+  const taxable = round2(netSubtotal - loyaltyOff);
+  const tax = round2(taxable * rate);
+  const total = round2(taxable + tax);
+  if (giftCard && giftCard.balance < total) return res.status(409).json({ error: `This gift card has $${giftCard.balance.toFixed(2)} left. The pickup is $${total.toFixed(2)}. Use another way to pay for the rest.` });
   let takes = null;
   if (splitParts) {
     const filled = resolveRest(splitParts, total);
@@ -3212,10 +3234,27 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   }
   Object.assign(o, {
     status: 'completed', paymentMethod: method,
-    payment: takes ? { splits: takes } : { processor: paid.processor, live: paid.live, status: paid.status, ref: paid.ref, last4: paid.last4 }, subtotal, discount, tax,
+    payment: takes ? { splits: takes } : { processor: paid ? paid.processor : 'gift_card', live: paid ? paid.live : false, status: paid ? paid.status : 'applied', ref: paid ? paid.ref : 'gift card', last4: paid ? paid.last4 : null }, subtotal, discount: round2(discount + loyaltyOff), tax,
     total, taxRate: rate, taxRateVerified: rules.verified, jurisdiction: rules.state,
     completedAt: new Date().toISOString(), idCheck: checked.idCheck,
   });
+  if (giftCard) {
+    giftCard.balance = round2(giftCard.balance - total);
+    giftCard.history.push({ at: new Date().toISOString(), kind: 'sale', amount: -total, saleId: o.id });
+    o.giftCardCode = giftCard.code;
+  }
+  if (redeemer && pointsUsed > 0) {
+    redeemer.loyaltyPoints = Math.max(0, (redeemer.loyaltyPoints || 0) - pointsUsed);
+    o.loyaltyPointsRedeemed = pointsUsed;
+  }
+  // Earn one point per whole dollar on the pickup, the same as the counter.
+  const pickupMember = o.customerId ? customers.find(c => c.id == o.customerId) : null;
+  if (pickupMember) {
+    const earned = Math.floor(total);
+    pickupMember.loyaltyPoints = (pickupMember.loyaltyPoints || 0) + earned;
+    o.loyaltyPointsEarned = earned;
+    o.loyaltyCustomerId = pickupMember.id;
+  }
   queueSale(o);
   recordSale(o, who(req), o.fulfilment === 'delivery' ? 'delivery' : 'pickup');
   const tracking = await sendOne(complianceQueue[complianceQueue.length - 1]);
