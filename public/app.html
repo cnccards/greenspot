@@ -614,6 +614,7 @@
           <div class="row" style="gap:.5rem; flex-wrap:wrap; margin-top:.6rem;">
             <input class="input" id="weeklyEmails" placeholder="Weekly email to: owner@yourstore.com, manager@yourstore.com" style="flex:1; min-width:260px;">
             <button class="btn ghost" onclick="saveWeekly()">Save weekly list</button>
+            <button class="btn ghost" onclick="sendWeeklyNow()">Send now</button>
             <span class="hint" id="weeklyMsg"></span>
           </div>
           <div class="hint">Sent each week to these addresses (up to five), once Green Spot has set up the weekly schedule.</div>
@@ -1839,7 +1840,18 @@
   }
   async function loadWeekly() {
     const r = await api('/api/v1/summary-recipients');
-    if (r.ok) $('weeklyEmails').value = r.data.emails.join(', ');
+    if (r.ok) {
+      $('weeklyEmails').value = r.data.emails.join(', ');
+      $('weeklyMsg').textContent = r.data.sentAt ? 'Last sent ' + new Date(r.data.sentAt).toLocaleString() : 'Not sent yet';
+    }
+  }
+  async function sendWeeklyNow() {
+    $('weeklyMsg').textContent = 'Sending…';
+    const r = await api('/api/v1/reports/weekly/send-now', { method: 'POST', body: '{}' });
+    if (!r.ok) { $('weeklyMsg').textContent = errText(r); return; }
+    const d = r.data;
+    $('weeklyMsg').textContent = d.demo ? 'Demo: nothing was sent.' : (d.failed ? `Sent to ${d.sent}, ${d.failed} failed` : `Sent to ${d.sent}`);
+    loadWeekly();
   }
   async function saveWeekly() {
     $('weeklyMsg').textContent = '';

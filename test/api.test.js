@@ -979,7 +979,9 @@ test('the weekly summary goes to the owner\'s recipients only when the scheduler
   try {
     assert.strictEqual((await json('POST', '/api/v1/reports/send-weekly', {}, { 'X-Report-Token': 'wrong' })).status, 401);
     const ok = await json('POST', '/api/v1/reports/send-weekly', {}, { 'X-Report-Token': 'cron-secret-1' });
-    assert.deepStrictEqual(ok.body, { sent: 1, failed: 0 });
+    assert.strictEqual(ok.body.sent, 1);
+    assert.strictEqual(ok.body.failed, 0);
+    assert.strictEqual(ok.body.demo, false);
     assert.strictEqual(sent[0].to, 'owner@acme.example');
     assert.match(sent[0].text, /Revenue before tax/);
   } finally {

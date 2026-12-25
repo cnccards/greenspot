@@ -3326,7 +3326,7 @@ app.put('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'),
   res.json({ emails: company.summaryRecipients });
 });
 app.get('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'), (req, res) => {
-  res.json({ emails: (company && company.summaryRecipients) || [] });
+  res.json({ emails: (company && company.summaryRecipients) || [], sentAt: (company && company.weeklySentAt) || null });
 });
 
 // Sends the last seven days to each recipient. Needs REPORT_CRON_TOKEN, which only the scheduler knows.
@@ -3353,10 +3353,8 @@ app.post('/api/v1/compliance/anchor', requireAdmin, requirePerm('reports_view'),
   res.json(await sendRecordAnchor());
 }));
 
-app.post('/api/v1/reports/send-weekly', asyncRoute(async (req, res) => {
-  const expected = process.env.REPORT_CRON_TOKEN;
-  if (!expected) return res.status(404).json({ error: 'Not found' });
-  if (!sameSecret(req.get('X-Report-Token'), expected)) return res.status(401).json({ error: 'Not allowed' });
+// Sends the last seven days to every saved address. Used by the outside scheduler and by the owner's Send now button.
+async function sendWeeklySummary({ withRecordCheck = true } = {}) {
   const to = new Date().toISOString().slice(0, 10);
   const from = addDaysISO(to, -6);
   const result = buildSummary({ orders, customers, from, to, tz: DEFAULT_TIMEZONE });
@@ -3374,8 +3372,24 @@ app.post('/api/v1/reports/send-weekly', asyncRoute(async (req, res) => {
     const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: `${summaryText(result, title)}\n\n${leadershipSummary}` });
     if (r.sent) sent += 1; else failed += 1;
   }
-  await sendRecordAnchor();
-  res.json({ sent, failed });
+  if (withRecordCheck) await sendRecordAnchor();
+  if (sent || failed) { company.weeklySentAt = new Date().toISOString(); }
+  return { sent, failed, demo: isDemoMode() };
+}
+
+app.post('/api/v1/reports/send-weekly', asyncRoute(async (req, res) => {
+  const expected = process.env.REPORT_CRON_TOKEN;
+  if (!expected) return res.status(404).json({ error: 'Not found' });
+  if (!sameSecret(req.get('X-Report-Token'), expected)) return res.status(401).json({ error: 'Not allowed' });
+  res.json(await sendWeeklySummary({ withRecordCheck: true }));
+}));
+
+// The owner's Send now button: the same summary, to the saved addresses, without the scheduler's record check.
+app.post('/api/v1/reports/weekly/send-now', requireAdmin, requirePerm('reports_view'), asyncRoute(async (req, res) => {
+  if (!company || !(company.summaryRecipients || []).length) return res.status(400).json({ error: 'Save at least one email address first' });
+  const r = await sendWeeklySummary({ withRecordCheck: false });
+  auditRecord('weekly_summary_sent', { storeId: null, by: who(req), summary: `Weekly summary sent now (${r.sent} sent, ${r.failed} failed)`, details: { sent: r.sent, failed: r.failed } });
+  res.json(r);
 }));
 
 app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res) => {
