@@ -2566,8 +2566,8 @@ async function sendResetEmail(req, to, name, token, kind = 'staff') {
     to, subject: 'Reset your Green Spot password',
     text: `Hi ${name},\n\nUse this link to choose a new password. It works once and expires in ${RESET_MINUTES} minutes:\n${link}\n\nIf you did not ask for this, you can ignore this email.`,
   });
-  // Development only: show the link in the server log when email is not set up. Never in production.
-  if (!result.sent && process.env.NODE_ENV !== 'production') console.log('Reset link (development only):', link);
+  // Opt-in only (NODE_ENV=development): a reset link is a live credential, so it is never logged by default.
+  if (!result.sent && process.env.NODE_ENV === 'development') console.log('Reset link (development only):', link);
   return result;
 }
 // Same answer for every email, so nothing reveals which emails have a login. Only the email setting is told apart:

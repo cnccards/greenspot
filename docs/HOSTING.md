@@ -32,7 +32,7 @@ Each dispensary gets its own database. Never share one between dispensaries.
 | `SUPPORT_ACCESS` | `off` after setup, or leave unset | See the decision below. |
 | `RESEND_API_KEY` | from the Resend dashboard | Sends password reset emails. Keep it private. Without it, no emails are sent. |
 | `EMAIL_FROM` | e.g. `Green Spot <help@yourdomain.com>` | Must be on a domain verified in Resend. |
-| `NODE_ENV` | `production` | Stops reset links from being written to the server log. |
+| `NODE_ENV` | `production` | Set it on the live site. Reset links are written to the server log only when this is `development`. |
 
 ## 4. Check it is running
 - Open `/api/v1/health`. It should say `"storage": "postgres"`.
