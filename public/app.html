@@ -1610,8 +1610,15 @@
       if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') button = `<button class="btn huge" onclick="dispatch(${o.id})">Send it out</button>`;
       else if (!o.arrived && o.fulfilment !== 'delivery') button = `<button class="btn huge" onclick="markArrived(${o.spotNumber})">They're here</button>`;
       else if (o.items && o.items.length) button = `<textarea class="id-scan" id="id-${o.id}" rows="2" placeholder="Scan ID" autocomplete="off" spellcheck="false"></textarea><button class="btn huge" onclick="fulfil(${o.id})">Walk it out</button>`;
+      // How far off the booked pickup time is, so staff can see what is coming up and what is late.
+      let timing = '';
+      if (o.pickupAt && o.fulfilment !== 'delivery') {
+        const mins = Math.round((Date.parse(o.pickupAt) - Date.now()) / 60000);
+        if (mins > 0) timing = `<p class="spot-order">Due in ${mins} min</p>`;
+        else if (mins > -60) timing = `<p class="spot-order" style="color:#a33;"><b>${-mins} min late</b></p>`;
+      }
       const who = o.customerId && firstName[o.customerId] ? `<p class="spot-order">For ${esc(firstName[o.customerId])}</p>` : '';
-      const when = (o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '') + who;
+      const when = (o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '') + timing + who;
       // Customer said they are on the way, or the order is already bagged and the customer was told.
       const planned = o.paymentPlan ? `<p class="spot-order">Plan: ${esc(o.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' })[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</p>` : '';
       const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : '', planned].join('');
