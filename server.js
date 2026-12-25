@@ -3693,6 +3693,15 @@ if (isDemoMode()) {
         await post('/api/grower/activate', { email: DEMO.grower.email, code: inv.data && inv.data.code, password: DEMO.grower.pass });
       }
       grower = await post('/api/grower/login', { email: DEMO.grower.email, password: DEMO.grower.pass });
+      // Two sample listings, so the grower's page shows what a real grower sees. Added once, only if the grower has none.
+      if (grower.status === 200) {
+        const gh = { Authorization: `Bearer ${grower.data.token}` };
+        const mine = await (await fetch(base + '/api/grower/listings', { headers: { ...gh, ...(cookie ? { cookie } : {}) } })).json().catch(() => []);
+        if (Array.isArray(mine) && mine.length === 0) {
+          await post('/api/grower/listings', { strain: 'Gelato', unitGrams: 3.5, pricePerUnit: 9.5, unitsAvailable: 40, coaUrl: 'https://example.com/sample-lab-report.pdf' }, gh);
+          await post('/api/grower/listings', { strain: 'Blue Dream', unitGrams: 3.5, pricePerUnit: 8, unitsAvailable: 60 }, gh);
+        }
+      }
     }
     res.json({
       staffToken, shopperToken: shop.data.token,
