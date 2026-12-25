@@ -399,7 +399,11 @@
             <div class="row" style="margin-top:1.1rem; justify-content:space-between;">
               <span class="unit" id="payHint"></span>
               <select class="input" id="loyaltyCust" aria-label="Loyalty member for this sale" style="margin:.4rem 0; width:100%;"><option value="">No loyalty member</option></select>
-              <div class="s" style="margin-bottom:.3rem;">A loyalty member earns 1 point per whole dollar. A voided sale takes its points back.</div>
+              <div class="row" style="gap:.5rem; align-items:center; margin-bottom:.3rem;">
+                <label class="s" for="redeemPts">Use points</label>
+                <input class="input" id="redeemPts" type="number" min="0" step="100" value="0" style="width:8rem;" aria-describedby="redeemNote">
+              </div>
+              <div class="s" id="redeemNote" style="margin-bottom:.3rem;">A loyalty member earns 1 point per whole dollar. 100 points = $5 off. A voided sale takes its points back.</div>
               <input class="input" id="receiptEmail" type="email" placeholder="Email the receipt to the customer (optional)" style="margin:.4rem 0; width:100%;">
               <button class="btn" id="chargeBtn" onclick="completeSale()" disabled>Complete sale</button>
             </div>
@@ -1576,10 +1580,11 @@
     const cashGot = PAY === 'cash' && val('cashIn').trim() !== '' ? Number(val('cashIn')) : null;
     const receiptEmail = val('receiptEmail').trim() || undefined;
     const customerId = val('loyaltyCust') ? Number(val('loyaltyCust')) : undefined;
+    const redeemPoints = val('loyaltyCust') && Number(val('redeemPts')) > 0 ? Number(val('redeemPts')) : undefined;
     if (!SALE_KEY) SALE_KEY = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'k' + Date.now() + Math.random().toString(36).slice(2);
     const payBody = splitBody
-      ? { items, splits: splitBody, idScan, medical, receiptEmail, customerId, storeId: STORE_SCOPE || undefined, idempotencyKey: SALE_KEY }
-      : { items, idempotencyKey: SALE_KEY, paymentMethod: PAY, idScan, medical, receiptEmail, customerId, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
+      ? { items, splits: splitBody, idScan, medical, receiptEmail, customerId, redeemPoints, storeId: STORE_SCOPE || undefined, idempotencyKey: SALE_KEY }
+      : { items, idempotencyKey: SALE_KEY, paymentMethod: PAY, idScan, medical, receiptEmail, customerId, redeemPoints, storeId: STORE_SCOPE || undefined, cashTendered: cashGot === null ? undefined : cashGot, payment: PAY === 'cash' ? undefined : { approvalCode: $('approvalCode').value.trim() } };
     const r = await api('/api/v1/checkout', { method: 'POST', body: JSON.stringify(payBody) });
     if (r.ok) SALE_KEY = null; // a finished sale gets a new key next time
     if (!r.ok) {
@@ -1597,6 +1602,7 @@
     if (splitBody) $('splitCashIn').value = '';
     if ($('receiptEmail')) $('receiptEmail').value = '';
     if ($('loyaltyCust')) $('loyaltyCust').value = '';
+    if ($('redeemPts')) $('redeemPts').value = '0';
     $('receipt').innerHTML = `
       <div class="receipt">
         <div style="font-weight:800; font-size:1rem; margin-bottom:.4rem;">Sale complete · spot ${o.spotNumber}${o.saleType === 'medical' ? ' · medical' : ''}</div>

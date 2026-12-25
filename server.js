@@ -506,10 +506,18 @@ function removeDemoRecords() {
   discounts = discounts.filter(d => !d.demo);
 }
 
+// The sample store is a Michigan store with the Michigan adult-use rules, so demo sales show the 16.6% rate on every start, not only after a demo session.
+function setupSampleStoreRules() {
+  const st = stores[0];
+  if (!isDemoMode() || !st || st.state) return;
+  st.state = 'MI';
+  st.rulesConfirmed = { ageMin: 21, onlinePurchaseLimitGrams: 70, taxRate: 0.166, source: 'https://www.michigan.gov/cra', note: 'Demo store, sample rules', at: new Date().toISOString(), by: 'Green Spot' };
+}
 function loadDemoRecords() {
   removeDemoRecords();
   const d = buildDemoDataset();
   d.discounts.forEach(x => discounts.push({ id: nextDiscountId++, ...x }));
+  setupSampleStoreRules();
   d.lots.forEach(l => inventory.push({ id: nextInventoryId++, storeId: defaultStoreId(), ...l }));
   d.customers.forEach(c => customers.push({ id: nextCustomerId++, ...c }));
   d.sales.forEach(s => orders.push({ id: nextOrderId++, spotNumber: nextSpot++, storeId: defaultStoreId(), ...s }));
@@ -976,6 +984,15 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     needed.set(inv, (needed.get(inv) || 0) + amount);
     lines.push({ inv, grams: amount });
   }
+  // Loyalty redemption: points are used in blocks of 100 (100 points = $5 off). The member must belong to this store and have enough points. Checked before any payment is approved.
+  const redeemRaw = Number((req.body || {}).redeemPoints) || 0;
+  let redeemer = null;
+  if (redeemRaw > 0) {
+    if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
+    redeemer = customerId ? customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId())) : null;
+    if (!redeemer) return res.status(400).json({ error: 'Choose a loyalty member before using points.' });
+    if ((redeemer.loyaltyPoints || 0) < redeemRaw) return res.status(409).json({ error: `This member has ${redeemer.loyaltyPoints || 0} points, not ${redeemRaw}.` });
+  }
   // Per-transaction limit. Adult use: the store's flower limit (3 oz). Medical: the greater of that or the certified 60-day supply.
   const totalGrams = lines.filter(l => !isEach(l.inv)).reduce((sum, l) => sum + l.grams, 0);
   const cap = medical ? Math.max(storeRules(store).onlinePurchaseLimitGrams, medical.supplyGrams) : storeRules(store).onlinePurchaseLimitGrams;
@@ -1011,6 +1028,13 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   });
   subtotal = round2(subtotal);
   discountTotal = round2(discountTotal);
+  // Points used at this sale: never more than what is left to pay after the other discounts.
+  let pointsUsed = 0;
+  if (redeemer) {
+    const off = round2(Math.min(redeemRaw / 100, subtotal - discountTotal));
+    pointsUsed = Math.round(off * 100);
+    discountTotal = round2(discountTotal + off);
+  }
   const netSubtotal = round2(subtotal - discountTotal);
 
   const rules = storeRules(store);
@@ -1083,6 +1107,11 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (idCheck) order.idCheck = idCheck;
   if (cashTendered !== null) { order.cashTendered = cashTendered; order.change = round2(cashTendered - total); }
   orders.push(order);
+  if (redeemer && pointsUsed > 0) {
+    redeemer.loyaltyPoints = Math.max(0, (redeemer.loyaltyPoints || 0) - pointsUsed);
+    order.loyaltyPointsRedeemed = pointsUsed;
+    order.loyaltyCustomerId = redeemer.id;
+  }
   // Loyalty: a counter sale for a customer of this store earns one point per whole dollar. The point is kept on the order so a void can take it back.
   const earner = customerId ? customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId())) : null;
   if (earner) {
@@ -1241,7 +1270,9 @@ app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), 
   o.voidedAt = new Date().toISOString();
   // A voided sale takes back the points it earned.
   const earner = o.loyaltyCustomerId ? customers.find(c => c.id === o.loyaltyCustomerId) : null;
-  if (earner && o.loyaltyPointsEarned) earner.loyaltyPoints = Math.max(0, (earner.loyaltyPoints || 0) - o.loyaltyPointsEarned);
+  if (earner && (o.loyaltyPointsEarned || o.loyaltyPointsRedeemed)) {
+    earner.loyaltyPoints = Math.max(0, (earner.loyaltyPoints || 0) - (o.loyaltyPointsEarned || 0) + (o.loyaltyPointsRedeemed || 0));
+  }
   o.voidedBy = who(req);
   o.voidReason = reason;
   auditRecord('sale_voided', { storeId: o.storeId, by: who(req), summary: `Sale ${o.id} voided: ${reason}`, details: { saleId: o.id, total: o.total, reason, restockedLines: restocked } });
@@ -3629,6 +3660,9 @@ if (isDemoMode()) {
     const sampleStore = stores[0];
     if (sampleStore && !sampleStore.state) {
       await fetch(`${base}/api/v1/stores/${sampleStore.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN }, body: JSON.stringify({ state: 'MI' }) });
+    }
+    // The sample rules are set on every run, not only the first, so the Michigan 16.6% rate always applies to demo sales.
+    if (sampleStore && sampleStore.state && storeRules(sampleStore).taxRate !== 0.166) {
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/rules`, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), 'X-Admin-Token': process.env.ADMIN_TOKEN }, body: JSON.stringify({ ageMin: 21, onlinePurchaseLimitGrams: 70, taxRate: 0.166, source: 'https://www.michigan.gov/cra', note: 'Demo store, sample rules' }) });
     }
     // The sample store has opening hours and a card terminal set up, so the readiness checklist shows what a live store would show.
