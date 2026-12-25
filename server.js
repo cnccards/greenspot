@@ -350,6 +350,8 @@ const DEFAULT_UNIT_GRAMS = 3.5; // assumed sale unit when a line gives no weight
 // Edibles are sold by the package (unit 'each'). Their stock and sales count packages, never grams.
 const isEach = inv => !!inv && inv.unit === 'each';
 const amountPer = inv => (isEach(inv) ? 1 : DEFAULT_UNIT_GRAMS);
+// Milligrams of THC in a line: a package's pieces times mg per piece. Grams lines have none.
+const edibleMg = (inv, amount) => (isEach(inv) ? (Number(inv.mgPerPiece) || 0) * (Number(inv.piecesPerPackage) || 1) * amount : 0);
 const LAB_CLEARED = 'Pass';     // only lots with this lab result can be sold or listed
 
 // ========== PRODUCT DATA MODELS (Postgres-ready) ==========
@@ -472,6 +474,8 @@ function setupRules(st) {
     medicalDelivery: confirmedValue(st, 'medical_delivery') === true,
     medicalMinAge: confirmedValue(st, 'medical_min_age') || 21,
     concentrateLimitGrams: confirmedValue(st, 'concentrate_limit') || 24,
+    // No confirmed edible limit means edibles cannot be sold at this store at all.
+    edibleLimitMg: confirmedValue(st, 'edible_limit') || null,
   };
 }
 function storeRules(st) {
@@ -976,6 +980,9 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (totalGrams > cap) {
     return res.status(409).json({ error: `This sale is ${totalGrams} g. The limit per transaction is ${cap} g. Split it or lower the amount.` });
   }
+  const edibleTotalMg = lines.reduce((sum, l) => sum + edibleMg(l.inv, l.grams), 0);
+  if (edibleTotalMg > 0 && !storeRules(store).edibleLimitMg) return res.status(409).json({ error: 'The edible limit is not confirmed for this store yet. Edibles cannot be sold until it is.' });
+  if (edibleTotalMg > (storeRules(store).edibleLimitMg || 0)) return res.status(409).json({ error: `Edibles in this sale are ${edibleTotalMg} mg. The limit is ${storeRules(store).edibleLimitMg} mg per transaction.` });
   const concentrateGrams = lines.filter(l => l.inv.category !== 'flower' && !isEach(l.inv)).reduce((sum, l) => sum + l.grams, 0);
   if (concentrateGrams > storeRules(store).concentrateLimitGrams) {
     return res.status(409).json({ error: `Concentrates in this sale are ${concentrateGrams} g. The limit is ${storeRules(store).concentrateLimitGrams} g. Lots not tagged as flower count as concentrate.` });
@@ -2846,6 +2853,9 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   if (totalGrams > cap) {
     return res.status(400).json({ error: `Online orders are limited to ${cap} g per transaction` });
   }
+  const edibleTotalMg = [...need].reduce((sum, [inv, amt]) => sum + edibleMg(inv, amt), 0);
+  if (edibleTotalMg > 0 && !rules.edibleLimitMg) return res.status(400).json({ error: 'The edible limit is not confirmed for this store yet. Edibles cannot be sold until it is.' });
+  if (edibleTotalMg > (rules.edibleLimitMg || 0)) return res.status(400).json({ error: `Edibles in this order are ${edibleTotalMg} mg. The limit is ${rules.edibleLimitMg} mg per transaction.` });
   const concentrateGrams = [...need].filter(([inv]) => inv.category !== 'flower' && !isEach(inv)).reduce((sum, [, grams]) => sum + grams, 0);
   if (concentrateGrams > rules.concentrateLimitGrams) {
     return res.status(400).json({ error: `Concentrates in this order are ${concentrateGrams} g. The limit is ${rules.concentrateLimitGrams} g.` });
@@ -3629,6 +3639,8 @@ if (isDemoMode()) {
       // The one setup question every adult-use store answers is answered and confirmed by Green Spot, so the sample store shows no open items.
       await fetch(`${base}/api/v1/store-setup/${sampleStore.id}/concentrate_limit`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ value: 15, source: 'https://www.law.cornell.edu/regulations/michigan/Mich-Admin-Code-R-420-506' }) });
       await fetch(`${base}/api/v1/cs/setup/${sampleStore.id}/concentrate_limit/confirm`, { method: 'PUT', headers: adminHeaders, body: '{}' });
+      await fetch(`${base}/api/v1/store-setup/${sampleStore.id}/edible_limit`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ value: 150, source: 'https://www.law.cornell.edu/regulations/michigan/Mich-Admin-Code-R-420-506' }) });
+      await fetch(`${base}/api/v1/cs/setup/${sampleStore.id}/edible_limit/confirm`, { method: 'PUT', headers: adminHeaders, body: '{}' });
       // Shop categories for the sample lots, two sample deals, and a store address, so the shop and the store list look finished.
       await fetch(`${base}/api/v1/stores/${sampleStore.id}`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ address: '1200 Sample Ave, Detroit, MI 48201' }) });
       await fetch(`${base}/api/v1/stores/${sampleStore.id}/deals`, { method: 'PUT', headers: adminHeaders, body: JSON.stringify({ deals: [
@@ -3801,6 +3813,9 @@ if (isDemoMode()) {
     const lead = await call('GET', `/api/v1/reports/leadership?from=${dayFrom}&to=${dayTo}`, undefined, { admin: true });
     if (lead.status !== 200) return failed('The owner report loads', lead);
     passed('The owner report nets out returns', `Net revenue after returns: $${lead.data.kpis.netRevenue.toFixed(2)}`);
+    const gumRow = (lead.data.topProducts || []).find(p => p.strain === 'Watermelon Gummies');
+    if (!gumRow) return failed('The owner sees edibles by product', lead);
+    passed('The owner sees edibles by product', `Watermelon Gummies: $${Number(gumRow.revenue).toFixed(2)} in the report`);
 
     // End of day: the drawer is counted with a float left in it, and the deposit to take to the bank is shown.
     const today = storeToday();
@@ -3820,10 +3835,36 @@ if (isDemoMode()) {
     const overLimit = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'BD-001', grams: 99999 }], paymentMethod: 'cash' }, { admin: true });
     if (overLimit.status === 409 && /limit/i.test((overLimit.data && overLimit.data.error) || '')) passed('A sale over the per-visit limit is refused', overLimit.data.error);
     else return failed('A sale over the per-visit limit is refused', overLimit);
-    // Edibles sell by the package. Two packages go over the counter, and the receipt counts packages, not grams.
-    const edible = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'GUM-101', units: 2 }], paymentMethod: 'cash' }, { admin: true });
-    if (edible.status === 200 && edible.data && edible.data.items && edible.data.items[0].unit === 'each' && edible.data.items[0].grams === 2) passed('Edibles sell by the package at the counter', `2 packages of gummies, $${Number(edible.data.total).toFixed(2)} with tax`);
+    // The sample store's edible limit (150 mg per transaction, demo only) is confirmed here, so the edible steps never depend on the setup above.
+    const edibleSet = await call('PUT', `/api/v1/store-setup/${defaultStoreId()}/edible_limit`, { value: 150, source: 'https://www.michigan.gov/cra' }, { admin: true });
+    const edibleConf = edibleSet.status === 200 ? await call('PUT', `/api/v1/cs/setup/${defaultStoreId()}/edible_limit/confirm`, {}, { admin: true }) : edibleSet;
+    if (edibleConf.status !== 200) return failed('The sample store edible limit is set (demo only)', edibleConf);
+    // Edibles sell by the package. One package (100 mg) goes over the counter, and the receipt counts packages, not grams.
+    const edible = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'GUM-101', units: 1 }], paymentMethod: 'cash' }, { admin: true });
+    if (edible.status === 200 && edible.data && edible.data.items && edible.data.items[0].unit === 'each' && edible.data.items[0].grams === 1) passed('Edibles sell by the package at the counter', `1 package of gummies (100 mg), $${Number(edible.data.total).toFixed(2)} with tax`);
     else return failed('Edibles sell by the package at the counter', edible);
+    // Two packages (200 mg) are over the 150 mg per-transaction limit set for the sample store.
+    const edibleOver = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'GUM-101', units: 2 }], paymentMethod: 'cash' }, { admin: true });
+    if (edibleOver.status === 409 && /mg/.test((edibleOver.data && edibleOver.data.error) || '')) passed('Edibles over the milligram limit are refused', edibleOver.data.error);
+    else return failed('Edibles over the milligram limit are refused', edibleOver);
+    // A counter sale can be voided, and its packages go back on the shelf.
+    const gumStock = async () => {
+      const inv = await call('GET', '/api/v1/inventory', undefined, { admin: true });
+      const lot = ((inv.data && inv.data.length !== undefined) ? inv.data : []).find(x => x.sku === 'GUM-101' && x.storeId === defaultStoreId());
+      return lot ? lot.quantity : null;
+    };
+    const beforeSale = await gumStock();
+    const voidSale = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'GUM-101', units: 1 }], paymentMethod: 'cash' }, { admin: true });
+    if (voidSale.status !== 200) return failed('A counter sale can be voided, and its stock goes back', voidSale);
+    const voided = await call('POST', `/api/v1/orders/${voidSale.data.id}/void`, { reason: 'Demo: customer changed their mind at the counter' }, { admin: true });
+    if (voided.status !== 200) return failed('A counter sale can be voided, and its stock goes back', voided);
+    const afterVoid = await gumStock();
+    if (afterVoid !== beforeSale) return failed('A counter sale can be voided, and its stock goes back', { status: 0, data: { error: `Stock was ${beforeSale} before the sale and ${afterVoid} after the void` } });
+    passed('A counter sale can be voided, and its stock goes back', `Voided. Stock is back to ${afterVoid} packages.`);
+    // A lot that failed its lab test cannot be sold at the counter.
+    const failedLot = await call('POST', '/api/v1/checkout', { idScan: SAMPLE_ID, items: [{ sku: 'LC-008', grams: 1 }], paymentMethod: 'cash' }, { admin: true });
+    if (failedLot.status === 409 && /not cleared/i.test((failedLot.data && failedLot.data.error) || '')) passed('A lot that failed its lab test cannot be sold', failedLot.data.error);
+    else return failed('A lot that failed its lab test cannot be sold', failedLot);
     const chain = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });
     if (chain.status !== 200 || !chain.data || chain.data.ok !== true) return failed('Every state record checks out (tamper check)', chain);
     passed('Every state record checks out (tamper check)', `${chain.data.records} records checked. Any edit to an old record would show here.`);

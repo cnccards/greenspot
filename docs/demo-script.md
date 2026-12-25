@@ -2,7 +2,7 @@
 
 Use the live demo at `/demo.html`. The sample store is fake, and nothing is sent or charged. Before the call, run **Start over with fresh sample sessions** so the numbers start clean.
 
-The automatic walkthrough (`Run the automatic demo`) runs the 26 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
+The automatic walkthrough (`Run the automatic demo`) runs the 30 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
 
 ## 1. The grower posts a lot (about 30 seconds)
 Say: "A grower posts product. The store doesn't have to take it."
@@ -41,10 +41,18 @@ Show: the result. The second store sees 0 orders and 0 customers.
 Say: "The system won't let staff sell to someone under 21, won't let one visit go over the state limit, and keeps proof that every record is unchanged."
 Show: the walkthrough's sale to a customer whose ID shows a 2012 birth date is refused with the age message, and a sale of 99 kg is refused for going over the per-visit limit. Then the record check: every state record is in order, and the count of records is shown.
 
+## 10. Edibles (about 45 seconds)
+Say: "Edibles sell by the package, and the milligram limit is a setting the state figure has to confirm. Until it's confirmed, edibles can't be sold."
+Show: one package of 10 mg gummies sells at the counter and the receipt counts packages. Then two packages (200 mg) are refused for going over the 150 mg sample limit. The limit is demo-only; say so.
+
+## 11. Voids and failed lab results (about 45 seconds)
+Say: "Staff can void a sale made today, and the stock goes back. A lot that failed its lab test can't be sold at all."
+Show: a counter sale is voided, and the gummy count is the same as before the sale. Then the failed lot (Lemon Cherry Gelato) is refused with its lab result.
+
 ## What a store owner checks, and where the demo answers it
 - **Can my staff see or change what they shouldn't?** The cashier and record checks at the end of the walkthrough: a cashier login can sell, but is refused the state records and voids. A manager or the owner approves voids and returns. Roles are set per person, and each store login sees only its own store (section 8).
 - **Can I prove what happened on a sale, a return or a void?** The record checks: the state record is a chain where each entry links to the one before it, and an edit breaks the chain. Owners can export it as a file.
-- **Does the money match the drawer?** Sections 6 and 7: returns net out of revenue, and the drawer count shows the deposit.
+- **Does the money match the drawer?** Sections 6 and 7: returns net out of revenue, and the drawer count shows the deposit. Section 6 also shows edibles by product in the owner report.
 - **Can I get my data out?** Say it, then show the record export (Owner numbers, compliance records). See the questions below.
 - **How do I start?** Stock comes in from a spreadsheet (the stock template). Show the template and the import check.
 
