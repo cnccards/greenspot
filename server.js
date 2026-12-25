@@ -3405,7 +3405,8 @@ app.get('/api/v1/compliance/queue.csv', requireAdmin, requirePerm('reports_view'
   const mine = complianceQueue.filter(q => inScope(req, q.storeId) && q.status !== 'sent');
   const rows = [];
   for (const q of mine) for (const l of q.sale.lines) {
-    rows.push({ date: q.sale.date, sale: q.orderId, store: (storeById(q.storeId) || {}).name || '', sku: l.sku, strain: l.strain, grams: l.grams, price: l.price, discount: l.discount, payment: q.sale.paymentMethod });
+    // Edibles are counted in packages: they go in the Units column, never in Grams.
+    rows.push({ date: q.sale.date, sale: q.orderId, store: (storeById(q.storeId) || {}).name || '', sku: l.sku, strain: l.strain, grams: l.unit === 'each' ? '' : l.grams, units: l.unit === 'each' ? l.grams : '', price: l.price, discount: l.discount, payment: q.sale.paymentMethod });
   }
   const report = {
     columns: ['Date', 'Sale #', 'Store', 'SKU', 'Product', 'Grams', 'Price', 'Discount', 'Payment'].map((label, i) => ({ key: ['date', 'sale', 'store', 'sku', 'strain', 'grams', 'price', 'discount', 'payment'][i], label })),
