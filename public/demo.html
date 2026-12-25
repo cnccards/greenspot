@@ -24,14 +24,30 @@
   .script h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
   .script ol { margin: 0; padding-left: 1.2rem; color: var(--ink); line-height: 1.6; }
   .script li span { color: var(--muted); }
+  .hero-cta { display: flex; flex-wrap: wrap; gap: .6rem; margin: .4rem 0 1.4rem; }
+  .btn.big { margin-top: 0; padding: .9rem 1.3rem; text-decoration: none; display: inline-block; }
+  a.btn { text-decoration: none; }
+  .why { background: #fff; border-radius: 16px; padding: 1.2rem 1.4rem; margin-top: 1.2rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .why h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
+  .why ul { margin: 0; padding-left: 1.2rem; line-height: 1.6; }
+  .why li b { color: var(--green); }
+  .notyet { background: #fbf8ef; border: 1px solid #eadfb8; border-radius: 16px; padding: 1rem 1.3rem; margin-top: 1.2rem; font-size: .95rem; color: #5b4a12; }
+  .notyet h2 { font-size: 1rem; margin: 0 0 .4rem; color: #5b4a12; }
+  .notyet ul { margin: 0; padding-left: 1.2rem; line-height: 1.55; }
+  .closing { margin-top: 1.4rem; text-align: center; }
+  .closing p { color: var(--muted); margin: 0 0 .6rem; }
   .alt-link { background: none; border: 0; color: var(--green); font-weight: 700; cursor: pointer; padding: 0; font-size: .95rem; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <span class="fake">Sample data only</span>
-  <h1>Green Spot, running on a sample store</h1>
-  <p class="sub">These are the real screens. Every button works on fake stock, fake customers and fake card approvals. Nothing is charged, emailed, or sent to the state.</p>
+  <h1>One system for the counter, the pickup queue, the cash drawer and the state records</h1>
+  <p class="sub">Green Spot runs a Michigan dispensary from one login. This is the real product on a sample store: fake stock, fake customers, fake card approvals. Nothing is charged, emailed, or sent to the state.</p>
+  <div class="hero-cta">
+    <a class="btn big" href="/demo-live.html">Run the automatic demo (about 1 minute)</a>
+    <a class="btn alt big" href="/request-demo.html">Book a walkthrough for my store</a>
+  </div>
   <p class="sub" style="margin-top:-.4rem;">New here? Open the store app and follow the <b>Demo tour</b> in the corner. It walks you through each screen in about six minutes.</p>
   <div class="grid">
     <div class="card">
@@ -67,6 +83,30 @@
       <li>Two stores: <span>a second store's login sees none of this store's orders or customers.</span></li>
     </ol>
     <p style="margin:.8rem 0 0; color:var(--muted); font-size:.9rem;">Made a mess while showing it? <button class="alt-link" id="restart">Start over with fresh sample sessions</button></p>
+  </div>
+  <div class="why">
+    <h2>Why Michigan stores switch</h2>
+    <ul>
+      <li><b>Limits enforced online:</b> 2.5 oz per order and 15 g of concentrate, checked before a sale is taken.</li>
+      <li><b>Tax right at checkout:</b> 16.6% in total, the 10% excise plus the 6% sales tax, on every sale.</li>
+      <li><b>Age 21 and over at every handover:</b> the ID is scanned before any order is given out.</li>
+      <li><b>No sale from a lot that has not passed the lab.</b> A failed or pending lot cannot be rung up or listed.</li>
+      <li><b>Each store sees only its own data.</b> A second store's login cannot see the first store's orders or customers.</li>
+      <li><b>Records you can hand to an inspector:</b> every change is kept in a log that shows if it was edited, and you can download the whole file.</li>
+    </ul>
+  </div>
+  <div class="notyet">
+    <h2>What we don't claim yet</h2>
+    <ul>
+      <li>Sales are not yet sent to the state's tracking system. That connection is built and waits for the state's sandbox test.</li>
+      <li>There is no long-term uptime history yet. The status page counts from the last restart.</li>
+      <li>We have no customer reviews yet. We are looking for pilot stores.</li>
+      <li>Medical sales and their tax rate are for each store and the state to confirm.</li>
+    </ul>
+  </div>
+  <div class="closing">
+    <p>Want to see it on your own numbers? We set up one Michigan store together and show the side-by-side check.</p>
+    <a class="btn big" href="/request-demo.html">Book a walkthrough</a>
   </div>
   <div class="foot">
     Want the whole story run for you, step by step? <a href="/demo-live.html" style="color:var(--green);font-weight:700;">Run the automatic demo</a>. &nbsp;·&nbsp; <a href="/demo/leave" style="color:var(--muted);">Leave the demo</a>

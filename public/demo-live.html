@@ -21,6 +21,16 @@
   .detail { color: var(--muted); font-size: .95rem; margin-top: .15rem; }
   .summary { margin-top: 1rem; font-weight: 700; }
   .note { color: var(--muted); font-size: .9rem; margin-top: 1rem; }
+  .covers { background: #fff; border-radius: 14px; padding: .9rem 1.1rem; margin: 1rem 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .covers h2 { font-size: 1rem; margin: 0 0 .4rem; }
+  .covers ul { margin: 0; padding-left: 1.2rem; line-height: 1.6; color: var(--ink); }
+  .result { background: #e8f3ec; border: 1px solid #b9d9c4; border-radius: 14px; padding: 1rem 1.1rem; margin-top: 1rem; }
+  .result h2 { font-size: 1.1rem; margin: 0 0 .3rem; color: var(--green); }
+  .result p { margin: 0; color: var(--ink); }
+  .open { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+  .open button { background: #fff; color: var(--green); border: 2px solid var(--green); border-radius: 10px; padding: .55rem .9rem; font-weight: 700; cursor: pointer; }
+  .btn.alt { background: #fff; color: var(--green); border: 2px solid var(--green); }
+  .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 </style>
 </head>
 <body>
@@ -28,17 +38,47 @@
   <p><a class="link" href="/demo.html">&larr; Back to the demo</a></p>
   <h1>Live run of the sample store</h1>
   <p class="sub">Each line below is a real step the product just ran against sample data. Nothing is charged, and no email or state report is sent.</p>
-  <button class="btn" id="runBtn" onclick="runDemo()">Run the demo</button>
+  <div class="covers" id="covers">
+    <h2>What this run covers</h2>
+    <ul>
+      <li>A grower posts a lot, the store accepts it, and the lab result comes back passed</li>
+      <li>A customer creates an account, confirms age 21 or over, and orders for pickup</li>
+      <li>Staff hand the order over with an ID check and a split payment</li>
+      <li>A return refunds part of a sale, and the owner's numbers net it out</li>
+      <li>The drawer is counted at end of day with a float, and the deposit is shown</li>
+      <li>A second store's login is checked: it cannot see this store's data</li>
+    </ul>
+  </div>
+  <div class="row"><button class="btn" id="runBtn" onclick="runDemo()">Run the demo</button></div>
   <div id="steps"></div>
+  <div id="result"></div>
   <div id="summary" class="summary"></div>
   <p class="note">The sample store resets when the demo server restarts. Run it again any time to start a fresh story.</p>
 </div>
 <script>
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  // Each screen button signs the visitor in as the sample owner, shopper or grower first, like the demo page does.
+  let sessions = null;
+  async function ensureSessions() {
+    if (sessions) return sessions;
+    const r = await fetch('/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    if (!r.ok) throw new Error('The demo could not sign in.');
+    sessions = await r.json();
+    sessionStorage.setItem('gsAdminToken', sessions.staffToken);
+    sessionStorage.setItem('gsCustomerToken', sessions.shopperToken);
+    if (sessions.growerToken) sessionStorage.setItem('gsGrowerToken', sessions.growerToken);
+    return sessions;
+  }
+  async function openScreen(target) {
+    try { await ensureSessions(); location.href = target; }
+    catch (e) { document.getElementById('summary').textContent = e.message; }
+  }
   async function runDemo() {
     const btn = document.getElementById('runBtn');
     btn.disabled = true;
-    btn.textContent = 'Running...';
+    btn.textContent = 'Running the steps...';
+    document.getElementById('covers').hidden = true;
+    document.getElementById('result').innerHTML = '';
     document.getElementById('steps').innerHTML = '';
     document.getElementById('summary').textContent = '';
     try {
@@ -51,12 +91,25 @@
           <div><div class="name">${esc(s.name)}</div><div class="detail">${esc(s.detail)}</div></div>
         </div>`).join('');
       const passed = steps.filter(s => s.ok).length;
-      document.getElementById('summary').textContent = body.ok ? `All ${passed} steps passed.` : `${passed} of ${steps.length} steps passed. See the step marked with a cross.`;
+      const net = (steps.find(s => /nets out returns/.test(s.name || '')) || {}).detail || '';
+      document.getElementById('result').innerHTML = `
+        <div class="result">
+          <h2>${body.ok ? 'All ' + passed + ' steps passed' : passed + ' of ' + steps.length + ' steps passed'}</h2>
+          <p>${esc(net)}${net ? '.' : ''} Open any screen below to look at the same sample data, already signed in.</p>
+          <div class="open">
+            <button onclick="openScreen('/app.html')">Store app</button>
+            <button onclick="openScreen('/order.html')">Shop</button>
+            <button onclick="openScreen('/grower-portal.html')">Grower portal</button>
+            <button onclick="openScreen('/app.html#reports')">Owner numbers</button>
+          </div>
+        </div>`;
+      document.getElementById('summary').textContent = '';
     } catch (e) {
       document.getElementById('summary').textContent = 'The run could not reach the demo server. Check the server is running.';
     } finally {
       btn.disabled = false;
       btn.textContent = 'Run the demo again';
+      if (!document.getElementById('steps').innerHTML) document.getElementById('covers').hidden = false;
     }
   }
 </script>
