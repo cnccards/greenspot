@@ -121,7 +121,7 @@ test('the win-back draft counts only lapsed customers who opted in to marketing,
   assert.ok(!d.text.includes('Ben') && !d.text.includes('Cy') && !d.text.includes('Dee') && !d.text.includes('Ana'));
   assert.ok(d.text.includes('Draft only. Nothing was sent.'));
   const r = ask({ ...base, customers: people, question: 'Draft a win back email' });
-  assert.ok(r.answer.startsWith('2 customer(s)'));
+  assert.ok(r.answer.startsWith('2 opted-in customer(s)'));
   assert.strictEqual(r.draft, d.text);
 });
 

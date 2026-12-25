@@ -615,7 +615,12 @@
             <input class="input" id="weeklyEmails" placeholder="Weekly email to: owner@yourstore.com, manager@yourstore.com" style="flex:1; min-width:260px;">
             <button class="btn ghost" onclick="saveWeekly()">Save weekly list</button>
             <button class="btn ghost" onclick="sendWeeklyNow()">Send now</button>
+            <button class="btn ghost" onclick="previewWeekly()">Preview email</button>
             <span class="hint" id="weeklyMsg"></span>
+          </div>
+          <div id="weeklyPreview" hidden style="margin-top:.6rem;">
+            <div class="hint" id="weeklyPreviewHead"></div>
+            <pre id="weeklyPreviewBody" style="white-space:pre-wrap; background:var(--paper, #fafaf7); border:1px solid var(--line, #ddd); border-radius:8px; padding:.7rem .8rem; max-height:360px; overflow:auto; font-size:.88rem; margin:.4rem 0 0;"></pre>
           </div>
           <div class="hint">Sent each week to these addresses (up to five), once Green Spot has set up the weekly schedule.</div>
         </div>
@@ -1097,7 +1102,7 @@
     const readyR = sid ? await api(`/api/v1/stores/${sid}/readiness`) : { ok: false };
     if (readyR.ok) {
       const r = readyR.data;
-      $('readiness').innerHTML = r.ready ? '' : `<div class="card"><h3 style="margin:0 0 .4rem;">Getting ready to sell</h3><div class="hint">Finish these steps before the first sale.</div><ul style="margin:.6rem 0 0; padding-left:1.1rem; line-height:1.7;">${r.items.map(i => `<li>${i.done ? '✓' : '○'} <b>${esc(i.label)}</b>${i.done ? '' : ` <span class="hint">· ${esc(i.where)}</span>`}${i.required ? '' : ' <span class="hint">(optional)</span>'}</li>`).join('')}</ul></div>`;
+      $('readiness').innerHTML = r.ready ? '' : `<div class="card"><h3 style="margin:0 0 .4rem;">Getting ready to sell</h3><div class="hint">Finish these steps before the first sale.</div><ul style="margin:.6rem 0 0; padding-left:0; list-style:none; line-height:1.7;">${r.items.map(i => `<li style="margin:.15rem 0;">${i.done ? '✓' : '○'} <b>${esc(i.label)}</b>${i.done ? '' : ` <span class="hint">· ${esc(i.where)}</span>`}${i.required ? '' : ' <span class="hint">(optional)</span>'}</li>`).join('')}</ul></div>`;
     }
     // Planned pickups: the fixed amounts customers chose to pay in cash or by card. The rest is settled at pickup, once tax is final.
     const ordersR = await api('/api/v1/orders');
@@ -1844,6 +1849,14 @@
       $('weeklyEmails').value = r.data.emails.join(', ');
       $('weeklyMsg').textContent = r.data.sentAt ? 'Last sent ' + new Date(r.data.sentAt).toLocaleString() : 'Not sent yet';
     }
+  }
+  async function previewWeekly() {
+    const r = await api('/api/v1/reports/weekly/preview');
+    if (!r.ok) { toast(errText(r), true); return; }
+    const who = r.data.recipients.length ? 'Would go to: ' + r.data.recipients.join(', ') : 'No addresses saved yet. Save at least one above.';
+    $('weeklyPreviewHead').textContent = `${r.data.subject}. ${who}`;
+    $('weeklyPreviewBody').textContent = r.data.text;
+    $('weeklyPreview').hidden = false;
   }
   async function sendWeeklyNow() {
     $('weeklyMsg').textContent = 'Sending…';

@@ -36,6 +36,7 @@ const { afterVisit } = require('./lib/after-visit');
 const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
+const { dayOf, storeToday } = require('./lib/storeday');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
 const { checkDailySales } = require('./lib/shadow-check');
@@ -845,7 +846,7 @@ function queueSale(o) {
     id: nextQueueId++, kind: 'sale', orderId: o.id, storeId: o.storeId, status: 'waiting', attempts: 0, lastError: null,
     createdAt: new Date().toISOString(),
     sale: {
-      date: (o.completedAt || o.createdAt).slice(0, 10), total: o.total, paymentMethod: o.paymentMethod,
+      date: dayOf(o.completedAt || o.createdAt), total: o.total, paymentMethod: o.paymentMethod,
       lines: (o.items || []).map(i => ({ sku: i.sku, strain: i.strain, grams: i.grams, price: i.price, discount: i.discount || 0 })),
     },
   });
@@ -1147,7 +1148,7 @@ function assistantContext(req) {
 
 // Void a sale made today. It needs a reason, puts the grams back on the shelf, and is written to the compliance record.
 // Stores that report to the state system cannot void yet: void reporting is not built, so the void is refused.
-const sameDay = (iso, now = new Date()) => { const d = new Date(iso); return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate(); };
+const sameDay = (iso, now = new Date()) => dayOf(iso) === dayOf(now);
 
 app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('sell'), (req, res) => {
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
@@ -1576,7 +1577,16 @@ app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res)
   if (!canSeeStore(req, ctx.sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
   const question = String((req.body || {}).question || '').trim().slice(0, 300);
   if (!question) return res.status(400).json({ error: 'Ask a question' });
-  res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions, customers: ctx.customers }) });
+  const st = ctx.store;
+  const tz = st.timezone || DEFAULT_TIMEZONE;
+  const hasHrs = hasHours(st.hours);
+  const extras = {
+    rules: storeRules(st),
+    hoursText: hoursToText(st.hours),
+    openNow: hasHrs ? isOpenAt(st.hours, new Date(), tz) : null,
+    cash: expectedCash(orders, ctx.sid, storeToday(tz), saleReturns, 0),
+  };
+  res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions, customers: ctx.customers, extras }) });
 });
 
 // Purchase orders: a saved reorder draft. It moves draft -> sent -> received, or is cancelled. Nothing is sent to a supplier by the system.
@@ -1653,7 +1663,7 @@ app.get('/api/v1/delivery', requireAdmin, requirePerm('pickup'), (req, res) => {
 app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to show' });
-  const date = req.query.date || new Date().toISOString().slice(0, 10);
+  const date = req.query.date || storeToday();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
   res.json({ storeId: sid, ...deliveryLog(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())), sid, date) });
 });
@@ -3068,8 +3078,8 @@ const scopeStore = (req) => (req.query.storeId ? Number(req.query.storeId) : nul
 app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const lots = inventory.filter(i => inScope(req, i.storeId));
   const all = orders.filter(o => inScope(req, o.storeId));
-  const today = new Date().toISOString().slice(0, 10);
-  const sales = all.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
+  const today = storeToday();
+  const sales = all.filter(o => o.status === 'completed' && dayOf(o.createdAt) === today);
   const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
   const lowStock = lots.filter(i => i.quantity < LOW_STOCK_GRAMS).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
@@ -3123,7 +3133,7 @@ function validTimezone(tz) {
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch (e) { return false; }
 }
 function summaryFor(req) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = storeToday();
   const to = req.query.to || today;
   const from = req.query.from || addDaysISO(to, -6);
   const tz = req.query.tz || DEFAULT_TIMEZONE;
@@ -3210,7 +3220,7 @@ app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (re
 app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
-  const date = req.query.date || new Date().toISOString().slice(0, 10);
+  const date = req.query.date || storeToday();
   const fl = parseFloat_(req.query.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
   const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount);
@@ -3223,7 +3233,7 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
   const body = req.body || {};
-  const date = body.date || new Date().toISOString().slice(0, 10);
+  const date = body.date || storeToday();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
   if (cashCloses.some(c => c.storeId === sid && c.date === date)) return res.status(409).json({ error: 'This day is already counted' });
   const parsed = parseCount(body.counted);
@@ -3354,8 +3364,9 @@ app.post('/api/v1/compliance/anchor', requireAdmin, requirePerm('reports_view'),
 }));
 
 // Sends the last seven days to every saved address. Used by the outside scheduler and by the owner's Send now button.
-async function sendWeeklySummary({ withRecordCheck = true } = {}) {
-  const to = new Date().toISOString().slice(0, 10);
+// The weekly email, built the same way for the preview and for the real send.
+function buildWeeklyMessage() {
+  const to = storeToday();
   const from = addDaysISO(to, -6);
   const result = buildSummary({ orders, customers, from, to, tz: DEFAULT_TIMEZONE });
   const brokenNow = recordBreak(complianceRecords);
@@ -3367,9 +3378,14 @@ async function sendWeeklySummary({ withRecordCheck = true } = {}) {
     tz: DEFAULT_TIMEZONE, from, to,
   }));
   const title = `${company ? company.name : 'Green Spot'} weekly sales summary`;
+  return { from, to, subject: `${title}, ${from} to ${to}`, text: `${summaryText(result, title)}\n\n${leadershipSummary}` };
+}
+
+async function sendWeeklySummary({ withRecordCheck = true } = {}) {
+  const msg = buildWeeklyMessage();
   let sent = 0, failed = 0;
   for (const address of (company && company.summaryRecipients) || []) {
-    const r = await sendEmail({ to: address, subject: `${title}, ${from} to ${to}`, text: `${summaryText(result, title)}\n\n${leadershipSummary}` });
+    const r = await sendEmail({ to: address, subject: msg.subject, text: msg.text });
     if (r.sent) sent += 1; else if (!r.demo) failed += 1;
   }
   if (withRecordCheck) await sendRecordAnchor();
@@ -3391,6 +3407,12 @@ app.post('/api/v1/reports/weekly/send-now', requireAdmin, requirePerm('reports_v
   const r = await sendWeeklySummary({ withRecordCheck: false });
   auditRecord('weekly_summary_sent', { storeId: null, by: who(req), summary: `Weekly summary sent now (${r.sent} sent, ${r.failed} failed)`, details: { sent: r.sent, failed: r.failed } });
   res.json(r);
+}));
+
+// What the weekly email will say, so the owner can read it before it goes out.
+app.get('/api/v1/reports/weekly/preview', requireAdmin, requirePerm('reports_view'), asyncRoute(async (req, res) => {
+  const msg = buildWeeklyMessage();
+  res.json({ subject: msg.subject, text: msg.text, from: msg.from, to: msg.to, recipients: (company && company.summaryRecipients) || [] });
 }));
 
 app.get('/api/v1/reorder', requireAdmin, requirePerm('reports_view'), (req, res) => {
@@ -3683,14 +3705,14 @@ if (isDemoMode()) {
     passed('Staff cancel an order they cannot fill', 'Stock goes back on the shelf. The reason is logged.');
 
     // The owner's numbers net out the return.
-    const dayFrom = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    const dayTo = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const dayFrom = dayOf(Date.now() - 86400000);
+    const dayTo = dayOf(Date.now() + 86400000);
     const lead = await call('GET', `/api/v1/reports/leadership?from=${dayFrom}&to=${dayTo}`, undefined, { admin: true });
     if (lead.status !== 200) return failed('The owner report loads', lead);
     passed('The owner report nets out returns', `Net revenue after returns: $${lead.data.kpis.netRevenue.toFixed(2)}`);
 
     // End of day: the drawer is counted with a float left in it, and the deposit to take to the bank is shown.
-    const today = new Date().toISOString().slice(0, 10);
+    const today = storeToday();
     const expectedNow = await call('GET', `/api/v1/cash/close?date=${today}&openingFloat=200`, undefined, { admin: true });
     if (expectedNow.status !== 200) return failed('The drawer expected cash loads', expectedNow);
     const counted = Math.round((expectedNow.data.expected + 60) * 100) / 100;

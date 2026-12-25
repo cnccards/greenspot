@@ -134,7 +134,7 @@ test('store hours can be set and read back, and cleared', async () => {
 test('a split sale takes stock only when the parts match, and the drawer counts only the cash part', async () => {
   await call('PUT', '/api/v1/stores/1/payment-provider', { provider: 'terminal' });
   const stockBefore = (await call('GET', '/api/v1/inventory?storeId=1')).body.find(i => i.sku === 'OG-002').quantity;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('../lib/storeday').storeToday();
   const drawerBefore = (await call('GET', `/api/v1/cash/close?date=${today}`)).body.expected;
 
   const wrong = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 7 }], splits: [{ method: 'cash', amount: 1 }, { method: 'pin_debit', amount: 1, approvalCode: 'AB12CD' }] });

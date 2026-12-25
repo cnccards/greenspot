@@ -44,6 +44,7 @@
   .tools { display:flex; gap:.5rem; padding:0 1.1rem .8rem; }
   .tools input, .tools select { background:var(--card); color:#f1f7f2; border:1px solid var(--line); border-radius:12px; padding:.55rem .7rem; font-size:.95rem; }
   .tools input { flex:1; min-width:0; }
+  @media (max-width:420px) { .deals { grid-template-columns:1fr; } .tools { flex-wrap:wrap; } .tools input { flex:1 1 100%; } .tools select { flex:1 1 calc(50% - .3rem); min-width:0; } }
 </style>
 </head>
 <body>
