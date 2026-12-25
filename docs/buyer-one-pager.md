@@ -18,6 +18,8 @@ Every item below is in the live demo. Open it at the demo page and run the autom
 
 ## What's built in for Michigan
 - Purchase limits of 2.5 oz per transaction, with no more than 15 g of concentrate, enforced on online orders.
+- Edibles sell by the package, with a per-transaction milligram limit that the store confirms with the state. Until it is confirmed, edibles cannot be sold at that store.
+- Counter sales: a voided sale puts its stock back, and a lot with a failed lab result cannot be sold.
 - Tax at 16.6% in total: the 10% excise plus the 6% sales tax.
 - Age 21 and over, checked at every handover.
 - Delivery needs the store to confirm the state's approval first, and each delivery order needs the customer's consent.
