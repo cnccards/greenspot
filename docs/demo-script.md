@@ -13,7 +13,8 @@ Say: "This is the customer's side. They confirm their age, pick curbside, and pl
 Show: the order goes in. The customer taps "I'm on my way." When they park, they open the link and tap their spot (spot 4). The screen shows "They're coming out." If another open order already holds that spot, the shopper is told to pick another, so two orders never share one spot.
 
 ## 3. Staff run the pickup (about 1.5 minutes)
-Say: "Staff see the order on the queue with the spot number and the first name. Nothing is handed over until the ID is checked."
+Say: "Staff see the order on the queue with the first name and how long until the booked pickup, or how many minutes late. A curbside order shows 'Not parked yet' until the customer taps their spot. Nothing is handed over until the ID is checked."
+Show: on the overview, tapping "Waiting for pickup" or a "pickup orders waiting" item opens the queue.
 Show: the order is marked ready, then the staff member taps "They're here" and scans the ID into the box on the card before "Walk it out." The planned split is taken at pickup: $5.00 cash, then debit with tax.
 
 ## 4. Returns (about 30 seconds)
