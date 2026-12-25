@@ -25,7 +25,7 @@ Every item below is in the live demo. Open it at the demo page and run the autom
 ## Proof you can check
 - **Full export:** the owner can download every record as a file at any time.
 - **Tamper-evident compliance log:** each entry is chained to the one before it, so changes can be detected.
-- **Automatic tests:** the repository holds 341 automated tests and 56 smoke checks. The walkthrough runs this isolation check on every demo run.
+- **Automatic tests:** the repository holds 342 automated tests and 56 smoke checks. The walkthrough runs this isolation check on every demo run.
 
 ## What we don't claim yet
 - **Metrc connection:** built, but not yet proven against the state's sandbox. Until it is, sales are not sent to the state.
