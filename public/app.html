@@ -91,6 +91,7 @@
     .kpi .foot { font-size: .78rem; color: var(--muted); }
     #cashExpected .value { font-size: 2.2rem; font-weight: 800; letter-spacing: -.03em; margin: .4rem 0 .1rem; font-variant-numeric: tabular-nums; }
     #cashExpected .foot { font-size: .88rem; color: var(--muted); }
+    #v-settings .card[id] { scroll-margin-top: 4.5rem; }
 
     .spot-card { background: var(--panel); border-radius: 22px; padding: 1.3rem 1.3rem 1.15rem; box-shadow: var(--shadow); }
     .spot-num { font-size: clamp(4.2rem, 12vw, 6.5rem); font-weight: 800; letter-spacing: -.05em; line-height: .9; }
@@ -783,6 +784,15 @@
 
       <!-- SETTINGS -->
       <section class="view" id="v-settings" aria-labelledby="stTitle">
+        <nav aria-label="Settings sections" style="display:flex; flex-wrap:wrap; gap:.4rem; margin:0 0 1rem; position:sticky; top:0; z-index:5; background:var(--bg); padding:.5rem 0;">
+          <button class="btn ghost sm" type="button" onclick="jumpTo('hoursPayCard')">Hours and payments</button>
+          <button class="btn ghost sm" type="button" onclick="jumpTo('storeCard')">Store</button>
+          <button class="btn ghost sm" type="button" onclick="jumpTo('storesCard')">Stores</button>
+          <button class="btn ghost sm" type="button" onclick="jumpTo('rolesCard')">Roles</button>
+          <button class="btn ghost sm" type="button" onclick="jumpTo('staffCard')">Staff logins</button>
+          <button class="btn ghost sm" type="button" onclick="jumpTo('integrationsCard')">Integrations</button>
+          <button class="btn ghost sm" type="button" onclick="jumpTo('sampleCard')">Sample data</button>
+        </nav>
         <div class="card" style="margin-bottom:1rem;" id="hoursPayCard">
           <h3 style="margin:0 0 .4rem;">Hours and payments</h3>
           <h4 style="margin:1rem 0 .3rem;">Opening hours</h4>
@@ -802,7 +812,7 @@
         <div class="top">
           <div><h2 id="stTitle">Settings</h2><div class="sub">Keys are encrypted on the server and shown masked. Nothing is connected until a live test passes.</div></div>
         </div>
-        <div class="card" style="margin-bottom:1rem;">
+        <div class="card" id="storeCard" style="margin-bottom:1rem;">
           <h3>Store location</h3>
           <div class="hint" style="margin:.15rem 0 .8rem;">The state sets this store's tax, age and online purchase rules. Each store sets its own.</div>
           <div class="grid cols-3" style="grid-template-columns: 2fr 1fr auto; align-items:end;">
@@ -812,7 +822,7 @@
           </div>
           <div class="hint" id="stRules" style="margin-top:.7rem;"></div>
         </div>
-        <div class="card" style="margin-bottom:1rem;">
+        <div class="card" id="storesCard" style="margin-bottom:1rem;">
           <h3>Stores</h3>
           <div class="hint" style="margin:.15rem 0 .8rem;">Each store keeps its own stock, sales and state rules. Reports can cover all of them.</div>
           <ul class="list" id="storeList"></ul>
@@ -876,7 +886,7 @@
           </div>
           <div class="row" style="margin-top:.7rem;"><button class="btn" onclick="addStaff()">Add login</button><span class="hint" id="staffErr" style="color:#9b1c1c;"></span></div>
         </div>
-        <div class="card" style="margin-bottom:1rem;">
+        <div class="card" id="sampleCard" style="margin-bottom:1rem;">
           <div class="between">
             <div>
               <h3>Sample data</h3>
@@ -892,7 +902,7 @@
         </div>
         <div class="grid cols-2">
           <div class="stack">
-            <div class="card">
+            <div class="card" id="integrationsCard">
               <h3>Traceability</h3>
               <div class="hint">The state seed-to-sale system.</div>
               <div class="field"><label for="traceSystem">System</label>
@@ -1112,6 +1122,7 @@
     return first ? String(first.id) : '';
   }
   // One phone format on screen: 10-digit US numbers as 555-555-5555, 7-digit as 555-5555; anything else is shown as entered.
+  function jumpTo(id) { const el = document.getElementById(id); if (el && !el.hidden) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   function fmtPhone(v) {
     const d = String(v || '').replace(/\D/g, '');
     const ten = d.length === 11 && d[0] === '1' ? d.slice(1) : d;
