@@ -454,6 +454,14 @@
         <div class="card" style="margin-top:1rem;" id="assistCard">
           <div class="between"><h3>Ask your store</h3><span class="unit">Built in. Uses only this store's data.</span></div>
           <div class="row" style="gap:.5rem; margin-top:.5rem;"><input class="input" id="askQ" maxlength="300" placeholder="e.g. What is running low?" aria-label="Question for your store" style="flex:1;" onkeydown="if(event.key==='Enter')askStore()"><button class="btn" onclick="askStore()">Ask</button><button class="btn" onclick="askDraft()">Draft reorder</button></div>
+          <div class="row" style="gap:.4rem; flex-wrap:wrap; margin-top:.5rem;">
+            <button class="btn ghost" style="font-size:.82rem; padding:.3rem .6rem;" onclick="askExample('What sold best this week?')">Best sellers this week</button>
+            <button class="btn ghost" style="font-size:.82rem; padding:.3rem .6rem;" onclick="askExample('How much cash should be in the drawer?')">Drawer cash</button>
+            <button class="btn ghost" style="font-size:.82rem; padding:.3rem .6rem;" onclick="askExample('Are we open right now?')">Open now?</button>
+            <button class="btn ghost" style="font-size:.82rem; padding:.3rem .6rem;" onclick="askExample('Which products are running low?')">Running low</button>
+            <button class="btn ghost" style="font-size:.82rem; padding:.3rem .6rem;" onclick="askExample('Draft a reorder')">Draft a reorder</button>
+            <button class="btn ghost" style="font-size:.82rem; padding:.3rem .6rem;" onclick="askExample('What is my tax rate?')">Tax rate</button>
+          </div>
           <div id="askOut" style="margin-top:.7rem;"></div>
           <h4 style="margin:1rem 0 .3rem;">Purchase orders</h4>
           <div class="row" style="gap:.5rem;"><button class="btn" onclick="savePo()">Save draft as purchase order</button></div>
@@ -1126,14 +1134,21 @@
   }
 
   async function loadChartAndRecent() {
-    const r = await api('/api/v1/orders');
+    const [r, sr] = await Promise.all([api('/api/v1/orders'), api('/api/v1/stores')]);
     if (!r.ok) return;
-    const today = todayISO();
-    const sales = r.data.filter(o => o.status === 'completed' && (o.createdAt || '').slice(0, 10) === today);
+    // Days and hours are the store's own, not the device's: a sale at 9 PM Michigan time is tonight's, whatever the clock on this screen says.
+    const st = sr.ok ? (sr.data.find(x => String(x.id) === String(STORE_SCOPE)) || sr.data[0] || {}) : {};
+    const tz = st.timezone || 'America/Detroit';
+    const storePart = iso => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+      return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) };
+    };
+    const today = storePart(new Date()).day;
+    const sales = r.data.filter(o => o.status === 'completed' && o.createdAt && storePart(o.createdAt).day === today);
     const hours = [8, 10, 12, 14, 16, 18, 20];
     const buckets = hours.map(h => ({ h, total: 0 }));
     sales.forEach(s => {
-      const hr = new Date(s.createdAt).getHours();
+      const hr = storePart(s.createdAt).hour;
       const b = buckets.reduce((best, x) => (hr >= x.h ? x : best), buckets[0]);
       b.total += s.total;
     });
@@ -2077,6 +2092,7 @@
     const draft = d.draft ? `<pre style="white-space:pre-wrap; margin:.5rem 0 0;">${esc(d.draft)}</pre>` : '';
     $('askOut').innerHTML = `<div><b>${esc(d.answer)}</b></div>${lines ? `<ul style="margin:.4rem 0 0 1.1rem;">${lines}</ul>` : ''}${draft}`;
   }
+  function askExample(q) { $('askQ').value = q; askStore(); }
   async function askStore() {
     const q = $('askQ').value.trim();
     if (!q) { toast('Type a question first', true); return; }

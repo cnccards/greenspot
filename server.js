@@ -458,7 +458,7 @@ function storeRules(st) {
 }
 // No sales until Green Spot has confirmed the store's rules. SALES_RULES_CHECK=off turns this off (tests only).
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
-const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, paymentProvider: st.paymentProvider || 'cash', rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
+const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', timezone: st.timezone || DEFAULT_TIMEZONE, deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, paymentProvider: st.paymentProvider || 'cash', rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
