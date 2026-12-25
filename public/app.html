@@ -114,7 +114,8 @@
     .id-scan { width: 100%; margin: .7rem 0 .4rem; font: inherit; font-size: 1rem; padding: .85rem .9rem; border-radius: 14px; border: 2px solid #24503c; background: #fff; resize: vertical; font-family: ui-monospace, monospace; }
     .spot-order { font-size: 1.35rem; margin: .55rem 0 1rem; }
     .btn.huge { width: 100%; min-height: 72px; font-size: 1.35rem; border-radius: 16px; }
-    .spots { display: grid; gap: 1rem; }
+    .spots { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; }
+    .spots > .empty { grid-column: 1 / -1; }
     .owner-nav { margin-top: .6rem; }
     .owner-nav summary { cursor: pointer; color: var(--muted); font-size: .85rem; padding: .4rem .2rem; min-height: 44px; display: flex; align-items: center; }
     .hello span { color: var(--brand-2); }
