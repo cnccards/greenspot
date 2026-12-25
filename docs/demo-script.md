@@ -2,7 +2,7 @@
 
 Use the live demo at `/demo.html`. The sample store is fake, and nothing is sent or charged. Before the call, run **Start over with fresh sample sessions** so the numbers start clean.
 
-The automatic walkthrough (`Run the automatic demo`) runs the 22 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
+The automatic walkthrough (`Run the automatic demo`) runs the 24 steps below in order. Each run adds another sample grower lot to the inventory, so use **Start over** between runs to keep the stock list clean. You can run it live, or click through the same flow by hand.
 
 ## 1. The grower posts a lot (about 30 seconds)
 Say: "A grower posts product. The store doesn't have to take it."
@@ -37,9 +37,13 @@ Show: a $200 float, and the amount to take to the bank that the count shows. It 
 Say: "A second store is set up. Its login can't see this store's orders or customers. The walkthrough checks this on every run."
 Show: the result. The second store sees 0 orders and 0 customers.
 
+## 9. The rules stop a bad sale (about 30 seconds)
+Say: "The system won't let staff sell to someone under 21, and it keeps proof that every record is unchanged."
+Show: the walkthrough's sale to a customer whose ID shows a 2012 birth date is refused with the age message. Then the record check: every state record is in order, and the count of records is shown.
+
 ## What a store owner checks, and where the demo answers it
-- **Can my staff see or change what they shouldn't?** Walkthrough steps 21 and 22: a cashier login can sell, but is refused the state records and voids. A manager or the owner approves voids and returns. Roles are set per person, and each store login sees only its own store (section 8).
-- **Can I prove what happened on a sale, a return or a void?** Walkthrough step 22: the state record is a chain where each entry links to the one before it, and an edit breaks the chain. Owners can export it as a file.
+- **Can my staff see or change what they shouldn't?** The cashier and record checks at the end of the walkthrough: a cashier login can sell, but is refused the state records and voids. A manager or the owner approves voids and returns. Roles are set per person, and each store login sees only its own store (section 8).
+- **Can I prove what happened on a sale, a return or a void?** The record checks: the state record is a chain where each entry links to the one before it, and an edit breaks the chain. Owners can export it as a file.
 - **Does the money match the drawer?** Sections 6 and 7: returns net out of revenue, and the drawer count shows the deposit.
 - **Can I get my data out?** Say it, then show the record export (Owner numbers, compliance records). See the questions below.
 - **How do I start?** Stock comes in from a spreadsheet (the stock template). Show the template and the import check.

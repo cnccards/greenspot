@@ -3803,6 +3803,15 @@ if (isDemoMode()) {
     else if (saved.status !== 200) return failed('End of day: the drawer is counted with a $200 float', saved);
     else passed('End of day: the drawer is counted with a $200 float', `Take $${saved.data.deposit.toFixed(2)} to the bank. The $200 float stays in the drawer.`);
 
+    // Guardrails a buyer asks about: a customer under 21 is refused at the counter, and the state record chain checks out.
+    const minorId = SAMPLE_ID.replace('DBB04011990', 'DBB01012012');
+    const minor = await call('POST', '/api/v1/checkout', { idScan: minorId, items: [{ sku: 'BD-001', grams: 1 }], paymentMethod: 'cash' }, { admin: true });
+    if (minor.status === 400 && /21|under/i.test((minor.data && minor.data.error) || '')) passed('A customer under 21 is refused at the counter', minor.data.error);
+    else return failed('A customer under 21 is refused at the counter', minor);
+    const chain = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });
+    if (chain.status !== 200 || !chain.data || chain.data.ok !== true) return failed('Every state record checks out (tamper check)', chain);
+    passed('Every state record checks out (tamper check)', `${chain.data.records} records checked. Any edit to an old record would show here.`);
+
     // A second store gets its own staff login. That login must see none of the sample store's orders or customers.
     const ISO_EMAIL = 'two@sample.greenspot.example';
     const ISO_PASS = 'sample-two-demo-pass';
