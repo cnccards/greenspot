@@ -811,3 +811,12 @@ test('sales reports put a late sale on the store\'s own day', () => {
   const detroit = salesReport([sale], { from: '2026-12-25', to: '2026-12-25', fields: 'date,orderId' });
   assert.strictEqual(detroit.rows.length, 0, 'without the store zone, it is the Michigan 26th');
 });
+
+test('a sale made today counts in the dashboard for its store', async () => {
+  const before = (await call('GET', '/api/v1/dashboard')).body.kpis.transactionsToday;
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1 });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const after = (await call('GET', '/api/v1/dashboard')).body.kpis.transactionsToday;
+  assert.strictEqual(after, before + 1, 'today\'s count went up by one');
+});

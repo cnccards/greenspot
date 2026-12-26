@@ -3538,10 +3538,11 @@ const scopeStore = (req) => (req.query.storeId ? Number(req.query.storeId) : nul
 app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const lots = inventory.filter(i => inScope(req, i.storeId));
   const all = orders.filter(o => inScope(req, o.storeId));
-  const today = storeToday();
-  const sales = all.filter(o => o.status === 'completed' && dayOf(o.createdAt) === today);
+  // Each store has its own today: a store in another time zone is not counted on Michigan's day.
+  const isToday = (iso, sid) => dayOf(iso, storeTz(sid)) === storeToday(storeTz(sid));
+  const sales = all.filter(o => o.status === 'completed' && isToday(o.createdAt, o.storeId));
   // Money handed back today comes off today's sales, the same way the reports do it.
-  const refundedToday = saleReturns.filter(r => inScope(req, r.storeId) && dayOf(r.at, (storeById(r.storeId) || {}).timezone || DEFAULT_TZ) === today).reduce((s, r) => s + (Number(r.refundAmount) || 0), 0);
+  const refundedToday = saleReturns.filter(r => inScope(req, r.storeId) && isToday(r.at, r.storeId)).reduce((s, r) => s + (Number(r.refundAmount) || 0), 0);
   const salesTotal = Math.round((sales.reduce((s, o) => s + o.total, 0) - refundedToday) * 100) / 100;
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
   const lowStock = lots.filter(i => i.quantity < (isEach(i) ? 10 : LOW_STOCK_GRAMS)).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
@@ -3557,7 +3558,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   if (lastSaveError) attention.push({ kind: 'storage', severity: 'high', text: 'Latest changes could not be saved to the database. Check the server log.' });
   const demo = dataStatus().demoLoaded;
   res.json({
-    date: today,
+    date: storeToday(),
     kpis: { salesToday: salesTotal, transactionsToday: sales.length, averageBasket: avgBasket, openPickups, inventoryLots: lots.length },
     attention,
     lowStock,
