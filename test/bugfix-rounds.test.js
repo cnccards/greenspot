@@ -959,3 +959,15 @@ test('a pickup released as a no-show is written to the audit log', async () => {
   const records = await call('GET', '/api/v1/compliance/records');
   assert.ok(records.body.items.find(r => r.kind === 'order_cancel' && r.details && r.details.orderId === order.id), 'the no-show is in the audit log');
 });
+
+test('points sent with a sale must be a whole number, zero or more', async () => {
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Round Points', email: 'pts-' + Date.now() + '@example.com', password: 'points-pass-1', ageConfirmed: true, storeId: 1 }) });
+  const { token } = await reg.json();
+  const shop = (redeemPoints) => fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ storeId: 1, items: [{ sku: 'BD-001', qty: 1 }], redeemPoints }) });
+  assert.strictEqual((await shop(-100)).status, 400, 'negative points are refused');
+  assert.strictEqual((await shop(150.5)).status, 400, 'fractional points are refused');
+  assert.strictEqual((await shop('lots')).status, 400, 'text is refused');
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const counter = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1, redeemPoints: -100 });
+  assert.strictEqual(counter.status, 400, counter.text);
+});

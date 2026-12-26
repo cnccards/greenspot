@@ -1079,7 +1079,9 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     lines.push({ inv, grams: amount });
   }
   // Loyalty redemption: points are used in blocks of 100 (100 points = $5 off). The member must belong to this store and have enough points. Checked before any payment is approved.
-  const redeemRaw = Number((req.body || {}).redeemPoints) || 0;
+  const sentPoints = (req.body || {}).redeemPoints;
+  if (sentPoints !== undefined && sentPoints !== '' && !(Number.isInteger(Number(sentPoints)) && Number(sentPoints) >= 0)) return res.status(400).json({ error: 'Points must be a whole number, 0 or more' });
+  const redeemRaw = Number(sentPoints) || 0;
   let redeemer = null;
   if (redeemRaw > 0) {
     if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
@@ -3221,6 +3223,8 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     order.giftCardLast4 = card.code.slice(-4);
   }
   // Points typed on the shop: blocks of 100, from this account's member, checked now and again at handover.
+  // Points sent must be a whole number, zero or more. A bad value is refused, not quietly ignored.
+  if (req.body.redeemPoints !== undefined && req.body.redeemPoints !== '' && !(Number.isInteger(Number(req.body.redeemPoints)) && Number(req.body.redeemPoints) >= 0)) return res.status(400).json({ error: 'Points must be a whole number, 0 or more' });
   const pointsTyped = Number(req.body.redeemPoints) || 0;
   if (pointsTyped > 0) {
     if (!Number.isInteger(pointsTyped) || pointsTyped % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
