@@ -3290,7 +3290,9 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
     redeemer = o.customerId ? customers.find(c => c.id == o.customerId && (c.storeId || defaultStoreId()) === o.storeId) : null;
     if (!redeemer) return res.status(400).json({ error: 'This pickup has no loyalty member at this store, so points cannot be used.' });
-    if ((redeemer.loyaltyPoints || 0) < redeemRaw) return res.status(409).json({ error: `This member has ${redeemer.loyaltyPoints || 0} points, not ${redeemRaw}.` });
+    // Points promised to other open pickups stay with them. This order can only use what is left after those.
+    const spareHere = (redeemer.loyaltyPoints || 0) - pointsReserved(redeemer.id, o.id);
+    if (spareHere < redeemRaw) return res.status(409).json({ error: `This member has ${Math.max(0, spareHere)} points free for this pickup, not ${redeemRaw}. The rest are set aside for other open orders.` });
   }
   // The customer's ID is checked at every handover, before the order is given out.
   if (o.fulfilment === 'delivery' && o.status !== 'out_for_delivery') return res.status(409).json({ error: 'Dispatch this delivery before handing it over' });

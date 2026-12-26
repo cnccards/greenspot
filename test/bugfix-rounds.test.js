@@ -354,3 +354,26 @@ test('a shopper question is filed under the shopper\'s own store, whatever store
   assert.strictEqual(r.status, 201, JSON.stringify(issue));
   assert.notStrictEqual(issue.storeName, 'Elsewhere Shop', 'the question did not go to the other store');
 });
+
+test('at handover, a pickup cannot use points that another open pickup has been promised', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Handover Points', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Handover Member', email: 'handover-' + Date.now() + '@example.com', phone: '555-0110', password: 'handover-pass-1', ageConfirmed: true }) });
+  const made = await reg.json();
+  const cust = (await call('GET', '/api/v1/customers')).body.find(c => c.name === 'Handover Member');
+  for (let i = 0; i < 18; i++) { // about 12 points a sale, so 200 points in all
+    const s = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, customerId: cust.id, storeId: 1 });
+    assert.strictEqual(s.status, 200, s.text);
+  }
+  const shop = (body) => fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + made.token }, body: JSON.stringify(body) });
+  const a = await shop({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', redeemPoints: 100, storeId: 1 });
+  assert.strictEqual(a.status, 201, await a.clone().text());
+  const aOrder = await a.json();
+  const b = await shop({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', redeemPoints: 100, storeId: 1 });
+  assert.strictEqual(b.status, 201, await b.clone().text());
+  // Staff try to use 200 points on the first pickup, which would leave the second one with nothing.
+  const greedy = await call('POST', `/api/v1/orders/${aOrder.id}/fulfil`, { idScan: ID, redeemPoints: 200 });
+  assert.strictEqual(greedy.status, 409, greedy.text);
+  const fair = await call('POST', `/api/v1/orders/${aOrder.id}/fulfil`, { idScan: ID, redeemPoints: 100 });
+  assert.strictEqual(fair.status, 200, fair.text);
+});
