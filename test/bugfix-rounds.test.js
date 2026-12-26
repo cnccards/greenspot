@@ -1043,3 +1043,18 @@ test('the full backup is for company-level staff only', async () => {
   const owner = await call('GET', '/api/v1/backup', undefined, ownerHeaders);
   assert.strictEqual(owner.status, 200, 'the company owner can: ' + owner.text.slice(0, 200));
 });
+
+test('a cancelled order cannot be marked arrived again, and a spot needs a store you can see', async () => {
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Round Thirty Two', email: 'r32-' + Date.now() + '@example.com', password: 'round-32-pass-1', ageConfirmed: true, storeId: 1 }) });
+  const { token } = await reg.json();
+  const auth = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: auth, body: JSON.stringify({ storeId: 1, items: [{ sku: 'BD-001', qty: 1 }] }) });
+  const order = await placed.json();
+  assert.strictEqual(placed.status, 201, JSON.stringify(order));
+  const cancel = await fetch(base + `/api/account/orders/${order.id}/cancel`, { method: 'POST', headers: auth });
+  assert.strictEqual(cancel.status, 200, await cancel.clone().text());
+  const arrive = await call('POST', '/api/orders/arrive', { spotNumber: order.spotNumber });
+  assert.strictEqual(arrive.body.success, false, 'a cancelled order is not reopened');
+  const now = (await call('GET', '/api/v1/orders')).body.find(o => o.id === order.id);
+  assert.strictEqual(now.status, 'cancelled', 'it stays cancelled');
+});

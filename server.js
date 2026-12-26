@@ -2215,8 +2215,9 @@ app.post('/api/v1/deals/redeem', requireAdmin, requirePerm('sell'), (req, res) =
 
 // Walk-up spot: staff issue a spot for a person at the counter. Needs a staff sign-in and belongs to the store they work at.
 app.post('/api/orders', requireAdmin, requirePerm('pickup'), (req, res) => {
-  const spotNumber = nextSpot++;
   const storeId = resolveStore(req) || defaultStoreId();
+  if (!canSeeStore(req, storeId)) return res.status(403).json({ error: 'Your login cannot see this store' });
+  const spotNumber = nextSpot++;
   const order = { id: nextOrderId++, spotNumber, storeId, status: 'pending', arrived: false, createdAt: new Date().toISOString() };
   orders.push(order);
   res.json({ spotNumber, orderId: order.id });
@@ -2224,8 +2225,10 @@ app.post('/api/orders', requireAdmin, requirePerm('pickup'), (req, res) => {
 
 app.post('/api/orders/arrive', requireAdmin, requirePerm('pickup'), (req, res) => {
   const order = orders.find(o => o.spotNumber == req.body.spotNumber && canSeeStore(req, o.storeId || defaultStoreId()));
-  if (order) { order.arrived = true; order.status = 'arrived'; }
-  res.json({ success: !!order });
+  // Only an open order can be marked arrived. A completed, voided or cancelled order is never brought back.
+  const open = order && ['pending', 'arrived'].includes(order.status);
+  if (open) { order.arrived = true; order.status = 'arrived'; persist(); }
+  res.json({ success: !!open });
 });
 
 app.get('/api/orders', requireAdmin, (req, res) => res.json(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId()))));
