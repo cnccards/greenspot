@@ -843,6 +843,11 @@
           <label class="hint" style="display:flex; gap:.5rem; align-items:flex-start;"><input type="checkbox" id="shareCodes" style="width:auto; margin-top:.2rem;"> Let approved growers see this store's product codes, strains and categories (never quantities, prices or customers), so they can propose specials.</label>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveShareCodes()">Save grower setting</button></div>
           <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveHours()">Save hours</button></div>
+          <h4 style="margin:1rem 0 .3rem;">Drawer rules</h4>
+          <div class="hint">Choose what happens after today's drawer is counted. Off by default. Each store decides for itself.</div>
+          <label class="hint" style="display:flex; gap:.5rem; align-items:flex-start;"><input type="checkbox" id="lockVoids" style="width:auto; margin-top:.2rem;"> Do not allow voids once today's drawer is counted</label>
+          <label class="hint" style="display:flex; gap:.5rem; align-items:flex-start;"><input type="checkbox" id="lockCashRefunds" style="width:auto; margin-top:.2rem;"> Do not allow cash refunds once today's drawer is counted (card refunds still work)</label>
+          <div class="row" style="margin-top:.6rem;"><button class="btn" onclick="saveDayLock()">Save drawer rules</button></div>
           <h4 style="margin:1rem 0 .3rem;">Payments</h4>
           <div class="hint" id="providerHint">Pick how this store takes card and bank payments. Each store uses its own processor account.</div>
           <select class="input" id="providerSel" aria-label="Payment provider" style="width:100%;"></select>
@@ -2363,6 +2368,7 @@
     $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
     api(`/api/v1/stores/${STORE_SCOPE}/grower-codes`).then(g => { if (g.ok) $('shareCodes').checked = !!g.data.shared; });
     api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) { $('hoursText').value = h.data.text || ''; $('hoursCap').value = h.data.capacityPerSlot || ''; } });
+    api(`/api/v1/stores/${STORE_SCOPE}/day-lock`).then(d => { if (d.ok) { $('lockVoids').checked = !!d.data.voidsAfterCount; $('lockCashRefunds').checked = !!d.data.cashRefundsAfterCount; } });
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
       ? lots.map(l => `<div class="row" style="justify-content:space-between; align-items:center; flex-wrap:nowrap; margin:.3rem 0; gap:.5rem;"><span style="min-width:0; overflow-wrap:anywhere;"><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="width:9.5rem; flex:none;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
@@ -2493,6 +2499,13 @@
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Card refund recorded');
     loadPendingRefunds();
+  }
+  async function saveDayLock() {
+    const r = await api(`/api/v1/stores/${STORE_SCOPE}/day-lock`, { method: 'PUT', body: JSON.stringify({ voidsAfterCount: $('lockVoids').checked, cashRefundsAfterCount: $('lockCashRefunds').checked }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    $('lockVoids').checked = !!r.data.voidsAfterCount;
+    $('lockCashRefunds').checked = !!r.data.cashRefundsAfterCount;
+    toast('Drawer rules saved');
   }
   async function saveHours() {
     const r = await api(`/api/v1/stores/${STORE_SCOPE}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value, capacityPerSlot: $('hoursCap').value === '' ? null : Number($('hoursCap').value) }) });

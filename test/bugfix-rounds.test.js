@@ -658,3 +658,13 @@ test('a store can lock voids and cash refunds once today is counted, and can tur
   const v2 = await call('POST', `/api/v1/orders/${sale1.body.id}/void`, { reason: 'duplicate entry by mistake' });
   assert.strictEqual(v2.status, 200, v2.text);
 });
+
+test('the staff app has the drawer rules switches and its inline script still parses', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.html'), 'utf8');
+  for (const id of ['lockVoids', 'lockCashRefunds', 'saveDayLock']) assert.ok(html.includes(id), id + ' is on the page');
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  assert.ok(scripts.length > 0);
+  for (const code of scripts) assert.doesNotThrow(() => new Function(code));
+});
