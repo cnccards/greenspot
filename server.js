@@ -2870,7 +2870,8 @@ app.post('/api/v1/support/redeem', (req, res) => {
 });
 
 // Owner-only copy of all data, for a backup. It includes password hashes, so keep the file private.
-app.get('/api/v1/backup', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+// The backup holds every store's data and the password hashes, so only company-level staff (stores_manage) may download it.
+app.get('/api/v1/backup', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   if (refuseIfSupport(req, res)) return;
   const snap = snapshot();
   res.setHeader('Content-Disposition', `attachment; filename="greenspot-backup-${new Date().toISOString().slice(0, 10)}.json"`);

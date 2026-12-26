@@ -1023,3 +1023,23 @@ test('only company-level staff can add emails that receive the all-store weekly 
   const send = await call('POST', '/api/v1/reports/summary/email', { email: 'me@example.com', from: '2026-12-01', to: '2026-12-02' }, mine);
   assert.strictEqual(send.status, 403, 'a report-only login cannot email the summary to any address');
 });
+
+test('the full backup is for company-level staff only', async () => {
+  const role = await call('POST', '/api/v1/roles', { name: 'Round Thirty One Roles', permissions: ['roles_manage', 'sell'] });
+  assert.strictEqual(role.status, 201, role.text);
+  const email = 'r31-' + Date.now() + '@example.com';
+  const made = await call('POST', '/api/v1/staff', { name: 'Round Thirty One', email, password: 'round-thirty-one-1', roleId: role.body.id, storeIds: [1] });
+  assert.strictEqual(made.status, 201, made.text);
+  const login = await call('POST', '/api/v1/session/login', { email, password: 'round-thirty-one-1' });
+  const mine = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + login.body.token };
+  const refused = await call('GET', '/api/v1/backup', undefined, mine);
+  assert.strictEqual(refused.status, 403, 'a roles-only login cannot download the backup');
+  // A real owner login (not the support key, which the backup refuses by design).
+  const ownerEmail = 'r31owner-' + Date.now() + '@example.com';
+  const boss = await call('POST', '/api/v1/staff', { name: 'Round Thirty One Owner', email: ownerEmail, password: 'round-thirty-one-owner-1', roleId: 'owner', storeIds: null });
+  assert.strictEqual(boss.status, 201, boss.text);
+  const bossLogin = await call('POST', '/api/v1/session/login', { email: ownerEmail, password: 'round-thirty-one-owner-1' });
+  const ownerHeaders = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + bossLogin.body.token };
+  const owner = await call('GET', '/api/v1/backup', undefined, ownerHeaders);
+  assert.strictEqual(owner.status, 200, 'the company owner can: ' + owner.text.slice(0, 200));
+});
