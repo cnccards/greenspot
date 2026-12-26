@@ -206,3 +206,16 @@ test('points promised to one open online order cannot be promised again', async 
   const second = await shop({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', redeemPoints: 100, storeId: 1 });
   assert.strictEqual(second.status, 409, 'the same 100 points cannot back a second order');
 });
+
+test('a gift card cannot back two open online orders at once', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Card Shop', state: 'MI' });
+  const card = await call('POST', '/api/v1/gift-cards', { amount: 25, storeId: 1 });
+  assert.strictEqual(card.status, 201, card.text);
+  const pw = 'card-twice-pass-1';
+  const reg = await (await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Card Twice', email: 'card-twice-' + Date.now() + '@example.com', phone: '555-0105', password: pw, ageConfirmed: true }) })).json();
+  const shop = (body) => fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + reg.token }, body: JSON.stringify(body) });
+  const one = await shop({ items: [{ sku: 'BD-001', qty: 2 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: card.body.code, storeId: 1 });
+  assert.strictEqual(one.status, 201, await one.clone().text());
+  const two = await shop({ items: [{ sku: 'BD-001', qty: 2 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: card.body.code, storeId: 1 });
+  assert.strictEqual(two.status, 409, 'the same card money cannot back a second order');
+});

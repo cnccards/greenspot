@@ -3023,7 +3023,10 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   if (giftTyped) {
     const card = giftCards.find(g => g.code === giftTyped && g.storeId === sid);
     if (!card) return res.status(400).json({ error: 'That gift card was not found at this store.' });
-    if (card.balance < order.subtotal) return res.status(409).json({ error: `This gift card has $${card.balance.toFixed(2)} left, less than the $${order.subtotal.toFixed(2)} subtotal. Add another way to pay at pickup.` });
+    // Money already promised to open online orders on this card is not free to promise again.
+    const promised = orders.filter(o => o.giftCardCode === card.code && !['completed', 'voided', 'cancelled'].includes(o.status)).reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0);
+    const free = round2(card.balance - promised);
+    if (free < order.subtotal) return res.status(409).json({ error: `This gift card has $${free.toFixed(2)} free, less than the $${order.subtotal.toFixed(2)} subtotal. Other open orders use the rest. Add another way to pay at pickup.` });
     order.giftCardCode = card.code;
     order.giftCardLast4 = card.code.slice(-4);
   }
