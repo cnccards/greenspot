@@ -4426,6 +4426,15 @@ if (isDemoMode()) {
 
     // A deal rule applies at the counter for a set time, then ends.
     // Higher priority wins when deals overlap, so this one is set above the sample deals to show it applying.
+    // Each walkthrough run adds these records, so take out the ones from earlier runs first. Otherwise the deal list fills with copies.
+    if (isDemoMode()) {
+      discounts = discounts.filter(d => d.name !== 'Weekend 10 percent off');
+      campaigns = campaigns.filter(c => !(c.kind === 'history-special' && c.strain === 'Gelato' && c.price === 11 && c.was === 14));
+      const walkListing = l => l.strain === 'Gelato' && l.unitGrams === 3.5 && l.pricePerUnit === 40 && l.unitsAvailable === 10;
+      const walkIds = new Set(wholesaleListings.filter(walkListing).map(l => l.id));
+      wholesaleListings = wholesaleListings.filter(l => !walkIds.has(l.id));
+      wholesaleRequests = wholesaleRequests.filter(r => !walkIds.has(r.listingId));
+    }
   const deal = await call('POST', '/api/v1/discounts', { name: 'Weekend 10 percent off', kind: 'percent', value: 10, appliesTo: { type: 'all' }, priority: 20 }, { admin: true });
     if (deal.status !== 200) return failed('Staff set a 10 percent weekend deal', deal);
     const preview = await call('POST', '/api/v1/discounts/preview', { items: [sku] }, { admin: true });

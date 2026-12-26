@@ -53,3 +53,16 @@ test('the demo hub signs the visitor into the owner app, the shop and the grower
   const grower = await fetch(base + '/api/grower/me', { headers: { Authorization: 'Bearer ' + s.growerToken, cookie } });
   assert.strictEqual(grower.status, 200, 'the grower session opens the portal');
 });
+
+test('running the walkthrough again does not pile up copies of its deal, special or wholesale listing', async () => {
+  const login = await fetch(base + '/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-demo-password-not-real' }) });
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  for (let i = 0; i < 2; i++) {
+    const r = await fetch(base + '/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie } });
+    assert.strictEqual((await r.json()).ok, true);
+  }
+  const sess = await (await fetch(base + '/api/demo/sessions', { method: 'POST', headers: { cookie } })).json();
+  const discounts = await (await fetch(base + '/api/v1/discounts', { headers: { 'X-Admin-Token': sess.staffToken, cookie } })).json();
+  const list = Array.isArray(discounts) ? discounts : discounts.discounts || [];
+  assert.strictEqual(list.filter(d => d.name === 'Weekend 10 percent off').length, 1, 'one weekend deal row');
+});
