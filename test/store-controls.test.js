@@ -93,3 +93,19 @@ test('the demo keeps its sample products on', async () => {
     if (before === undefined) delete process.env.DEMO_MODE; else process.env.DEMO_MODE = before;
   }
 });
+
+// The Overview and the Reports must agree on today's sales once something is refunded.
+test('the overview and the reports agree on today after a refund', async () => {
+  const SCAN_ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: SCAN_ID, paymentMethod: 'cash', storeId: 1 });
+  assert.ok(sale.status === 200 || sale.status === 201, sale.text);
+  const back = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'Did not like the strain', refundMethod: 'cash', items: [{ line: 0, grams: 1.5 }] });
+  assert.strictEqual(back.status, 201, back.text);
+  const dash = await call('GET', '/api/v1/dashboard?storeId=1');
+  const day = dash.body.date;
+  const summary = await call('GET', `/api/v1/reports/summary?from=${day}&to=${day}&storeId=1`);
+  assert.strictEqual(summary.status, 200, summary.text);
+  assert.strictEqual(Math.round(dash.body.kpis.salesToday * 100), Math.round(summary.body.summary.total * 100),
+    `overview ${dash.body.kpis.salesToday} vs reports ${summary.body.summary.total}`);
+  assert.ok(summary.body.summary.returned > 0, 'the refund is shown on the report');
+});

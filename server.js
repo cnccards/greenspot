@@ -3660,7 +3660,7 @@ function summaryFor(req) {
   const from = req.query.from || addDaysISO(to, -6);
   const tz = req.query.tz || DEFAULT_TIMEZONE;
   if (!validTimezone(tz)) throw new Error('Unknown time zone');
-  return buildSummary({ orders: orders.filter(o => inScope(req, o.storeId)), customers, from, to, tz });
+  return buildSummary({ orders: orders.filter(o => inScope(req, o.storeId)), customers, returns: saleReturns.filter(r => inScope(req, r.storeId)), from, to, tz });
 }
 const addDaysISO = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -3931,7 +3931,7 @@ app.post('/api/v1/compliance/anchor', requireAdmin, requirePerm('reports_view'),
 function buildWeeklyMessage() {
   const to = storeToday();
   const from = addDaysISO(to, -6);
-  const result = buildSummary({ orders, customers, from, to, tz: DEFAULT_TIMEZONE });
+  const result = buildSummary({ orders, customers, returns: saleReturns, from, to, tz: DEFAULT_TIMEZONE });
   const brokenNow = recordBreak(complianceRecords);
   const lastCheck = complianceRecords.filter(r => r.kind === 'record_check_emailed');
   const leadershipSummary = leadershipText(leadershipReport({
