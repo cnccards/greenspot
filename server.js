@@ -38,6 +38,7 @@ const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { dayOf, storeToday } = require('./lib/storeday');
+const { publicOrigin } = require('./lib/links');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
 const { checkDailySales } = require('./lib/shadow-check');
@@ -2703,7 +2704,7 @@ function findReset(kind, token) {
   return resets.find(r => r.kind === kind && r.tokenHash === hash && !r.usedAt && new Date(r.expiresAt) > new Date()) || null;
 }
 async function sendResetEmail(req, to, name, token, kind = 'staff') {
-  const link = `${req.protocol}://${req.get('host')}/reset.html?token=${token}${kind === 'customer' ? '&for=customer' : ''}`;
+  const link = `${publicOrigin(req)}/reset.html?token=${token}${kind === 'customer' ? '&for=customer' : ''}`;
   const result = await sendEmail({
     to, subject: 'Reset your Green Spot password',
     text: `Hi ${name},\n\nUse this link to choose a new password. It works once and expires in ${RESET_MINUTES} minutes:\n${link}\n\nIf you did not ask for this, you can ignore this email.`,
@@ -3032,7 +3033,7 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   if (order.pickupType === 'curbside') {
     const hereToken = crypto.randomBytes(16).toString('hex');
     order.hereTokenHash = tokenHash(hereToken);
-    const origin = process.env.PUBLIC_ORIGIN || `${req.protocol}://${req.get('host')}`;
+    const origin = publicOrigin(req);
     hereUrl = `${origin}/here.html?t=${hereToken}`;
     const sent = await sendEmail({
       to: req.account.email,

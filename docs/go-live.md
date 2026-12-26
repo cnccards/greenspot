@@ -28,10 +28,11 @@ This is the one living list for getting to customers. Update it as items change.
 1. **Metrc or BioTrack connection.** Get the vendor sandbox and a license key from the store. Then tell me to start the connection. Michigan is the first state.
 2. **Turn off demo mode and demo data.** (Then run the live-site check above; it fails until this is done.) On Render, set `DEMO_MODE` to off (or remove it), set `DEMO_DATA=off`, and redeploy. Then check `/demo.html` returns a redirect to the demo login and `/api/demo/sessions` returns 404. If either one opens a sample page, demo mode is still on.
 3. **Email.** On Render, set `RESEND_API_KEY`, `EMAIL_FROM`, and `SUPPORT_EMAIL`. Confirm a test email arrives.
-4. **Real database test.** Set `TEST_DATABASE_URL` in your environment (never in chat), then run `npm run test:db`.
-5. **Store setup walkthrough.** The owner fills in the setup checklist. CS confirms rules, the license, and the tracking vendor.
-6. **Terms and privacy.** Draft pages exist only after a lawyer reviews them.
-7. **Backup restore test.** Restore a backup to a test database and confirm the data matches.
+4. **Set the site address.** Set `PUBLIC_ORIGIN` to the real https address of the site (no trailing slash). Reset and here links in emails use it.
+5. **Real database test.** Set `TEST_DATABASE_URL` in your environment (never in chat), then run `npm run test:db`.
+6. **Store setup walkthrough.** The owner fills in the setup checklist. CS confirms rules, the license, and the tracking vendor.
+7. **Terms and privacy.** Draft pages exist only after a lawyer reviews them.
+8. **Backup restore test.** Restore a backup to a test database and confirm the data matches.
 
 ## Built in this round (ready for the first customer)
 - State tracking sender: sales go to the Michigan receipts endpoint once a store connects its tracking account. Keys are encrypted and never shown again. A sale with a product that has no state package tag is reported, not sent.

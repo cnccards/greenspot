@@ -157,3 +157,10 @@ test('customers: a manager cannot merge customers from another store', async () 
   assert.strictEqual(refused.status, 404, 'store two cannot merge store one customers: ' + refused.text);
   assert.ok((await call('GET', '/api/v1/customers')).body.some(c => c.id === mine[1].id), 'store one customer is still there');
 });
+
+test('email links use the configured site address, not the request Host header', () => {
+  const { publicOrigin } = require('../lib/links');
+  const spoofed = { protocol: 'https', get: () => 'attacker.example' };
+  assert.strictEqual(publicOrigin(spoofed, { PUBLIC_ORIGIN: 'https://app.greenspot.example/' }), 'https://app.greenspot.example', 'the configured site wins, without a trailing slash');
+  assert.strictEqual(publicOrigin(spoofed, {}), 'https://attacker.example', 'with nothing configured, the request host is used (local use only)');
+});
