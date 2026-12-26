@@ -560,7 +560,7 @@ test('someone limited to one store cannot change another store, even with store 
 test('a manager limited to one store cannot change another store\'s hours, deals or payment setup', async () => {
   const mine = (await call('POST', '/api/v1/stores', { name: 'Hours Mine', state: 'MI' })).body;
   const theirs = (await call('POST', '/api/v1/stores', { name: 'Hours Theirs', state: 'MI' })).body;
-  const role = await call('POST', '/api/v1/roles', { name: 'Hours Limited ' + Date.now(), permissions: ['stores_manage', 'settings_manage'], storeIds: [mine.id] });
+  const role = await call('POST', '/api/v1/roles', { name: 'Hours Limited ' + Date.now(), permissions: ['stores_manage', 'settings_manage', 'discounts_edit'], storeIds: [mine.id] });
   assert.strictEqual(role.status, 201, role.text);
   const pw = 'hours-limited-pass-1';
   const person = await call('POST', '/api/v1/staff', { name: 'Hours Person', email: 'hours-' + Date.now() + '@example.com', password: pw, role: role.body.id, storeIds: null });

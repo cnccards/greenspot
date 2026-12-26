@@ -1117,6 +1117,20 @@
       $('lockErr').textContent = 'Cannot reach the server.';
     }
   }
+  // Menu items follow the login's permissions. A screen whose main work needs a permission is hidden without it.
+  const VIEW_NEEDS = {
+    settings: ['settings_manage', 'stores_manage', 'staff_manage', 'roles_manage', 'sample_data_manage'],
+    discounts: ['discounts_edit'], deals: ['discounts_edit'],
+    reports: ['reports_view'], compliance: ['reports_view'], insights: ['reports_view'], leadership: ['reports_view'],
+    customers: ['customers_edit', 'sell'],
+  };
+  function applyViewPermissions(perms) {
+    const list = perms || [];
+    document.querySelectorAll('a[data-view]').forEach(a => {
+      const need = VIEW_NEEDS[a.dataset.view];
+      a.style.display = need && !need.some(p => list.includes(p)) ? 'none' : '';
+    });
+  }
   function showApp() { $('lock').hidden = true; $('app').hidden = false; loadStoreList().then(boot); if (document.getElementById('demoBanner')) setTimeout(() => { if (token()) startDemoTour(); }, 800); }
   async function forgotPassword(e) {
     e.preventDefault();
@@ -2838,11 +2852,13 @@
 
   // ---------- boot ----------
   function boot() {
-    const start = (location.hash || '#pickup').slice(1);
+    let start = (location.hash || '#pickup').slice(1);
+    const link = document.querySelector(`a[data-view="${start}"]`);
+    if (link && link.style.display === 'none') start = 'pickup';
     go(start);
   }
   if (token()) {
-    api('/api/v1/session').then(r => { if (r.ok) { showApp(); if (r.data && r.data.demoData) showDemoBanner(); } else if (!DEMO_RECOVERING) sessionStorage.removeItem('gsAdminToken'); });
+    api('/api/v1/session').then(r => { if (r.ok) { applyViewPermissions(r.data && r.data.staff && r.data.staff.permissions); showApp(); if (r.data && r.data.demoData) showDemoBanner(); } else if (!DEMO_RECOVERING) sessionStorage.removeItem('gsAdminToken'); });
     function showDemoBanner() {
       if (document.getElementById('demoBanner')) return; // the demo banner already says sample data only
       const b = document.createElement('div');

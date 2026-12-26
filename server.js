@@ -800,7 +800,8 @@ app.put('/api/v1/inventory/:id(\\d+)/menu', requireAdmin, requirePerm('stock_edi
 });
 
 // The deals for one store (up to 8). They show at the top of that store's public menu.
-app.put('/api/v1/stores/:id(\\d+)/deals', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+// Deals are the store's own promotions, so a store manager with discounts_edit can set them.
+app.put('/api/v1/stores/:id(\\d+)/deals', requireAdmin, requirePerm('discounts_edit'), (req, res) => {
   const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const list = (req.body || {}).deals;

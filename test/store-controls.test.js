@@ -109,3 +109,12 @@ test('the overview and the reports agree on today after a refund', async () => {
     `overview ${dash.body.kpis.salesToday} vs reports ${summary.body.summary.total}`);
   assert.ok(summary.body.summary.returned > 0, 'the refund is shown on the report');
 });
+
+test('deals follow discount rights: a store manager can set them, a cashier cannot', async () => {
+  const manager = await login(['discounts_edit', 'sell'], 'dealsmgr');
+  const ok = await call('PUT', '/api/v1/stores/1/deals', { deals: [{ title: 'Manager deal', detail: 'Any 3.5 g' }] }, manager);
+  assert.strictEqual(ok.status, 200, ok.text);
+  const cashier = await login(['sell', 'pickup'], 'dealscash');
+  const no = await call('PUT', '/api/v1/stores/1/deals', { deals: [{ title: 'Cashier deal', detail: 'x' }] }, cashier);
+  assert.strictEqual(no.status, 403, no.text);
+});
