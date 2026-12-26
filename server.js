@@ -899,7 +899,7 @@ function parseMedical(med, st, fulfilment) {
   if (!/^[A-Za-z0-9-]{6,20}$/.test(registryId)) return { status: 400, error: 'Enter the registry ID from the patient or caregiver certification' };
   if (!['patient', 'caregiver'].includes(med.role)) return { status: 400, error: 'Say whether the buyer is the patient or a designated caregiver' };
   const supplyGrams = Number(med.supplyGrams);
-  if (!(supplyGrams > 0)) return { status: 400, error: 'Enter the supply amount in grams from the certification (60-day supply)' };
+  if (!Number.isFinite(supplyGrams) || supplyGrams <= 0) return { status: 400, error: 'Enter the supply amount in grams from the certification (60-day supply)' };
   return { medical: { registryLast4: registryId.slice(-4), role: med.role, supplyGrams, verifiedInSystem: med.verifiedInSystem === true } };
 }
 

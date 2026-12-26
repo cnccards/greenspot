@@ -1141,6 +1141,8 @@ test('medical sales need the switch, a medical tax rate, and a registry ID; the 
     // Registry ID and role are required
     assert.strictEqual((await sale({ medical: { registryId: 'x', role: 'patient', supplyGrams: 120 } })).status, 400);
     assert.strictEqual((await sale({ medical: { registryId: 'MMP-123456-7890', role: 'friend', supplyGrams: 120 } })).status, 400);
+    // A supply that is not a real number would switch off the certified-supply limit
+    assert.strictEqual((await sale({ medical: { registryId: 'MMP-123456-7890', role: 'patient', supplyGrams: 'Infinity', verifiedInSystem: true } })).status, 400);
 
     // A good medical sale: medical tax rate, last four of the ID only, allowed up to the certified supply
     const ok = await json('POST', '/api/v1/checkout', { items: [{ sku: 'MED-1', grams: 100 }], paymentMethod: 'cash', idScan: ID_CARD, storeId: made.id, ...medBody }, admin);
