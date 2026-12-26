@@ -2894,6 +2894,8 @@ app.get('/api/account/options', (req, res) => {
 });
 
 app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
+  // Every gift card code typed on the shop counts, even on an order that fails later, so codes cannot be tried freely.
+  if (typeof (req.body || {}).giftCardCode === 'string' && req.body.giftCardCode.trim() && !giftCodeTries.allow(`acct-${req.account.id}`)) return res.status(429).json({ error: 'Too many gift card checks. Try again later.' });
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose the store you will pick up from' });
   if (!salesOpen(storeById(sid))) return res.status(409).json({ error: 'Online ordering is not open at this store yet' });
@@ -2979,7 +2981,6 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   // A gift card typed on the shop is kept on the order and paid at pickup. Only a card from this store, with enough left for the subtotal, is kept.
   const giftTyped = typeof req.body.giftCardCode === 'string' ? req.body.giftCardCode.trim().toUpperCase() : '';
   if (giftTyped) {
-    if (!giftCodeTries.allow(`acct-${req.account.id}`)) return res.status(429).json({ error: 'Too many gift card checks. Try again later.' });
     const card = giftCards.find(g => g.code === giftTyped && g.storeId === sid);
     if (!card) return res.status(400).json({ error: 'That gift card was not found at this store.' });
     if (card.balance < order.subtotal) return res.status(409).json({ error: `This gift card has $${card.balance.toFixed(2)} left, less than the $${order.subtotal.toFixed(2)} subtotal. Add another way to pay at pickup.` });
