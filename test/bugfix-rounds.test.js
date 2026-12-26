@@ -522,3 +522,14 @@ test('a special only reaches customers who agreed to marketing email', async () 
   const optedIn = new Set(everyone.filter(c => c.marketingOptIn === true).map(c => c.id));
   for (const r of special.body.reached) assert.ok(optedIn.has(r.id), `customer ${r.id} did not agree to marketing`);
 });
+
+test('a counter line is charged for the packages its grams make up', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Gram Price', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const one = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, storeId: 1 });
+  assert.strictEqual(one.status, 200, one.text);
+  const two = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 7 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, storeId: 1 });
+  assert.strictEqual(two.status, 200, two.text);
+  const onePrice = one.body.items[0].price, twoPrice = two.body.items[0].price;
+  assert.ok(Math.abs(twoPrice - 2 * onePrice) < 0.011, `7 g should cost two packages: ${twoPrice} vs ${onePrice}`);
+});

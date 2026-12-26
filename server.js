@@ -1058,13 +1058,16 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
 
   // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
-  const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: unitPrice(inv, sid) })), storeDiscounts(sid));
+  // A price is per package. A line is charged for the packages its grams make up, so taking 7 g costs two packages.
+  const linePrice = (inv, grams) => round2(unitPrice(inv, sid) * (isEach(inv) ? grams : grams / amountPer(inv)));
+  const decisions = evaluateDiscounts(lines.map(({ inv, grams }) => ({ sku: inv.sku, strain: inv.strain, price: linePrice(inv, grams) })), storeDiscounts(sid));
   let subtotal = 0, discountTotal = 0;
   const lineItems = lines.map(({ inv, grams }, idx) => {
     const d = decisions[idx];
-    subtotal += unitPrice(inv, sid);
+    const price = linePrice(inv, grams);
+    subtotal += price;
     discountTotal += d.discount;
-    return { sku: inv.sku, strain: inv.strain, grams, unit: isEach(inv) ? 'each' : 'g', price: unitPrice(inv, sid), discount: d.discount, discountRule: d.ruleName };
+    return { sku: inv.sku, strain: inv.strain, grams, unit: isEach(inv) ? 'each' : 'g', price, discount: d.discount, discountRule: d.ruleName };
   });
   subtotal = round2(subtotal);
   discountTotal = round2(discountTotal);
