@@ -513,3 +513,12 @@ test('a sale at one store does not give points to a member of another store', as
   const after = (await call('GET', '/api/v1/customers')).body.find(c => c.id === homeMember.id);
   assert.strictEqual(after.loyaltyPoints || 0, before, 'no points were added for the other store');
 });
+
+test('a special only reaches customers who agreed to marketing email', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Consent Shop', state: 'MI' });
+  const special = await call('POST', '/api/v1/deals/specials', { strain: 'Blue Dream', audience: 'strain', storeId: 1 });
+  assert.strictEqual(special.status, 201, special.text);
+  const everyone = (await call('GET', '/api/v1/customers')).body;
+  const optedIn = new Set(everyone.filter(c => c.marketingOptIn === true).map(c => c.id));
+  for (const r of special.body.reached) assert.ok(optedIn.has(r.id), `customer ${r.id} did not agree to marketing`);
+});

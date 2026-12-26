@@ -2030,7 +2030,8 @@ app.post('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, re
   if (price !== null && !(price > 0)) return res.status(400).json({ error: 'The sale price must be more than $0' });
   if (was !== null && !(was > 0)) return res.status(400).json({ error: 'The regular price must be more than $0' });
   if (price !== null && was !== null && price > was) return res.status(400).json({ error: 'The sale price cannot be higher than the regular price' });
-  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
+  // Only customers who agreed to marketing email can be reached by a campaign or special.
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const reached = matchBuyers(strain, people, audience);
   const camp = {
     id: campaigns.length + 1,
@@ -2054,7 +2055,7 @@ app.get('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, res
 app.get('/api/marketing/insights', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
-  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const ranked = stock.map(i => ({ strain: i.strain, buyers: matchBuyers(i.strain, people, 'strain').length }))
     .sort((a, b) => b.buyers - a.buyers);
   const top = ranked.find(r => r.buyers > 0) || null;
@@ -2071,7 +2072,7 @@ app.get('/api/marketing/insights', requireAdmin, requirePerm('customers_edit'), 
 app.get('/api/v1/deals', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
-  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const strain = typeof req.query.strain === 'string' ? req.query.strain : '';
   const audience = ['strain', 'lapsed', 'flower'].includes(req.query.audience) ? req.query.audience : 'strain';
   const lot = stock.find(i => i.strain === strain);
@@ -2088,7 +2089,7 @@ app.post('/api/v1/deals/specials', requireAdmin, requirePerm('customers_edit'), 
   const strain = String(req.body.strain || '').trim();
   if (!strain) return res.status(400).json({ error: 'Name the strain.' });
   const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
-  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
+  const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const reached = matchBuyers(strain, people, audience);
   const camp = {
     id: campaigns.length + 1,
