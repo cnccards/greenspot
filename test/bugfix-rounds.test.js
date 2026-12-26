@@ -783,3 +783,11 @@ test('expired sessions are dropped and live ones kept', () => {
   assert.deepStrictEqual(pruneExpired(list, now).map(s => s.tokenHash), ['live', 'later']);
   assert.deepStrictEqual(pruneExpired([], now), []);
 });
+
+test('a drawer count puts a late sale on the store\'s own day, not Michigan\'s', () => {
+  const { expectedCash } = require('../lib/cash-close');
+  // 06:30 UTC on 26 Dec is 01:30 on the 26th in Detroit, but 22:30 on the 25th in Los Angeles.
+  const sale = { id: 1, storeId: 5, status: 'completed', createdAt: '2026-12-26T06:30:00Z', total: 20, paymentMethod: 'cash', cashTendered: 20 };
+  assert.strictEqual(expectedCash([sale], 5, '2026-12-25', [], 0, [], 'America/Los_Angeles').salesCount, 1, 'counted on the Los Angeles day');
+  assert.strictEqual(expectedCash([sale], 5, '2026-12-25', [], 0, [], 'America/Detroit').salesCount, 0, 'not counted on the Detroit day');
+});

@@ -454,6 +454,8 @@ let nextIssueId = 1;
 
 const defaultStoreId = () => stores[0].id;
 const storeById = id => stores.find(s => s.id == id) || null;
+// The store's own time zone. Days, drawers and reports use it, so a store outside Michigan keeps its own days.
+const storeTz = sid => (storeById(sid) || {}).timezone || DEFAULT_TZ;
 // Which store a request is about: body, then query, then header. With one store, that store is used.
 function resolveStore(req) {
   const raw = (req.body && req.body.storeId) || (req.query && req.query.storeId) || req.get('X-Store-Id');
@@ -1847,7 +1849,7 @@ app.post('/api/v1/ai/ask', requireAdmin, requirePerm('reports_view'), (req, res)
     rules: storeRules(st),
     hoursText: hoursToText(st.hours),
     openNow: hasHrs ? isOpenAt(st.hours, new Date(), tz) : null,
-    cash: expectedCash(orders, ctx.sid, storeToday(tz), saleReturns, 0, giftCashSales()),
+    cash: expectedCash(orders, ctx.sid, storeToday(tz), saleReturns, 0, giftCashSales(), tz),
   };
   res.json({ provider: 'built-in', ...askAssistant({ question, stock: ctx.stock, orders: ctx.sales, store: ctx.store, suggestions: ctx.suggestions, customers: ctx.customers, extras }) });
 });
@@ -3688,7 +3690,7 @@ app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (re
 
 // Side-by-side check: the old system's history against the rules Green Spot uses. Nothing is changed.
 // Gift cards sold for cash, for the drawer count: the day each was issued, and how much cash came in.
-const giftCashSales = () => giftCards.filter(g => g.soldFor === 'cash').map(g => ({ storeId: g.storeId, date: dayOf(g.issuedAt), amount: g.initial }));
+const giftCashSales = () => giftCards.filter(g => g.soldFor === 'cash').map(g => ({ storeId: g.storeId, date: dayOf(g.issuedAt, storeTz(g.storeId)), amount: g.initial }));
 // End-of-day cash count. GET shows what should be in the drawer; POST saves the count once per store per day.
 app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
@@ -3697,7 +3699,7 @@ app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   if (!realDay(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21, a real date' });
   const fl = parseFloat_(req.query.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
-  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales());
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales(), storeTz(sid));
   const openingFloat = fl.floatAmount;
   const done = cashCloses.find(c => c.storeId === sid && c.date === date) || null;
   res.json({ storeId: sid, date, expected, openingFloat, salesCount, alreadyCounted: !!done, close: done });
@@ -3716,7 +3718,7 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   if (parsed.error) return res.status(400).json({ error: parsed.error });
   const fl = parseFloat_(body.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
-  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales());
+  const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales(), storeTz(sid));
   const openingFloat = fl.floatAmount;
   const result = varianceResult(expected, parsed.counted);
   const note = String(body.note || '').trim().slice(0, 500);
