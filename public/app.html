@@ -87,6 +87,8 @@
     @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } .side { position: static; height: auto; flex-direction: row; flex-wrap: wrap; gap: .3rem; } .nav { display: flex; flex-wrap: wrap; gap: .25rem; } .nav { align-items: center; } .nav a { padding: .45rem .65rem; font-size: .92rem; gap: .4rem; align-self: center; } .nav a.active { font-weight: 700; } .nav-title, .side-foot { display: none; } }
 
     /* Phone: one row of navigation that scrolls sideways, a compact header, two stat cards per row, full-width search. */
+    /* On a phone a wide table scrolls sideways inside its card instead of pushing the whole screen wider. */
+    @media (max-width: 600px) { table { display: block; overflow-x: auto; max-width: 100%; } }
     @media (max-width: 600px) {
       .side { padding: .55rem .7rem .6rem; gap: .35rem; }
       .brand { padding: 0 .2rem .1rem; }
