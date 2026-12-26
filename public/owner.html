@@ -36,9 +36,18 @@
       if (!res.ok) { box.innerHTML = '<p class="muted">Could not load the summary. Sign in on the staff app and try again.</p>'; return; }
       const d = await res.json();
       const rows = Object.entries(d.summary || {}).filter(([, v]) => typeof v === 'number' || typeof v === 'string');
+      const money = n => '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const MONEY = ['gross', 'discounts', 'revenue', 'tax', 'total', 'averageSale', 'returned'];
+      const shown = (k, v) => {
+        if (typeof v !== 'number') return v;
+        if (MONEY.includes(k)) return money(v);
+        if (k === 'grams') return v.toLocaleString() + ' g';
+        if (k === 'discountShare') return (v * 100).toFixed(1) + '%';
+        return v.toLocaleString();
+      };
+      const tiles = rows.map(([k, v]) => `<div class="tile"><span>${label(k)}</span><b>${shown(k, v)}</b></div>`).join('');
       box.innerHTML = `<p class="muted">${d.period.from} to ${d.period.to}</p>` +
-        rows.map(([k, v]) => `<div class="tile"><span>${label(k)}</span><b>${typeof v === 'number' ? v.toLocaleString() : v}</b></div>`).join('') ||
-        '<p class="muted">No sales yet in this period.</p>';
+        (tiles || '<p class="muted">No sales yet in this period.</p>');
     }
     document.getElementById('pack').addEventListener('click', async () => {
       const res = await fetch('/api/v1/compliance/inspector-pack', { headers: { 'X-Admin-Token': token } });
