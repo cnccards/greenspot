@@ -1245,7 +1245,7 @@ function receiptText(o) {
 
 // Plain-text receipt for a completed sale. Staff only, since it lists purchases.
 app.get('/api/v1/orders/:id(\\d+)/receipt', requireAdmin, (req, res) => {
-  const o = orders.find(x => x.id == req.params.id);
+  const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId || defaultStoreId()));
   if (!o || !o.items) return res.status(404).json({ error: 'Sale not found' });
   res.type('text/plain').send(receiptText(o));
 });

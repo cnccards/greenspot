@@ -126,3 +126,19 @@ test('campaigns and discount rules belong to their store: another store\'s manag
   const change = await call('PUT', `/api/v1/discounts/${rule.body.id}`, { value: 50 }, t);
   assert.strictEqual(change.status, 404, 'store two cannot change store one\'s rule');
 });
+
+test('a receipt can only be printed by staff of the store that made the sale', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Receipt One', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1 });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const made = await call('POST', '/api/v1/stores', { name: 'Receipt Two', state: 'MI' });
+  const pw = 'receipt-two-manager-1';
+  await call('POST', '/api/v1/staff', { name: 'Receipt Two Mgr', email: 'receipt-two@example.com', password: pw, role: 'manager', storeIds: [made.body.id] });
+  const login = await call('POST', '/api/v1/session/login', { email: 'receipt-two@example.com', password: pw }, { 'Content-Type': 'application/json' });
+  const t = { Authorization: 'Bearer ' + login.body.token };
+  const other = await call('GET', `/api/v1/orders/${sale.body.id}/receipt`, undefined, t);
+  assert.strictEqual(other.status, 404, 'store two cannot print store one\'s receipt');
+  const mine = await call('GET', `/api/v1/orders/${sale.body.id}/receipt`);
+  assert.strictEqual(mine.status, 200, 'store one can print its own receipt');
+});
