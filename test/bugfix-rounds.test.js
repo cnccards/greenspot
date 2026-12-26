@@ -420,3 +420,11 @@ test('the sales report refuses a bad or backwards date range instead of showing 
   const fine = await call('GET', '/api/v1/reports/sales?from=2026-01-01&to=2026-12-31');
   assert.strictEqual(fine.status, 200, fine.text);
 });
+
+test('compliance and medical exports refuse a bad date range too, so an empty file is never a false zero', async () => {
+  for (const path of ['/api/v1/compliance/records?from=next-week', '/api/v1/compliance/records.csv?to=2026-13-01', '/api/v1/reports/medical-log.csv?from=2026-12-31&to=2026-01-01']) {
+    const r = await call('GET', path);
+    assert.strictEqual(r.status, 400, path + ' ' + (r.text || ''));
+  }
+  assert.strictEqual((await call('GET', '/api/v1/compliance/records?from=2026-01-01&to=2026-12-31')).status, 200);
+});

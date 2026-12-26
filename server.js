@@ -650,6 +650,8 @@ const filterFromQuery = (req, list) => {
 const storeIdParam = req => (req.query.storeId ? Number(req.query.storeId) : null);
 
 app.get('/api/v1/compliance/records', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const problem = dateRangeProblem(req);
+  if (problem) return res.status(400).json({ error: problem });
   const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 2000);
   const all = filterFromQuery(req, recordsInScope(req));
   res.json({ count: all.length, items: all.slice(-limit).reverse() });
@@ -703,6 +705,8 @@ app.get('/api/v1/compliance/records/verify', requireAdmin, requirePerm('reports_
 });
 
 app.get('/api/v1/compliance/records.csv', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const problem = dateRangeProblem(req);
+  if (problem) return res.status(400).json({ error: problem });
   const rows = filterFromQuery(req, recordsInScope(req)).map(r => ({ id: r.id, at: r.at, kind: r.kind, store: r.store || '', by: r.by, summary: r.summary, details: JSON.stringify(r.details), hash: r.hash }));
   auditRecord('report_exported', { storeId: storeIdParam(req), by: who(req), summary: `Compliance records exported (${rows.length})`, details: { report: 'records', kind: req.query.kind || null, from: req.query.from || null, to: req.query.to || null, rows: rows.length } });
   const cols = ['id', 'at', 'kind', 'store', 'by', 'summary', 'details', 'hash'];
@@ -723,6 +727,8 @@ function medicalLogRows(req) {
   }));
 }
 app.get('/api/v1/reports/medical-log.csv', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const problem = dateRangeProblem(req);
+  if (problem) return res.status(400).json({ error: problem });
   const rows = medicalLogRows(req);
   auditRecord('report_exported', { storeId: storeIdParam(req), by: who(req), summary: `Medical sales log exported (${rows.length} sales)`, details: { report: 'medical-log', from: req.query.from || null, to: req.query.to || null, rows: rows.length } });
   const cols = ['date', 'time', 'sale', 'store', 'staff', 'registryLast4', 'role', 'certifiedSupplyGrams', 'gramsSold', 'total', 'pickup', 'verifiedInSystem'];
@@ -3447,13 +3453,18 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   });
 });
 
+// A bad or backwards date range would show an empty export that looks like a real zero, so reports refuse it.
 const realDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && dayOf(`${d}T12:00:00Z`, 'UTC') === d;
-app.get('/api/v1/reports/sales', requireAdmin, requirePerm('reports_view'), (req, res) => {
-  // A bad or backwards date range would show an empty report that looks like a real zero, so it is refused.
+const dateRangeProblem = (req) => {
   const { from, to } = req.query;
-  if (from !== undefined && !realDay(from)) return res.status(400).json({ error: 'From date must look like 2026-12-21, a real date' });
-  if (to !== undefined && !realDay(to)) return res.status(400).json({ error: 'To date must look like 2026-12-21, a real date' });
-  if (from && to && from > to) return res.status(400).json({ error: 'The from date is after the to date' });
+  if (from !== undefined && !realDay(from)) return 'From date must look like 2026-12-21, a real date';
+  if (to !== undefined && !realDay(to)) return 'To date must look like 2026-12-21, a real date';
+  if (from && to && from > to) return 'The from date is after the to date';
+  return null;
+};
+app.get('/api/v1/reports/sales', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const problem = dateRangeProblem(req);
+  if (problem) return res.status(400).json({ error: problem });
   const scoped = orders.filter(o => inScope(req, o.storeId));
   let report;
   if (req.query.groupBy) {
