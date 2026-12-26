@@ -2405,6 +2405,13 @@ app.get('/api/v1/access-changes', requireAdmin, requirePerm('roles_manage'), (re
 });
 app.get('/api/v1/roles', requireAdmin, (req, res) => res.json({ roles, permissions: PERMISSIONS }));
 
+// A role's store list can only name stores the person editing it works in. A limited manager cannot make an all-stores role.
+const roleStoresOk = (req, storeIds) => {
+  const mine = req.staff && req.staff.storeIds;
+  if (storeIds === null || storeIds === undefined) return !mine;
+  if (!Array.isArray(storeIds)) return false;
+  return !mine || storeIds.every(id => mine.includes(Number(id)));
+};
 app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) => {
   const { name, permissions } = req.body || {};
   if (typeof name !== 'string' || name.trim().length < 2 || name.length > 40) return res.status(400).json({ error: 'Role name must be 2 to 40 characters' });
@@ -2414,6 +2421,7 @@ app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) 
   const { storeIds } = req.body || {};
   const storeError = checkStoreIds(storeIds);
   if (storeError) return res.status(400).json({ error: storeError });
+  if (!roleStoresOk(req, storeIds)) return res.status(403).json({ error: 'You can only give a role stores you work in' });
   const role = { id: `role-${nextRoleNum++}`, name: name.trim(), permissions: [...new Set(permissions)], storeIds: storeIds || null, builtIn: false };
   roles.push(role);
   res.status(201).json(role);
@@ -2437,6 +2445,7 @@ app.put('/api/v1/roles/:id', requireAdmin, requirePerm('roles_manage'), (req, re
   if (req.body && req.body.storeIds !== undefined) {
     const storeError = checkStoreIds(req.body.storeIds);
     if (storeError) return res.status(400).json({ error: storeError });
+    if (!roleStoresOk(req, req.body.storeIds)) return res.status(403).json({ error: 'You can only give a role stores you work in' });
     role.storeIds = req.body.storeIds || null;
   }
   res.json(role);

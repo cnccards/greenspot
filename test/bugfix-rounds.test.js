@@ -731,3 +731,22 @@ test('a lot posted to the grower route keeps a real zero and needs a name', asyn
   const neg = await call('POST', '/api/grower/lots', { strain: 'Round Seven Negative', quantity: -5, price: 5, storeId: 1 });
   assert.strictEqual(neg.status, 400);
 });
+
+test('a manager limited to one store cannot give a role a store they do not work in', async () => {
+  const one = (await call('POST', '/api/v1/stores', { name: 'Role Scope One', state: 'MI' })).body;
+  const two = (await call('POST', '/api/v1/stores', { name: 'Role Scope Two', state: 'MI' })).body;
+  const perms = await call('POST', '/api/v1/roles', { name: 'Round Eight Manager', permissions: ['roles_manage', 'staff_manage', 'sell'] });
+  assert.strictEqual(perms.status, 201, perms.text);
+  const email = 'r8mgr-' + Date.now() + '@example.com';
+  const made = await call('POST', '/api/v1/staff', { name: 'Round Eight', email, password: 'round-eight-pass-1', roleId: perms.body.id, storeIds: [one.id] });
+  assert.strictEqual(made.status, 201, made.text);
+  const login = await call('POST', '/api/v1/session/login', { email, password: 'round-eight-pass-1' });
+  assert.strictEqual(login.status, 200, login.text);
+  const mine = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + login.body.token };
+  const other = await call('POST', '/api/v1/roles', { name: 'Reach Two', permissions: ['sell'], storeIds: [two.id] }, mine);
+  assert.strictEqual(other.status, 403, 'a store this manager does not work in is refused');
+  const everywhere = await call('POST', '/api/v1/roles', { name: 'All Stores', permissions: ['sell'] }, mine);
+  assert.strictEqual(everywhere.status, 403, 'a limited manager cannot make a role for every store');
+  const ok = await call('POST', '/api/v1/roles', { name: 'Own Store Only', permissions: ['sell'], storeIds: [one.id] }, mine);
+  assert.strictEqual(ok.status, 201, ok.text);
+});
