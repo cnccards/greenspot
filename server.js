@@ -3416,7 +3416,9 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const all = orders.filter(o => inScope(req, o.storeId));
   const today = storeToday();
   const sales = all.filter(o => o.status === 'completed' && dayOf(o.createdAt) === today);
-  const salesTotal = Math.round(sales.reduce((s, o) => s + o.total, 0) * 100) / 100;
+  // Money handed back today comes off today's sales, the same way the reports do it.
+  const refundedToday = saleReturns.filter(r => inScope(req, r.storeId) && dayOf(r.at, (storeById(r.storeId) || {}).timezone || DEFAULT_TZ) === today).reduce((s, r) => s + (Number(r.refundAmount) || 0), 0);
+  const salesTotal = Math.round((sales.reduce((s, o) => s + o.total, 0) - refundedToday) * 100) / 100;
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
   const lowStock = lots.filter(i => i.quantity < (isEach(i) ? 10 : LOW_STOCK_GRAMS)).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
   const openPickups = all.filter(isOpenPickup).length;

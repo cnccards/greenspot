@@ -377,3 +377,17 @@ test('at handover, a pickup cannot use points that another open pickup has been 
   const fair = await call('POST', `/api/v1/orders/${aOrder.id}/fulfil`, { idScan: ID, redeemPoints: 100 });
   assert.strictEqual(fair.status, 200, fair.text);
 });
+
+test('the dashboard takes today\'s refunds off today\'s sales', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Dash Shop', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const before = (await call('GET', '/api/v1/dashboard')).body.kpis.salesToday;
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, storeId: 1 });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const afterSale = (await call('GET', '/api/v1/dashboard')).body.kpis.salesToday;
+  assert.ok(Math.abs((afterSale - before) - sale.body.total) < 0.011, 'the sale is counted');
+  const back = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash' });
+  assert.strictEqual(back.status, 201, back.text);
+  const afterReturn = (await call('GET', '/api/v1/dashboard')).body.kpis.salesToday;
+  assert.ok(Math.abs(afterReturn - before) < 0.011, 'the refund takes the sale back off today\'s figure, got ' + afterReturn);
+});
