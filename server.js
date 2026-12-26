@@ -3581,6 +3581,7 @@ app.post('/api/v1/compliance/send', requireAdmin, requirePerm('settings_manage')
 
 // Weekly summary recipients. The app has no timer of its own, so an outside scheduler calls the send link.
 app.put('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  if (!company) return res.status(409).json({ error: 'Finish company setup before adding summary emails' });
   const list = (req.body && req.body.emails) || [];
   if (!Array.isArray(list) || list.length > 5) return res.status(400).json({ error: 'Give up to 5 email addresses' });
   const bad = list.find(e => !validEmail(e));
