@@ -910,3 +910,13 @@ test('a delivery address has length limits and a state must match the store\'s s
   const good = await order({ line1: '14 Main Street', city: 'Detroit', zip: '48201', state: 'MI' });
   assert.strictEqual(good.status, 201, await good.clone().text());
 });
+
+test('a medical flag sent as plain text does not switch a sale to medical', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Medical Flag', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1, medical: 'false' });
+  assert.strictEqual(sale.status, 200, sale.text);
+  assert.notStrictEqual(sale.body.saleType, 'medical', 'the sale is not marked medical');
+  const told = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1, medical: 'true' });
+  assert.strictEqual(told.status, 400, 'a medical sale sent as plain text is refused, never sold as adult-use');
+});

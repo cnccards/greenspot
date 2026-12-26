@@ -943,7 +943,10 @@ function verifyIdScan(raw, st, medical) {
 
 // Checks a medical sale against the store's switches and confirmed rules. Returns { error, status } or { medical }.
 function parseMedical(med, st, fulfilment) {
-  if (!med) return { medical: null };
+  // No medical details: nothing, false, or an empty text. Any other plain text is refused, so a medical sale is never
+  // quietly processed as an adult-use sale.
+  if (med === undefined || med === null || med === false || med === '' || med === 'false' || med === '0') return { medical: null };
+  if (typeof med !== 'object' || Array.isArray(med)) return { status: 400, error: 'Medical details must be sent as an object with the registry details' };
   if (!featureOn(st.id, 'medical')) return { status: 409, error: 'Medical sales are not turned on for this store yet' };
   const rules = storeRules(st);
   if (rules.medicalTaxRate === undefined) return { status: 409, error: 'Green Spot has not confirmed the medical setup for this store yet (tax rate, registry check, and age).' };
@@ -1038,7 +1041,8 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   }
   // Every sale checks the customer's ID before anything is taken from stock.
   if (!req.body || !req.body.idScan) return res.status(400).json({ error: "Scan the customer's ID before the sale." });
-  const checked = verifyIdScan(req.body.idScan, store, !!(req.body && req.body.medical));
+  // Medical is an object with the registry details. A plain text value such as "false" is not a medical sale.
+  const checked = verifyIdScan(req.body.idScan, store, !!(req.body && req.body.medical && typeof req.body.medical === 'object' && !Array.isArray(req.body.medical)));
   if (checked.error) return res.status(400).json({ error: checked.error });
   const idCheck = checked.idCheck;
 
