@@ -477,3 +477,14 @@ test('a cashier does not see lot cost or grower, and a missing lot is a 404', as
   const missing = await call('GET', '/api/v1/inventory/999999');
   assert.strictEqual(missing.status, 404, missing.text);
 });
+
+test('a staff login cannot guess gift card codes without limit', async () => {
+  const pw = 'guess-card-pass-1';
+  const cashier = await call('POST', '/api/v1/staff', { name: 'Guess Cashier', email: 'guess-' + Date.now() + '@example.com', password: pw, role: 'cashier', storeIds: null });
+  const login = await call('POST', '/api/v1/session/login', { email: cashier.body.email, password: pw });
+  const c = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  let last = null;
+  for (let i = 0; i < 61; i++) last = await call('GET', '/api/v1/gift-cards/GC-' + String(i).padStart(8, '0'), undefined, c);
+  assert.strictEqual(last.status, 429, 'the 61st check in an hour is refused');
+  assert.strictEqual((await call('GET', '/api/v1/gift-cards/GC-00000000')).status, 404, 'the owner is not held to the same staff limit');
+});

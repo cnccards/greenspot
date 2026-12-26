@@ -985,6 +985,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   }
   // A gift card pays the whole sale. It cannot be split with another method yet.
   const giftCodeIn = typeof (req.body || {}).giftCardCode === 'string' ? req.body.giftCardCode.trim().toUpperCase() : '';
+  if (giftCodeIn && staffGiftLimited(req)) return res.status(429).json({ error: 'Too many gift card checks this hour. Wait a while, then try again.' });
   const giftCard = giftCodeIn ? giftCards.find(g => g.code === giftCodeIn && g.storeId === sid) : null;
   if (giftCodeIn && !giftCard) return res.status(400).json({ error: 'That gift card was not found at this store.' });
   if (giftCard && splitParts) return res.status(400).json({ error: 'A gift card pays the whole sale. Remove the split, or pay the rest another way later.' });
@@ -1345,6 +1346,7 @@ app.post('/api/v1/gift-cards', requireAdmin, requirePerm('sell'), (req, res) => 
   res.status(201).json(giftCardView(card));
 });
 app.get('/api/v1/gift-cards/:code', requireAdmin, requirePerm('sell'), (req, res) => {
+  if (staffGiftLimited(req)) return res.status(429).json({ error: 'Too many gift card checks this hour. Wait a while, then try again.' });
   const code = String(req.params.code || '').toUpperCase();
   const card = giftCards.find(g => g.code === code && inScope(req, g.storeId));
   if (!card) return res.status(404).json({ error: 'Gift card not found at this store' });
@@ -1910,6 +1912,9 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
 const offerPosts = createRateLimit({ max: isDemoMode() ? 5000 : 20, windowMs: 60 * 60 * 1000 });
 // Gift card codes typed on the shop are checked slowly, so a code cannot be guessed by trying many.
 const giftCodeTries = createRateLimit({ max: 20, windowMs: 60 * 60 * 1000 });
+// Staff can look up gift cards by code too. A code is a guessable value, so each staff login is held to a fixed number of checks an hour.
+const staffGiftTries = createRateLimit({ max: 60, windowMs: 60 * 60 * 1000 });
+const staffGiftLimited = req => !staffGiftTries.allow(`staff-${req.staff.id}`);
 // Growers must sign in. The grower's name comes from their login, not from the form.
 app.post('/api/grower/offers', requireGrower, (req, res) => {
   if (!offerPosts.allow(req.ip || 'local')) return res.status(429).json({ error: 'Too many lots. Try again later.' });
