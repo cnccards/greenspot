@@ -2008,7 +2008,8 @@ app.post('/api/grower/offers', requireGrower, (req, res) => {
   const grower = req.grower.name;
   const qty = Number(b.quantity);
   const price = Number(b.price);
-  const sid = Number(b.storeId) || defaultStoreId();
+  // A store named on the offer must be a real store. A bad value is refused, not sent to the default store.
+  const sid = b.storeId === undefined || b.storeId === '' ? defaultStoreId() : Number(b.storeId);
   if (!storeById(sid)) return res.status(400).json({ error: 'That store is not on Green Spot.' });
   if (strain.length < 2 || strain.length > 80) return res.status(400).json({ error: 'Enter the strain.' });
   if (!(qty > 0) || qty > 100000) return res.status(400).json({ error: 'Enter the grams.' });

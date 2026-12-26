@@ -971,3 +971,16 @@ test('points sent with a sale must be a whole number, zero or more', async () =>
   const counter = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1, redeemPoints: -100 });
   assert.strictEqual(counter.status, 400, counter.text);
 });
+
+test('a grower offer naming a bad store is refused, not sent to the default store', async () => {
+  const g = await call('POST', '/api/v1/growers', { name: 'Round Twenty Eight Farm' });
+  await call('PUT', `/api/v1/growers/${g.body.id}/approve`, {});
+  const inv = await call('POST', `/api/v1/growers/${g.body.id}/invite`, {});
+  const act = await call('POST', '/api/grower/activate', { email: 'r28-' + Date.now() + '@example.com', code: inv.body.code, password: 'north-pass-123' });
+  assert.strictEqual(act.status, 201, act.text);
+  const g2 = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + act.body.token };
+  const bad = await call('POST', '/api/grower/offers', { strain: 'Round Twenty Eight', quantity: 100, price: 5, storeId: 'abc' }, g2);
+  assert.strictEqual(bad.status, 400, bad.text);
+  const ok = await call('POST', '/api/grower/offers', { strain: 'Round Twenty Eight', quantity: 100, price: 5 }, g2);
+  assert.strictEqual(ok.status, 201, ok.text);
+});
