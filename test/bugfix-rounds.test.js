@@ -219,3 +219,12 @@ test('a gift card cannot back two open online orders at once', async () => {
   const two = await shop({ items: [{ sku: 'BD-001', qty: 2 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: card.body.code, storeId: 1 });
   assert.strictEqual(two.status, 409, 'the same card money cannot back a second order');
 });
+
+test('cash count: an impossible date or a day not yet started is refused', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Count Day', state: 'MI' });
+  const impossible = await call('POST', '/api/v1/cash/close', { date: '2026-02-30', counted: 10, storeId: 1 });
+  assert.strictEqual(impossible.status, 400, impossible.text);
+  const future = await call('POST', '/api/v1/cash/close', { date: '2099-01-01', counted: 10, storeId: 1 });
+  assert.strictEqual(future.status, 400, future.text);
+  assert.match(future.body.error, /not started yet/);
+});

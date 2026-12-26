@@ -3533,7 +3533,9 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
   const body = req.body || {};
   const date = body.date || storeToday();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || dayOf(`${date}T12:00:00Z`, 'UTC') !== date) return res.status(400).json({ error: 'Date must look like 2026-12-21, a real date' });
+  // A day can only be counted once it has started. Counting a future day would block its real count.
+  if (date > storeToday()) return res.status(400).json({ error: 'You cannot count a day that has not started yet' });
   if (cashCloses.some(c => c.storeId === sid && c.date === date)) return res.status(409).json({ error: 'This day is already counted' });
   const parsed = parseCount(body.counted);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
