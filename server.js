@@ -1008,7 +1008,8 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
     redeemer = customerId ? customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId())) : null;
     if (!redeemer) return res.status(400).json({ error: 'Choose a loyalty member before using points.' });
-    if ((redeemer.loyaltyPoints || 0) < redeemRaw) return res.status(409).json({ error: `This member has ${redeemer.loyaltyPoints || 0} points, not ${redeemRaw}.` });
+    const freePoints = Math.max(0, (redeemer.loyaltyPoints || 0) - pointsReserved(redeemer.id));
+    if (freePoints < redeemRaw) return res.status(409).json({ error: `This member has ${freePoints} points free, not ${redeemRaw}. The rest are set aside for open online orders.` });
   }
   // Per-transaction limit. Adult use: the store's flower limit (3 oz). Medical: the greater of that or the certified 60-day supply.
   const totalGrams = lines.filter(l => !isEach(l.inv)).reduce((sum, l) => sum + l.grams, 0);
@@ -1300,6 +1301,10 @@ const sameDay = (iso, now = new Date()) => dayOf(iso) === dayOf(now);
 const POINTS_PER_DOLLAR_OFF = 20;
 const pointsToDollars = pts => round2(pts / POINTS_PER_DOLLAR_OFF);
 const dollarsToPoints = dollars => Math.round(dollars * POINTS_PER_DOLLAR_OFF);
+// Points already promised to open orders (placed on the shop, not yet completed, voided or cancelled). They cannot be used twice.
+const pointsReserved = (customerId, exceptOrderId = null) => orders
+  .filter(o => o.customerId === customerId && o.id !== exceptOrderId && !['completed', 'voided', 'cancelled'].includes(o.status))
+  .reduce((sum, o) => sum + (Number(o.redeemPoints) || 0), 0);
 // Gift cards: issued and checked at a store. A card's code is shown once, when it is issued. Logs keep only the last four characters.
 const giftCardView = g => ({ code: g.code, storeId: g.storeId, initial: g.initial, balance: g.balance, issuedAt: g.issuedAt, history: g.history });
 app.post('/api/v1/gift-cards', requireAdmin, requirePerm('sell'), (req, res) => {
@@ -3028,7 +3033,8 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     if (!Number.isInteger(pointsTyped) || pointsTyped % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
     const member = req.account.customerId ? customers.find(c => c.id == req.account.customerId) : null;
     if (!member) return res.status(400).json({ error: 'Sign in to a loyalty account to use points.' });
-    if ((member.loyaltyPoints || 0) < pointsTyped) return res.status(409).json({ error: `You have ${member.loyaltyPoints || 0} points, not ${pointsTyped}.` });
+    const freePoints = Math.max(0, (member.loyaltyPoints || 0) - pointsReserved(member.id));
+    if (freePoints < pointsTyped) return res.status(409).json({ error: `You have ${freePoints} points free, not ${pointsTyped}. The rest are set aside for your open orders.` });
     order.redeemPoints = pointsTyped;
   }
   orders.push(order);

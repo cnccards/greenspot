@@ -186,3 +186,23 @@ test('a delivery run that finishes after 9pm in Michigan is on that day\'s deliv
   assert.strictEqual(log.summary.runs, 1, 'the run is on the Michigan day it finished (25 Dec), not the UTC day');
   assert.strictEqual(deliveryLog([run], 1, '2026-12-26').summary.runs, 0, 'and not on the next day');
 });
+
+test('points promised to one open online order cannot be promised again', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Points Shop', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const pw = 'reserve-points-pass-1';
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Reserve Tester', email: 'reserve-' + Date.now() + '@example.com', phone: '555-0104', password: pw, ageConfirmed: true }) });
+  assert.strictEqual(reg.status, 201);
+  const made = await reg.json();
+  const cust = (await call('GET', '/api/v1/customers')).body.find(c => c.name === 'Reserve Tester');
+  assert.ok(cust, 'the shopper has a member record');
+  for (let i = 0; i < 9; i++) { // each small sale earns about 12 points
+    const s = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, customerId: cust.id, storeId: 1 });
+    assert.strictEqual(s.status, 200, s.text);
+  }
+  const shop = (body) => fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + made.token }, body: JSON.stringify(body) });
+  const first = await shop({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', redeemPoints: 100, storeId: 1 });
+  assert.strictEqual(first.status, 201, await first.clone().text());
+  const second = await shop({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', redeemPoints: 100, storeId: 1 });
+  assert.strictEqual(second.status, 409, 'the same 100 points cannot back a second order');
+});
