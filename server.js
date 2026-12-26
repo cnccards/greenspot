@@ -3274,7 +3274,9 @@ app.post('/api/here', (req, res) => {
   if (!Number.isInteger(spot) || spot < 1 || spot > 20) return res.status(400).json({ error: 'Tap the spot you parked in.' });
   const o = orders.find(x => x.hereTokenHash === tokenHash(token));
   if (!o || o.pickupType !== 'curbside') return res.status(404).json({ error: 'That link does not match an open order.' });
-  if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'We already have your spot.' });
+  if (o.status === 'cancelled') return res.status(409).json({ error: 'This order was cancelled. Ask the store.' });
+  if (o.arrived || o.status === 'arrived') return res.status(409).json({ error: 'We already have your spot.' });
+  if (o.status !== 'pending') return res.status(409).json({ error: 'This order is no longer waiting for pickup. Ask the store.' });
   // Two open orders cannot share one parking spot at the same store.
   if (orders.some(x => x !== o && x.storeId === o.storeId && isOpenPickup(x) && x.parkingSpot === spot)) {
     return res.status(409).json({ error: `Spot ${spot} is taken by another order. Tap a different spot, or ask staff.` });
