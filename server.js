@@ -1301,6 +1301,8 @@ app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), 
   if (!o) return res.status(404).json({ error: 'Sale not found' });
   if (o.status !== 'completed') return res.status(409).json({ error: 'Only a completed sale can be voided' });
   if (!sameDay(o.createdAt)) return res.status(409).json({ error: 'Only a sale from today can be voided. Ask the owner for a correction.' });
+  // A sale with a return was already partly refunded, and returned product is not back on the shelf. A void would undo both, so it is refused.
+  if (saleReturns.some(r => r.orderId === o.id)) return res.status(409).json({ error: 'This sale has a return, so it cannot be voided. The return already refunded the customer.' });
   if (featureOn(o.storeId, 'stateTracking')) return res.status(409).json({ error: 'This store reports to the state system. Voids are not sent to the state yet, so this sale cannot be voided here.' });
   const reason = String((req.body || {}).reason || '').trim();
   if (reason.length < 5 || reason.length > 140) return res.status(400).json({ error: 'Give a reason of 5 to 140 characters' });

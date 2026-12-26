@@ -34,3 +34,15 @@ test('CSV exports: negative numbers stay numbers, and text that starts like a fo
   const out = toCsv({ columns: [{ key: 'a', label: 'Amount' }, { key: 'b', label: 'Note' }], rows: [{ a: -3.55, b: '=1+1' }, { a: 12, b: '\t=cmd' }, { a: 0, b: '-x' }] });
   assert.strictEqual(out, 'Amount,Note\r\n-3.55,\'=1+1\r\n12,\'\t=cmd\r\n0,\'-x\r\n');
 });
+
+test('a sale with a return cannot be voided: the refund stands and returned stock stays off the shelf', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Void Check', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200 });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const ret = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash', items: [{ line: 0, grams: 1 }] });
+  assert.strictEqual(ret.status, 201, ret.text);
+  const v = await call('POST', `/api/v1/orders/${sale.body.id}/void`, { reason: 'duplicate entry by mistake' });
+  assert.strictEqual(v.status, 409, 'a void after a return is refused: ' + v.text);
+  assert.match(v.body.error, /has a return/);
+});
