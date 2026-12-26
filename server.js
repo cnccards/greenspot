@@ -2511,6 +2511,9 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
   if (!member || !staffVisible(req, member)) return res.status(404).json({ error: 'Staff login not found' });
   if (req.body && req.body.storeIds !== undefined && !staffPlacementOk(req, req.body.storeIds)) return res.status(403).json({ error: 'You can only give staff access to stores you work in' });
   const { name, disabled, password, storeIds } = req.body || {};
+  // The string "false" must not switch a login off: only a real true or false is accepted.
+  if (disabled !== undefined && typeof disabled !== 'boolean') return res.status(400).json({ error: 'disabled must be true or false' });
+  if (name !== undefined && (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 80)) return res.status(400).json({ error: 'The name must be 2 to 80 characters' });
   const requested = req.body && (req.body.roleId || req.body.role);
   const nextRole = requested !== undefined ? requested : member.roleId;
   if (!isRoleId(nextRole)) return res.status(400).json({ error: 'Choose a role that exists' });
@@ -2527,7 +2530,7 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
     return res.status(409).json({ error: 'Keep at least one active owner' });
   }
   if (password !== undefined) {
-    if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    if (typeof password !== 'string' || password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be 8 to 200 characters' });
     member.passwordHash = hashPassword(password);
     staffSessions = staffSessions.filter(x => x.staffId !== member.id); // a new password ends old sessions
   }

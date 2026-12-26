@@ -863,3 +863,16 @@ test('a wholesale listing offers whole units only', async () => {
   const whole = await call('POST', '/api/v1/wholesale/listings', { growerId: g.body.id, strain: 'Cedar', unitGrams: 3.5, pricePerUnit: 20, unitsAvailable: 4 });
   assert.strictEqual(whole.status, 201, whole.text);
 });
+
+test('the text "false" cannot switch a staff login off, and names and passwords are bounded', async () => {
+  const email = 'r11-' + Date.now() + '@example.com';
+  const made = await call('POST', '/api/v1/staff', { name: 'Round Eleven Staff', email, password: 'round-eleven-pass-1', roleId: 'cashier', storeIds: [1] });
+  assert.strictEqual(made.status, 201, made.text);
+  const id = made.body.id;
+  const text = await call('PUT', `/api/v1/staff/${id}`, { disabled: 'false' });
+  assert.strictEqual(text.status, 400, text.text);
+  const still = await call('POST', '/api/v1/session/login', { email, password: 'round-eleven-pass-1' });
+  assert.strictEqual(still.status, 200, 'the login still works after the refused change');
+  assert.strictEqual((await call('PUT', `/api/v1/staff/${id}`, { name: 'x'.repeat(81) })).status, 400);
+  assert.strictEqual((await call('PUT', `/api/v1/staff/${id}`, { password: 'p'.repeat(201) })).status, 400);
+});
