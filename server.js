@@ -2074,7 +2074,7 @@ app.get('/api/marketing/insights', requireAdmin, requirePerm('customers_edit'), 
   });
 });
 
-app.get('/api/v1/deals', requireAdmin, (req, res) => {
+app.get('/api/v1/deals', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);

@@ -597,3 +597,12 @@ test('customer segments count the same customers as the customer list for the sa
   const seg = (await call('GET', '/api/v1/customers/segments?storeId=1')).body;
   assert.strictEqual(seg.total, list.length, 'the segment total matches the customer list');
 });
+
+test('the deals preview, which names who bought a product, is limited to managers', async () => {
+  const pw = 'deals-cashier-pass-1';
+  const cashier = await call('POST', '/api/v1/staff', { name: 'Deals Cashier', email: 'deals-' + Date.now() + '@example.com', password: pw, role: 'cashier', storeIds: null });
+  const login = await call('POST', '/api/v1/session/login', { email: cashier.body.email, password: pw });
+  const c = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  assert.strictEqual((await call('GET', '/api/v1/deals?strain=Blue%20Dream', undefined, c)).status, 403);
+  assert.strictEqual((await call('GET', '/api/v1/deals?strain=Blue%20Dream')).status, 200);
+});
