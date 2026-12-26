@@ -825,6 +825,46 @@ app.put('/api/v1/stores/:id(\\d+)/deals', requireAdmin, requirePerm('discounts_e
 // Public: the stores open for sales, for the store finder. Name, state and address only.
 app.get('/api/v1/public/stores', (req, res) => res.json(stores.filter(st => salesOpen(st)).map(st => ({ id: st.id, name: st.name, state: st.state || null, address: st.address || '' }))));
 
+// Search engines and shares: robots, sitemap and the installable shop manifest. Only public pages are listed; staff and admin pages are kept out.
+const siteOrigin = req => `${req.protocol}://${req.get('host')}`;
+const xmlEscape = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
+app.get('/robots.txt', (req, res) => {
+  res.type('text/plain').send([
+    'User-agent: *',
+    'Allow: /',
+    'Disallow: /api/',
+    'Disallow: /app.html',
+    'Disallow: /owner.html',
+    'Disallow: /cs.html',
+    'Disallow: /switch.html',
+    'Disallow: /setup.html',
+    'Disallow: /store-setup.html',
+    'Disallow: /grower-admin.html',
+    'Disallow: /wholesale.html',
+    'Disallow: /demo',
+    `Sitemap: ${siteOrigin(req)}/sitemap.xml`,
+    '',
+  ].join('\n'));
+});
+app.get('/sitemap.xml', (req, res) => {
+  const origin = siteOrigin(req);
+  const pages = ['/', '/stores.html', '/trust.html', '/compare.html', '/request-demo.html'];
+  const menus = stores.filter(st => salesOpen(st)).map(st => `/menu.html?store=${st.id}`);
+  const urls = [...pages, ...menus].map(u => `  <url><loc>${xmlEscape(origin + u)}</loc></url>`).join('\n');
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+});
+app.get('/manifest.webmanifest', (req, res) => {
+  res.type('application/manifest+json').json({
+    name: 'Green Spot shop',
+    short_name: 'Green Spot',
+    start_url: '/stores.html',
+    display: 'standalone',
+    background_color: '#0d1a12',
+    theme_color: '#c8f169',
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }],
+  });
+});
+
 // Public: one store's menu. Only lab-passed lots with stock. No cost, notes, grower, or tracking tags. Demo lots never show.
 app.get('/api/v1/public/stores/:id(\\d+)/menu', (req, res) => {
   const st = storeById(req.params.id);

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Menu | Sample Store</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#c8f169">
 <style>
   :root { --lime:#c8f169; --ink:#0d1a12; --card:#15271c; --mute:#9fb8a6; --line:#25402f; }
   * { box-sizing:border-box; }
@@ -146,6 +148,15 @@
   let products = SAMPLE_PRODUCTS, cats = ['All', ...SAMPLE_CATS], deals = SAMPLE_DEALS.map(d => ({ title: d.title, sub: d.sub, color: d.color, }));
   let active = 'All', cart = 0, query = '', sortBy = '', minThc = 0;
 
+  // Search results and shared links: a short description and a Store listing for this menu.
+  function setStoreSeo(store, count) {
+    let m = document.querySelector('meta[name="description"]');
+    if (!m) { m = document.createElement('meta'); m.name = 'description'; document.head.appendChild(m); }
+    m.content = `${store.name} menu: ${count} lab-tested product${count === 1 ? '' : 's'} in stock. Order pickup online.`;
+    let ld = document.getElementById('storeLd');
+    if (!ld) { ld = document.createElement('script'); ld.type = 'application/ld+json'; ld.id = 'storeLd'; document.head.appendChild(ld); }
+    ld.textContent = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Store', name: store.name, address: store.address || undefined, url: location.origin + '/menu.html?store=' + store.id });
+  }
   // A store's live menu: only its lab-passed, in-stock lots, shaped like the sample rows.
   async function loadLive() {
     if (!/^\d+$/.test(storeId || '')) return;
@@ -158,6 +169,7 @@
       document.getElementById('heroTitle').textContent = d.store.name;
       document.getElementById('heroSub').textContent = d.store.address || (d.store.state ? 'Michigan menu' : 'Menu');
       document.title = 'Menu | ' + d.store.name;
+      setStoreSeo(d.store, d.products.length);
       products = d.products.map((p, i) => ({ id: p.id, cat: p.category, name: p.name, size: '', price: p.price, thc: p.unit === 'each' ? (p.mgPerPiece + ' mg per piece') : (p.thc != null ? p.thc + '%' : ''), thcNum: p.thc != null ? Number(p.thc) : null, color: PALETTE[i % PALETTE.length], tags: [] }));
       const specialByLot = new Map((d.specials || []).map(x => [x.lotId, x]));
       products.forEach(p => { p.special = specialByLot.get(p.id) || null; });
