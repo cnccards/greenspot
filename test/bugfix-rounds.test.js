@@ -228,3 +228,16 @@ test('cash count: an impossible date or a day not yet started is refused', async
   assert.strictEqual(future.status, 400, future.text);
   assert.match(future.body.error, /not started yet/);
 });
+
+test('a new lot with no lab result cannot be sold until it is cleared', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Lab Gate', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const lot = await call('POST', '/api/v1/inventory', { sku: 'UNTESTED-9', strain: 'Untested Lot', quantity: 100, price: 10, storeId: 1 });
+  assert.strictEqual(lot.status, 200, lot.text);
+  assert.strictEqual(lot.body.labResult, 'Pending', 'a lot starts Pending');
+  const sold = await call('POST', '/api/v1/checkout', { items: [{ sku: 'UNTESTED-9', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, storeId: 1 });
+  assert.strictEqual(sold.status, 409, 'an untested lot is not sold: ' + sold.text);
+  assert.match(sold.body.error, /not cleared for sale/);
+  const bad = await call('POST', '/api/v1/inventory', { sku: 'BAD-LAB', strain: 'Bad Lab', quantity: 1, price: 1, labResult: 'Cleared!', storeId: 1 });
+  assert.strictEqual(bad.status, 400, 'only Pass, Fail or Pending is a lab result');
+});

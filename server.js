@@ -606,9 +606,13 @@ app.post('/api/v1/inventory', requireAdmin, requirePerm('stock_edit'), (req, res
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this stock is for' });
   const category = ['flower', 'concentrate'].includes((req.body || {}).category) ? req.body.category : undefined;
-  const item = { id: nextInventoryId++, ...req.body, category, storeId: sid };
+  // The id, store and demo flag are never taken from the request. A new lot without a lab result waits as Pending,
+  // so it cannot be sold until a result is recorded. A result given here is written to the record like the lab route.
+  const { id: _id, storeId: _store, demo: _demo, labResult: givenLab, ...fields } = req.body || {};
+  if (givenLab !== undefined && !['Pass', 'Fail', 'Pending'].includes(givenLab)) return res.status(400).json({ error: 'Lab result must be Pass, Fail, or Pending' });
+  const item = { ...fields, id: nextInventoryId++, category, storeId: sid, labResult: givenLab || 'Pending' };
   inventory.push(item);
-  auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku || 'no SKU'} ${item.strain || ''}`.trim(), details: { sku: item.sku || null, strain: item.strain || null, quantity: item.quantity, price: item.price, category: item.category || null, labResult: item.labResult || null } });
+  auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku || 'no SKU'} ${item.strain || ''}`.trim(), details: { labResult: item.labResult, sku: item.sku || null, strain: item.strain || null, quantity: item.quantity, price: item.price, category: item.category || null, labResult: item.labResult || null } });
   res.json(item);
 });
 
@@ -994,7 +998,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     const grams = typeof raw === 'object' && raw && Number(raw.grams) > 0 ? Number(raw.grams) : DEFAULT_UNIT_GRAMS;
     const inv = findLot(key, sid);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
-    if (inv.labResult && inv.labResult !== LAB_CLEARED) {
+    if (inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not cleared for sale (lab result: ${inv.labResult})` });
     }
     const amount = isEach(inv) ? Math.max(1, Math.floor(Number(raw && raw.units) || 1)) : grams;
@@ -2953,7 +2957,7 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     if (!Number.isInteger(qty) || qty < 1 || qty > 10) return res.status(400).json({ error: 'Quantity must be 1 to 10 for each item' });
     const inv = findLot(key, sid);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
-    if (inv.labResult && inv.labResult !== LAB_CLEARED) {
+    if (inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not available (lab result: ${inv.labResult})` });
     }
     need.set(inv, (need.get(inv) || 0) + qty * amountPer(inv));
@@ -3381,7 +3385,7 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   const avgBasket = sales.length ? Math.round((salesTotal / sales.length) * 100) / 100 : 0;
   const lowStock = lots.filter(i => i.quantity < (isEach(i) ? 10 : LOW_STOCK_GRAMS)).map(i => ({ id: i.id, strain: i.strain, grams: i.quantity }));
   const openPickups = all.filter(isOpenPickup).length;
-  const untestedLots = lots.filter(i => i.labResult && i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
+  const untestedLots = lots.filter(i => i.labResult !== LAB_CLEARED).map(i => ({ id: i.id, strain: i.strain, labResult: i.labResult }));
   const attention = [];
   lowStock.forEach(l => attention.push({ kind: 'low_stock', severity: 'high', text: `${l.strain} is low: ${l.grams} g left` }));
   if (openPickups) attention.push({ kind: 'pickups', severity: 'medium', text: `${openPickups} pickup order(s) waiting for staff` });
