@@ -3603,6 +3603,7 @@ app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
   const date = req.query.date || storeToday();
+  if (!realDay(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21, a real date' });
   const fl = parseFloat_(req.query.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
   const { expected, salesCount } = expectedCash(orders, sid, date, saleReturns, fl.floatAmount, giftCashSales());

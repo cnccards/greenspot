@@ -533,3 +533,9 @@ test('a counter line is charged for the packages its grams make up', async () =>
   const onePrice = one.body.items[0].price, twoPrice = two.body.items[0].price;
   assert.ok(Math.abs(twoPrice - 2 * onePrice) < 0.011, `7 g should cost two packages: ${twoPrice} vs ${onePrice}`);
 });
+
+test('the cash count preview refuses a date that is not a real day', async () => {
+  assert.strictEqual((await call('GET', '/api/v1/cash/close?storeId=1&date=someday')).status, 400);
+  assert.strictEqual((await call('GET', '/api/v1/cash/close?storeId=1&date=2026-02-30')).status, 400);
+  assert.strictEqual((await call('GET', '/api/v1/cash/close?storeId=1&date=2026-12-01')).status, 200);
+});
