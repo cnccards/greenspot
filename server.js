@@ -37,7 +37,7 @@ const { afterVisit } = require('./lib/after-visit');
 const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
-const { dayOf, storeToday } = require('./lib/storeday');
+const { dayOf, storeToday, localDayAndTime } = require('./lib/storeday');
 const { publicOrigin } = require('./lib/links');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
@@ -630,7 +630,9 @@ const recordsInScope = req => {
     return inScope(req, r.storeId);
   });
 };
-const inDateRange = (r, from, to) => (!from || r.at.slice(0, 10) >= from) && (!to || r.at.slice(0, 10) <= to);
+// A record's day is the store's day (Michigan time), so an evening sale is filed under the day it happened.
+const recordLocal = r => localDayAndTime(r.at, (storeById(r.storeId) || {}).timezone || DEFAULT_TZ);
+const inDateRange = (r, from, to) => { const d = recordLocal(r).date; return (!from || d >= from) && (!to || d <= to); };
 const filterFromQuery = (req, list) => {
   const kind = req.query.kind ? String(req.query.kind) : null;
   const from = req.query.from ? String(req.query.from) : null;
@@ -706,7 +708,7 @@ function medicalLogRows(req) {
   const from = req.query.from ? String(req.query.from) : null;
   const to = req.query.to ? String(req.query.to) : null;
   return recordsInScope(req).filter(r => r.kind === 'sale' && r.details.medical && inDateRange(r, from, to)).map(r => ({
-    date: r.at.slice(0, 10), time: r.at.slice(11, 19), sale: r.details.orderId, store: r.store || '', staff: r.by,
+    date: recordLocal(r).date, time: recordLocal(r).time, sale: r.details.orderId, store: r.store || '', staff: r.by,
     registryLast4: r.details.medical.registryLast4, role: r.details.medical.role, certifiedSupplyGrams: r.details.medical.supplyGrams,
     gramsSold: r.details.lines.reduce((sum, l) => sum + (l.unit === 'each' ? 0 : (Number(l.grams) || 0)), 0), total: r.details.total,
     pickup: r.details.pickup, verifiedInSystem: r.details.medical.verifiedInSystem ? 'yes' : 'no',

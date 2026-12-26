@@ -172,3 +172,9 @@ test('the public shop list is empty for a store that is not open for sales', asy
   assert.strictEqual(list.status, 200);
   assert.deepStrictEqual(list.body, [], 'no stock is shown before the store is open');
 });
+
+test('state logs: an evening sale is dated the store\'s day and shows the store\'s clock time', () => {
+  const { localDayAndTime } = require('../lib/storeday');
+  // 22:00 on 25 Dec in Michigan is 03:00 on 26 Dec in UTC.
+  assert.deepStrictEqual(localDayAndTime('2026-12-26T03:00:00Z', 'America/Detroit'), { date: '2026-12-25', time: '22:00:00' });
+});
