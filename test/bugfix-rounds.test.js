@@ -820,3 +820,15 @@ test('a sale made today counts in the dashboard for its store', async () => {
   const after = (await call('GET', '/api/v1/dashboard')).body.kpis.transactionsToday;
   assert.strictEqual(after, before + 1, 'today\'s count went up by one');
 });
+
+test('the drawer count defaults to today in the store\'s own time zone', async () => {
+  const made = await call('POST', '/api/v1/stores', { name: 'Pacific Day', state: 'CA' });
+  assert.ok(made.status === 200 || made.status === 201, made.text);
+  const sid = made.body.id;
+  const hours = await call('PUT', `/api/v1/stores/${sid}/hours`, { text: '', timezone: 'America/Los_Angeles' });
+  assert.strictEqual(hours.status, 200, hours.text);
+  const pacificToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const count = await call('GET', `/api/v1/cash/close?storeId=${sid}&openingFloat=0`);
+  assert.strictEqual(count.status, 200, count.text);
+  assert.strictEqual(count.body.date, pacificToday, 'the default day is the Pacific day');
+});

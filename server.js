@@ -1930,7 +1930,7 @@ app.get('/api/v1/delivery', requireAdmin, requirePerm('pickup'), (req, res) => {
 app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to show' });
-  const date = req.query.date || storeToday();
+  const date = req.query.date || storeToday(storeTz(sid));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
   res.json({ storeId: sid, ...deliveryLog(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())), sid, date) });
 });
@@ -3698,7 +3698,7 @@ const giftCashSales = () => giftCards.filter(g => g.soldFor === 'cash').map(g =>
 app.get('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
-  const date = req.query.date || storeToday();
+  const date = req.query.date || storeToday(storeTz(sid));
   if (!realDay(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21, a real date' });
   const fl = parseFloat_(req.query.openingFloat);
   if (fl.error) return res.status(400).json({ error: fl.error });
@@ -3712,10 +3712,10 @@ app.post('/api/v1/cash/close', requireAdmin, requirePerm('sell'), (req, res) => 
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store to count' });
   const body = req.body || {};
-  const date = body.date || storeToday();
+  const date = body.date || storeToday(storeTz(sid));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || dayOf(`${date}T12:00:00Z`, 'UTC') !== date) return res.status(400).json({ error: 'Date must look like 2026-12-21, a real date' });
   // A day can only be counted once it has started. Counting a future day would block its real count.
-  if (date > storeToday()) return res.status(400).json({ error: 'You cannot count a day that has not started yet' });
+  if (date > storeToday(storeTz(sid))) return res.status(400).json({ error: 'You cannot count a day that has not started yet' });
   if (cashCloses.some(c => c.storeId === sid && c.date === date)) return res.status(409).json({ error: 'This day is already counted' });
   const parsed = parseCount(body.counted);
   if (parsed.error) return res.status(400).json({ error: parsed.error });
