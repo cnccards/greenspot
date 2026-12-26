@@ -1249,7 +1249,9 @@ app.get('/api/v1/returns', requireAdmin, requirePerm('refunds'), (req, res) => {
   res.json(saleReturns.filter(r => r.storeId === sid).slice().reverse());
 });
 
-app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId()))));
+// A gift card code is as good as the card, so the list shows only its last four characters, like the receipts do.
+const staffOrderView = ({ giftCardCode, ...rest }) => rest;
+app.get('/api/v1/orders', requireAdmin, (req, res) => res.json(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())).map(staffOrderView)));
 
 // Plain-text receipt for a completed sale. Used for the staff print and the customer's pickup email.
 function receiptText(o) {

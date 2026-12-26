@@ -606,3 +606,19 @@ test('the deals preview, which names who bought a product, is limited to manager
   assert.strictEqual((await call('GET', '/api/v1/deals?strain=Blue%20Dream', undefined, c)).status, 403);
   assert.strictEqual((await call('GET', '/api/v1/deals?strain=Blue%20Dream')).status, 200);
 });
+
+test('the staff order list never shows a full gift card code', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Card Code Shop', state: 'MI' });
+  const card = await call('POST', '/api/v1/gift-cards', { amount: 25, storeId: 1 });
+  assert.strictEqual(card.status, 201, card.text);
+  const pw = 'code-shop-pass-1';
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Code Shopper', email: 'codeshop-' + Date.now() + '@example.com', password: pw, ageConfirmed: true }) });
+  const { token } = await reg.json();
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ storeId: 1, items: [{ sku: 'BD-001', qty: 1 }], giftCardCode: card.body.code }) });
+  const orderBody = await placed.json();
+  assert.strictEqual(placed.status, 201, JSON.stringify(orderBody));
+  const list = (await call('GET', '/api/v1/orders')).body;
+  const mine = list.find(o => o.id === orderBody.id);
+  assert.ok(mine, 'the order is in the staff list');
+  assert.strictEqual(mine.giftCardCode, undefined, 'no full code in the list');
+});
