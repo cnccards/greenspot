@@ -1507,6 +1507,7 @@ app.post('/api/v1/growers', requireGreenSpotAdmin, (req, res) => {
   const name = String((req.body || {}).name || '').trim();
   if (name.length < 2 || name.length > 80) return res.status(400).json({ error: 'Grower name must be 2 to 80 characters' });
   const g = { id: nextRecordId(growers), name, approved: false, createdAt: new Date().toISOString() };
+  auditRecord('grower_approval', { by: who(req), summary: `Grower ${name} added, waiting for approval`, details: { growerId: g.id, approved: false } });
   growers.push(g);
   persist();
   res.status(201).json(g);
@@ -1586,6 +1587,7 @@ app.post('/api/v1/wholesale/requests', requireAdmin, requirePerm('stock_edit'), 
   if (!Number.isInteger(units) || units < 1 || units > l.unitsAvailable) return res.status(400).json({ error: `Units must be a whole number from 1 to ${l.unitsAvailable}` });
   const r = { id: nextRecordId(wholesaleRequests), listingId: l.id, storeId: sid, units, status: 'requested', createdBy: who(req), createdAt: new Date().toISOString() };
   wholesaleRequests.push(r);
+  auditRecord('wholesale_request', { storeId: sid, by: who(req), summary: `Requested ${units} unit(s) of listing ${l.id}`, details: { requestId: r.id, listingId: l.id, units } });
   persist();
   res.status(201).json(r);
 });
@@ -3307,6 +3309,7 @@ app.post('/api/v1/orders/:id(\\d+)/ready', requireAdmin, requirePerm('pickup'), 
   if (!['pending', 'arrived'].includes(o.status)) return res.status(409).json({ error: 'This order is already closed' });
   if (o.readyAt) return res.status(409).json({ error: 'The customer was already told this order is ready' });
   o.readyAt = new Date().toISOString();
+  auditRecord('order_ready', { storeId: o.storeId, by: who(req), summary: `Order ${o.id} marked ready for the customer`, details: { orderId: o.id } });
   persist();
   const st = stores.find(x => x.id === o.storeId) || {};
   const account = accounts.find(a => a.id === o.accountId);

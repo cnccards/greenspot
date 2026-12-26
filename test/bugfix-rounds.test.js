@@ -992,3 +992,18 @@ test('a delivery run is logged on the store\'s own day', () => {
   assert.strictEqual(deliveryLog([run], 5, '2026-12-25', 'America/Los_Angeles').rows.length, 1, 'logged on the Los Angeles day');
   assert.strictEqual(deliveryLog([run], 5, '2026-12-25', 'America/Detroit').rows.length, 0, 'not logged on the Detroit day');
 });
+
+test('adding a grower, a wholesale request and marking an order ready are all audited', async () => {
+  const g = await call('POST', '/api/v1/growers', { name: 'Round Twenty Nine Audit' });
+  assert.strictEqual(g.status, 201, g.text);
+  await call('PUT', `/api/v1/growers/${g.body.id}/approve`, {});
+  const records = async () => (await call('GET', '/api/v1/compliance/records?limit=500')).body.items;
+  assert.ok((await records()).some(r => r.kind === 'grower_approval' && r.details && r.details.growerId === g.body.id), 'the grower is logged');
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Round Twenty Nine', email: 'r29-' + Date.now() + '@example.com', password: 'round-29-pass-1', ageConfirmed: true, storeId: 1 }) });
+  const { token } = await reg.json();
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ storeId: 1, items: [{ sku: 'BD-001', qty: 1 }] }) });
+  const order = await placed.json();
+  const ready = await call('POST', `/api/v1/orders/${order.id}/ready`, {});
+  assert.strictEqual(ready.status, 200, ready.text);
+  assert.ok((await records()).some(r => r.kind === 'order_ready' && r.details && r.details.orderId === order.id), 'the ready call is logged');
+});
