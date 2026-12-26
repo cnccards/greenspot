@@ -1167,7 +1167,7 @@ app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('refunds')
   const refundCard = paidByCard ? giftCards.find(g => g.code === o.giftCardCode && g.storeId === o.storeId) : null;
   if (paidByCard && !refundCard) return res.status(409).json({ error: 'The gift card for this sale cannot be found, so the refund cannot go back on it.' });
   const now = new Date().toISOString();
-  const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, cardRefundDone: b.refundMethod === 'card' ? false : null, by: who(req), at: now, date: now.slice(0, 10) };
+  const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, cardRefundDone: b.refundMethod === 'card' ? false : null, by: who(req), at: now, date: dayOf(now, (storeById(o.storeId) || {}).timezone || DEFAULT_TZ) };
   saleReturns.push(rec);
   // Points earned on what is refunded come back off the member's balance, never more than the sale earned.
   const pointsEarner = o.loyaltyCustomerId ? customers.find(c => c.id === o.loyaltyCustomerId) : null;

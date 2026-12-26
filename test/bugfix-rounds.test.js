@@ -78,3 +78,13 @@ test('returning a whole sale takes back the loyalty points it earned', async () 
   assert.strictEqual(rest.status, 201, rest.text);
   assert.strictEqual(await points(), start, 'the points are back where they started');
 });
+
+test('a return is filed under the store\'s day, not the UTC day', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Return Day', state: 'MI' });
+  const { dayOf } = require('../lib/storeday');
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200 });
+  const ret = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash' });
+  assert.strictEqual(ret.status, 201, ret.text);
+  assert.strictEqual(ret.body.date, dayOf(ret.body.at, 'America/Detroit'), 'the return day is the Michigan day');
+});

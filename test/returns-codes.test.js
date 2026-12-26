@@ -62,7 +62,8 @@ const call = async (m, p, b, headers = admin) => {
   return { status: r.status, text, body };
 };
 const stockOf = async sku => (await call('GET', '/api/v1/inventory?storeId=1')).body.find(i => i.sku === sku).quantity;
-const drawer = async () => (await call('GET', `/api/v1/cash/close?date=${new Date().toISOString().slice(0, 10)}`)).body.expected;
+// The store's day (Michigan time), the same day the drawer route uses by default.
+const drawer = async () => (await call('GET', '/api/v1/cash/close')).body.expected;
 
 test('a sale can be partly returned: refunded, drawer adjusted, stock not put back', async () => {
   const sold = await call('POST', '/api/v1/checkout', { idScan: ID_CARD, items: [{ sku: 'OG-002', grams: 7 }], paymentMethod: 'cash' });
