@@ -28,3 +28,9 @@ test('summary emails: an empty or odd body never causes a server error', async (
     assert.ok(r.status < 500, `body ${JSON.stringify(b)} gave ${r.status}`);
   }
 });
+
+test('CSV exports: negative numbers stay numbers, and text that starts like a formula is neutralised', () => {
+  const { toCsv } = require('../lib/reports');
+  const out = toCsv({ columns: [{ key: 'a', label: 'Amount' }, { key: 'b', label: 'Note' }], rows: [{ a: -3.55, b: '=1+1' }, { a: 12, b: '\t=cmd' }, { a: 0, b: '-x' }] });
+  assert.strictEqual(out, 'Amount,Note\r\n-3.55,\'=1+1\r\n12,\'\t=cmd\r\n0,\'-x\r\n');
+});
