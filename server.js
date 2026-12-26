@@ -2844,6 +2844,9 @@ app.get('/api/v1/backup', requireAdmin, requirePerm('roles_manage'), (req, res) 
 const RESET_MINUTES = 60;
 function issueReset(kind, subjectId) {
   const token = newToken();
+  // A newer reset link replaces every older one for the same person, so an old email cannot be used any more.
+  const now = new Date().toISOString();
+  resets.forEach(r => { if (r.kind === kind && r.subjectId === subjectId && !r.usedAt) r.usedAt = now; });
   resets.push({ kind, subjectId, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + RESET_MINUTES * 60000).toISOString(), usedAt: null });
   resets = resets.filter(r => new Date(r.expiresAt) > new Date(Date.now() - 86400000));
   return token;

@@ -750,3 +750,24 @@ test('a manager limited to one store cannot give a role a store they do not work
   const ok = await call('POST', '/api/v1/roles', { name: 'Own Store Only', permissions: ['sell'], storeIds: [one.id] }, mine);
   assert.strictEqual(ok.status, 201, ok.text);
 });
+
+test('a newer password reset link replaces the older one', async () => {
+  const { setTransport } = require('../lib/mailer');
+  const email = 'round9-' + Date.now() + '@acme.example';
+  await call('POST', '/api/v1/staff', { name: 'Round Nine', email, password: 'round-nine-pass-1', roleId: 'cashier' });
+  const sent = [];
+  setTransport(async m => { sent.push(m); return { sent: true }; });
+  try {
+    await fetch(base + '/api/v1/session/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    await fetch(base + '/api/v1/session/forgot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    assert.strictEqual(sent.length, 2, 'two emails were sent');
+    const oldToken = sent[0].text.match(/reset\.html\?token=([\w-]+)/)[1];
+    const newToken = sent[1].text.match(/reset\.html\?token=([\w-]+)/)[1];
+    const old = await fetch(base + '/api/v1/session/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: oldToken, password: 'round-nine-pass-2' }) });
+    assert.strictEqual(old.status, 400, 'the old link no longer works');
+    const fresh = await fetch(base + '/api/v1/session/reset', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: newToken, password: 'round-nine-pass-3' }) });
+    assert.strictEqual(fresh.status, 200, await fresh.clone().text());
+  } finally {
+    setTransport(null);
+  }
+});
