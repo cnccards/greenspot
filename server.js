@@ -2176,6 +2176,8 @@ app.post('/api/v1/customers/merge', requireAdmin, requirePerm('customers_edit'),
   }
   Object.assign(keep, plan.merged);
   orders.forEach(o => { if (o.customerId === removeId) o.customerId = keepId; });
+  // A shopper login that belonged to the removed record now belongs to the kept one, so it still has its points and orders.
+  accounts.forEach(a => { if (a.customerId === removeId) a.customerId = keepId; });
   customers = customers.filter(c => c.id !== removeId);
   res.json({ preview: false, ...plan.summary, ordersMoved: ordersToMove });
 });

@@ -391,3 +391,21 @@ test('the dashboard takes today\'s refunds off today\'s sales', async () => {
   const afterReturn = (await call('GET', '/api/v1/dashboard')).body.kpis.salesToday;
   assert.ok(Math.abs(afterReturn - before) < 0.011, 'the refund takes the sale back off today\'s figure, got ' + afterReturn);
 });
+
+test('merging two customers keeps a shopper login that belonged to the removed record working', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Merge Shop', state: 'MI' });
+  const join = async (name) => {
+    const r = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, email: name.replace(/\W/g, '').toLowerCase() + Date.now() + '@example.com', password: 'merge-pass-12345', ageConfirmed: true }) });
+    return (await r.json()).token;
+  };
+  const keepTok = await join('Merge Keep Person');
+  const dropTok = await join('Merge Drop Person');
+  const all = (await call('GET', '/api/v1/customers')).body;
+  const keep = all.find(c => c.name === 'Merge Keep Person');
+  const drop = all.find(c => c.name === 'Merge Drop Person');
+  const merged = await call('POST', '/api/v1/customers/merge', { keepId: keep.id, removeId: drop.id, confirm: true });
+  assert.strictEqual(merged.status, 200, merged.text);
+  const still = await fetch(base + '/api/account/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + dropTok }, body: JSON.stringify({ marketing: true }) });
+  assert.strictEqual(still.status, 200, 'the removed record\'s login still reaches a customer record');
+  assert.ok(keepTok);
+});
