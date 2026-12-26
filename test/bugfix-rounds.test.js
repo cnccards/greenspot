@@ -928,3 +928,13 @@ test('a counter sale cannot have zero or negative grams', async () => {
     assert.strictEqual(r.status, 400, `grams ${grams} is refused: ${r.text}`);
   }
 });
+
+test('a counter sale of pieces needs a whole number of one or more', async () => {
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const lot = await call('POST', '/api/v1/inventory', { storeId: 1, sku: 'RD-902', strain: 'Round Twenty Three Pieces', quantity: 10, price: 4, category: 'Edible', unit: 'each', labResult: 'Pass' });
+  assert.ok(lot.status === 200 || lot.status === 201, lot.text);
+  for (const units of [0, -2, 1.5]) {
+    const r = await call('POST', '/api/v1/checkout', { items: [{ sku: 'RD-902', units }], idScan: ID, paymentMethod: 'cash', cashTendered: 50, storeId: 1 });
+    assert.strictEqual(r.status, 400, `units ${units} is refused: ${r.text}`);
+  }
+});

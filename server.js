@@ -1068,7 +1068,13 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     if (inv.labResult !== LAB_CLEARED) {
       return res.status(409).json({ error: `${inv.strain} is not cleared for sale (lab result: ${inv.labResult})` });
     }
-    const amount = isEach(inv) ? Math.max(1, Math.floor(Number(raw && raw.units) || 1)) : grams;
+    let amount = grams;
+    if (isEach(inv)) {
+      // Pieces are whole numbers. A units value that is sent must be 1 or more; a missing value is one piece.
+      const units = raw && typeof raw === 'object' && raw.units !== undefined ? Number(raw.units) : 1;
+      if (!Number.isInteger(units) || units < 1) return res.status(400).json({ error: `Pieces must be a whole number, 1 or more, for ${key}` });
+      amount = units;
+    }
     needed.set(inv, (needed.get(inv) || 0) + amount);
     lines.push({ inv, grams: amount });
   }
