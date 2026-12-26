@@ -876,3 +876,13 @@ test('the text "false" cannot switch a staff login off, and names and passwords 
   assert.strictEqual((await call('PUT', `/api/v1/staff/${id}`, { name: 'x'.repeat(81) })).status, 400);
   assert.strictEqual((await call('PUT', `/api/v1/staff/${id}`, { password: 'p'.repeat(201) })).status, 400);
 });
+
+test('a special cannot have a negative or unreadable price', async () => {
+  const neg = await call('POST', '/api/v1/deals/specials', { strain: 'Round Twelve', price: -5, storeId: 1 });
+  assert.strictEqual(neg.status, 400, neg.text);
+  const typed = await call('POST', '/api/v1/deals/specials', { strain: 'Round Twelve', price: 'cheap', storeId: 1 });
+  assert.strictEqual(typed.status, 400, typed.text);
+  const ok = await call('POST', '/api/v1/deals/specials', { strain: 'Round Twelve', price: 10, was: 12, storeId: 1 });
+  assert.strictEqual(ok.status, 201, ok.text);
+  assert.strictEqual(ok.body.price, 10);
+});

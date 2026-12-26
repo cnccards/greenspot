@@ -2159,6 +2159,12 @@ app.post('/api/v1/deals/specials', requireAdmin, requirePerm('customers_edit'), 
   const strain = String(req.body.strain || '').trim();
   if (!strain) return res.status(400).json({ error: 'Name the strain.' });
   const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
+  // Same price rules as a campaign: blank is allowed, anything typed must be a real amount above $0.
+  const price = req.body.price === undefined || req.body.price === '' ? null : Number(req.body.price);
+  const was = req.body.was === undefined || req.body.was === '' ? null : Number(req.body.was);
+  if (price !== null && !(price > 0)) return res.status(400).json({ error: 'The sale price must be more than $0' });
+  if (was !== null && !(was > 0)) return res.status(400).json({ error: 'The regular price must be more than $0' });
+  if (price !== null && was !== null && price > was) return res.status(400).json({ error: 'The sale price cannot be higher than the regular price' });
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const reached = matchBuyers(strain, people, audience);
   const camp = {
@@ -2167,8 +2173,8 @@ app.post('/api/v1/deals/specials', requireAdmin, requirePerm('customers_edit'), 
     storeId,
     strain,
     audience,
-    price: Number(req.body.price) || null,
-    was: Number(req.body.was) || null,
+    price,
+    was,
     reached,
     redeemed: [],
     sentAt: new Date().toISOString(),
