@@ -81,3 +81,15 @@ test('a sale is queued on the store-local date', async () => {
   assert.ok(item, 'the sale is on the queue');
   assert.strictEqual(item.date, dayOf(new Date(), 'America/Detroit'), 'queued on the Detroit date');
 });
+
+test('the demo keeps its sample products on', async () => {
+  const before = process.env.DEMO_MODE;
+  process.env.DEMO_MODE = 'on';
+  try {
+    const r = await call('PUT', '/api/v1/data/demo', { enabled: false });
+    assert.strictEqual(r.status, 409, 'demo mode refuses to remove the sample products: ' + r.text);
+    assert.match(r.body.error, /keeps its sample products/);
+  } finally {
+    if (before === undefined) delete process.env.DEMO_MODE; else process.env.DEMO_MODE = before;
+  }
+});

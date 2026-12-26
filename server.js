@@ -923,6 +923,7 @@ app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_mana
 app.get('/api/v1/data/status', requireAdmin, (req, res) => res.json(dataStatus()));
 app.put('/api/v1/data/demo', requireAdmin, requirePerm('sample_data_manage'), (req, res) => {
   if (req.body && req.body.enabled === true) loadDemoRecords();
+  else if (req.body && req.body.enabled === false && isDemoMode()) return res.status(409).json({ error: 'The demo keeps its sample products on so every screen has something to show. A live store removes them here.' });
   else if (req.body && req.body.enabled === false) removeDemoRecords();
   else return res.status(400).json({ error: 'Body must include enabled: true or false' });
   res.json(dataStatus());
@@ -4324,6 +4325,9 @@ if (isDemoMode()) {
     if (saved.status === 409) passed('End of day: the drawer is counted with a $200 float', 'Already counted today. The count is on the record.');
     else if (saved.status !== 200) return failed('End of day: the drawer is counted with a $200 float', saved);
     else passed('End of day: the drawer is counted with a $200 float', `Take $${saved.data.deposit.toFixed(2)} to the bank. The $200 float stays in the drawer.`);
+
+    // Demo only: take today's count back off the sample store, so the Count drawer stays open for a prospect to try.
+    cashCloses = cashCloses.filter(c => !(c.storeId === defaultStoreId() && c.date === today));
 
     // Guardrails a buyer asks about: a customer under 21 is refused at the counter, and the state record chain checks out.
     const minorId = SAMPLE_ID.replace('DBB04011990', 'DBB01012012');

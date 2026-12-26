@@ -1668,7 +1668,7 @@
     const r = await api('/api/v1/deals');
     if (!r.ok) { toast(errText(r), true); return; }
     const d = r.data;
-    $('dealLots').innerHTML = d.lots.length ? d.lots.map(l => `<li style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap;"><span><b>${esc(l.strain)}</b> <span class="hint">${esc(l.sku)} · ${l.quantity}g · $${Number(l.price).toFixed(2)}</span></span> <button class="btn ghost sm" type="button" onclick="previewDeal(${JSON.stringify(l.strain)}, ${Number(l.price)})">Who bought it</button></li>`).join('') : '<li>No cleared lots.</li>';
+    $('dealLots').innerHTML = d.lots.length ? d.lots.map(l => `<li style="display:flex; align-items:center; justify-content:space-between; gap:.6rem; flex-wrap:wrap;"><span><b>${esc(l.strain)}</b> <span class="hint">${esc(l.sku)} · ${l.quantity}g · $${Number(l.price).toFixed(2)}</span></span> <button class="btn ghost sm" type="button" data-strain="${esc(l.strain)}" data-price="${Number(l.price)}" onclick="previewDeal(this.dataset.strain, Number(this.dataset.price))">Who bought it</button></li>`).join('') : '<li>No cleared lots.</li>';
     const rep = d.report || { reached: 0, revenue: 0, specials: [], sitting: [] };
     $('dealReport').textContent = `${rep.specials.length} specials sent · ${rep.reached} people reached · $${Number(rep.revenue).toFixed(0)} back from those offers.`;
     $('dealSitting').innerHTML = (rep.sitting || []).map(l => `<li>${esc(l.strain)} · ${l.grams}g has no special yet</li>`).join('') || '<li>Every cleared lot has a special.</li>';
@@ -2391,7 +2391,7 @@
   }
   async function saveMenu() {
     const changes = [...document.querySelectorAll('#menuList select[data-menu]')].filter(x => x.value && x.value !== x.dataset.was);
-    if (!changes.length) { toast('Choose a shop category for a lot first', true); return; }
+    if (!changes.length) { toast('Nothing to save. Pick a shop category for a lot to change it.'); return; }
     for (const x of changes) {
       const r = await api(`/api/v1/inventory/${x.dataset.menu}/menu`, { method: 'PUT', body: JSON.stringify({ menuCategory: x.value }) });
       if (!r.ok) { toast(errText(r), true); return; }
