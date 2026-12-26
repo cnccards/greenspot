@@ -488,3 +488,13 @@ test('a staff login cannot guess gift card codes without limit', async () => {
   assert.strictEqual(last.status, 429, 'the 61st check in an hour is refused');
   assert.strictEqual((await call('GET', '/api/v1/gift-cards/GC-00000000')).status, 404, 'the owner is not held to the same staff limit');
 });
+
+test('a loyalty lookup by name refuses two customers with the same name', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Same Name Shop', state: 'MI' });
+  const name = 'Twin Name ' + Date.now();
+  for (let i = 0; i < 2; i++) {
+    await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, email: 'twin' + i + '-' + Date.now() + '@example.com', password: 'twin-pass-12345', ageConfirmed: true }) });
+  }
+  const r = await call('GET', '/api/loyalty/' + encodeURIComponent(name));
+  assert.strictEqual(r.status, 409, r.text);
+});

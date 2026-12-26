@@ -2005,7 +2005,10 @@ app.get('/api/v1/customers/:id(\\d+)/loyalty', requireAdmin, (req, res) => {
 });
 app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   const mine = inMyStore(req);
-  const c = customers.find(x => x.name === req.params.customer && mine(x));
+  const same = customers.filter(x => x.name === req.params.customer && mine(x));
+  // Two people with the same name would share one history, so an ambiguous name is refused.
+  if (same.length > 1) return res.status(409).json({ error: 'More than one customer has that name. Look the customer up by number instead.' });
+  const c = same[0];
   const past = c ? c.pastPurchases : [];
   const shelf = inventory.filter(mine);
   const onSale = shelf.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
