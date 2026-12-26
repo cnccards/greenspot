@@ -1020,4 +1020,6 @@ test('only company-level staff can add emails that receive the all-store weekly 
   assert.strictEqual(add.status, 403, add.text);
   const read = await call('GET', '/api/v1/summary-recipients', undefined, mine);
   assert.strictEqual(read.status, 403, read.text);
+  const send = await call('POST', '/api/v1/reports/summary/email', { email: 'me@example.com', from: '2026-12-01', to: '2026-12-02' }, mine);
+  assert.strictEqual(send.status, 403, 'a report-only login cannot email the summary to any address');
 });

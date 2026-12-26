@@ -3664,7 +3664,8 @@ app.get('/api/v1/reports/summary', requireAdmin, requirePerm('reports_view'), (r
 });
 
 // Emails the summary as plain text. The date range comes from the query string, the recipient from the body.
-app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('reports_view'), asyncRoute(async (req, res) => {
+// Any address can be typed here, so emailing the summary needs the company-level permission (stores_manage).
+app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('stores_manage'), asyncRoute(async (req, res) => {
   const email = req.body && req.body.email;
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address to send the summary to' });
   let result;
