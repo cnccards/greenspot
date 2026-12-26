@@ -1059,7 +1059,10 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   const rate = medical ? storeRules(store).medicalTaxRate : rules.taxRate;
   const tax = round2(netSubtotal * rate);
   const total = round2(netSubtotal + tax);
-  if (giftCard && giftCard.balance < total) return res.status(409).json({ error: `This gift card has $${giftCard.balance.toFixed(2)} left. The sale is $${total.toFixed(2)}. Use another way to pay for the rest.` });
+  // Money already promised to open online orders on this card is not free to spend at the counter.
+  const cardPromised = giftCard ? orders.filter(o => o.giftCardCode === giftCard.code && !['completed', 'voided', 'cancelled'].includes(o.status)).reduce((sum, o) => sum + (Number(o.subtotal) || 0), 0) : 0;
+  const cardFree = giftCard ? round2(giftCard.balance - cardPromised) : 0;
+  if (giftCard && cardFree < total) return res.status(409).json({ error: `This gift card has $${cardFree.toFixed(2)} free. The sale is $${total.toFixed(2)}. Open online orders use the rest. Use another way to pay for the rest.` });
 
   // Cash handed over on a plain cash sale: the change is worked out here. Nothing is taken from stock if it is not enough.
   const tenderedRaw = req.body && req.body.cashTendered;

@@ -125,23 +125,19 @@ test('a shopper who types gift card codes is cut off after 20 tries in an hour',
   assert.ok(statuses.slice(0, 20).every(s => s !== 429), 'the first 20 tries are not limited');
 });
 
-test('a pickup whose card no longer covers it is refused, then can be paid another way with the card removed', async () => {
+test('a card promised to an open pickup cannot be spent at the counter, and the pickup is then paid by the card', async () => {
   const tok = await shopperToken();
-  const card = (await call('POST', '/api/v1/gift-cards', { amount: 25 })).body;
-  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ items: [{ sku: 'BD-001', qty: 2 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: card.code }) });
+  const card = (await call('POST', '/api/v1/gift-cards', { amount: 25, storeId: 1 })).body;
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ items: [{ sku: 'BD-001', qty: 2 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: card.code, storeId: 1 }) });
   const order = await placed.json();
   assert.strictEqual(placed.status, 201, order.error);
-  // Spend the card down at the counter, so it no longer covers the pickup.
-  const spend = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 7 }], idScan: ID, giftCardCode: card.code });
-  assert.strictEqual(spend.status, 200, spend.body.error);
+  // The counter cannot spend money an open pickup has promised.
+  const spend = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 7 }], idScan: ID, giftCardCode: card.code, storeId: 1 });
+  assert.strictEqual(spend.status, 409, 'the counter cannot spend the card while the pickup has promised it');
+  assert.match(spend.body.error, /free/);
 
-  const refused = await call('POST', `/api/v1/orders/${order.id}/fulfil`, { idScan: ID });
-  assert.strictEqual(refused.status, 409);
-  assert.match(refused.body.error, /gift card has/);
-
-  const cash = await call('POST', `/api/v1/orders/${order.id}/fulfil`, { idScan: ID, payWithoutGiftCard: true });
-  assert.strictEqual(cash.status, 200, cash.body.error);
-  assert.strictEqual(cash.body.paymentMethod, 'cash');
-  assert.ok(!cash.body.giftCardCode && !cash.body.giftCardLast4, 'the card is removed from the pickup');
-  assert.ok((await cardBalance(card.code)) > 0, 'the card keeps its balance: it was not charged for this pickup');
+  const paid = await call('POST', `/api/v1/orders/${order.id}/fulfil`, { idScan: ID });
+  assert.strictEqual(paid.status, 200, paid.body && paid.body.error);
+  assert.strictEqual(paid.body.paymentMethod, 'gift_card');
+  assert.strictEqual(await cardBalance(card.code), Math.round((25 - paid.body.total) * 100) / 100, 'the pickup took its total off the card');
 });
