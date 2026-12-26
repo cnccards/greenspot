@@ -967,7 +967,7 @@ function queueSale(o) {
     id: nextQueueId++, kind: 'sale', orderId: o.id, storeId: o.storeId, status: hasEdible ? 'held' : 'waiting', attempts: 0, lastError: hasEdible ? EDIBLE_HOLD_TEXT : null,
     createdAt: new Date().toISOString(),
     sale: {
-      date: dayOf(o.completedAt || o.createdAt), total: o.total, paymentMethod: o.paymentMethod,
+      date: dayOf(o.completedAt || o.createdAt, storeTz(o.storeId)), total: o.total, paymentMethod: o.paymentMethod,
       lines: (o.items || []).map(i => ({ sku: i.sku, strain: i.strain, grams: i.grams, unit: i.unit || 'g', price: i.price, discount: i.discount || 0 })),
     },
   });
