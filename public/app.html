@@ -834,6 +834,7 @@
         </nav>
         <div class="card" style="margin-bottom:1rem;" id="hoursPayCard">
           <h3 style="margin:0 0 .4rem;">Hours and payments</h3>
+          <div class="hint" id="settingsScopeHint"></div>
           <h4 style="margin:1rem 0 .3rem;">Opening hours</h4>
           <div class="hint">One line per day in the store's time zone, as Mon 09:00-21:00 or Sun closed. Days left out are closed. Shoppers pick a pickup time from these hours. Leave it empty to take pickups at any time.</div>
           <textarea class="input" id="hoursText" rows="7" aria-label="Opening hours" style="width:100%;" placeholder="Mon 09:00-21:00&#10;Tue 09:00-21:00&#10;Sun closed"></textarea>
@@ -1052,6 +1053,11 @@
     $('storeScope').value = STORE_SCOPE;
     $('storeScope').hidden = STORES.length < 2;
     $('storeScope').previousElementSibling.hidden = STORES.length < 2;
+  }
+  // Store settings change one store. With "All stores" chosen, they change the first store, and the screen says so.
+  function settingsStoreId() {
+    if (STORE_SCOPE) return STORE_SCOPE;
+    return STORES[0] ? String(STORES[0].id) : '';
   }
   function setStore(v) {
     STORE_SCOPE = v;
@@ -2371,10 +2377,12 @@
     $('storeAddress').value = st.address || '';
     loadProviders(st.paymentProvider || 'cash');
     $('dealsText').value = (st.deals || []).map(d => `${d.title} | ${d.detail || ''}`).join('\n');
-    api(`/api/v1/stores/${STORE_SCOPE}/grower-codes`).then(g => { if (g.ok) $('shareCodes').checked = !!g.data.shared; });
-    api(`/api/v1/stores/${STORE_SCOPE}/hours`).then(h => { if (h.ok) { $('hoursText').value = h.data.text || ''; $('hoursCap').value = h.data.capacityPerSlot || ''; } });
-    api(`/api/v1/stores/${STORE_SCOPE}/controls`).then(d => { if (d.ok) $('ctlEmailSummary').checked = !!d.data.managerCanEmailSummary; });
-    api(`/api/v1/stores/${STORE_SCOPE}/day-lock`).then(d => { if (d.ok) { $('lockVoids').checked = !!d.data.voidsAfterCount; $('lockCashRefunds').checked = !!d.data.cashRefundsAfterCount; } });
+    { const sid = settingsStoreId(); const st = STORES.find(x => String(x.id) === sid); const hint = $('settingsScopeHint');
+      if (hint) hint.textContent = STORE_SCOPE || !st ? '' : `Changes apply to ${st.name}, the first store. Pick a store above to change another.`; }
+    api(`/api/v1/stores/${settingsStoreId()}/grower-codes`).then(g => { if (g.ok) $('shareCodes').checked = !!g.data.shared; });
+    api(`/api/v1/stores/${settingsStoreId()}/hours`).then(h => { if (h.ok) { $('hoursText').value = h.data.text || ''; $('hoursCap').value = h.data.capacityPerSlot || ''; } });
+    api(`/api/v1/stores/${settingsStoreId()}/controls`).then(d => { if (d.ok) $('ctlEmailSummary').checked = !!d.data.managerCanEmailSummary; });
+    api(`/api/v1/stores/${settingsStoreId()}/day-lock`).then(d => { if (d.ok) { $('lockVoids').checked = !!d.data.voidsAfterCount; $('lockCashRefunds').checked = !!d.data.cashRefundsAfterCount; } });
     const lots = lotsR.ok ? lotsR.data.filter(l => l.labResult === 'Pass' && l.quantity > 0) : [];
     $('menuList').innerHTML = lots.length
       ? lots.map(l => `<div class="row" style="justify-content:space-between; align-items:center; flex-wrap:nowrap; margin:.3rem 0; gap:.5rem;"><span style="min-width:0; overflow-wrap:anywhere;"><b>${esc(l.strain)}</b> <span class="unit">${esc(l.sku || '')}</span></span><select class="input" data-menu="${l.id}" data-was="${esc(l.menuCategory || '')}" aria-label="Shop category for ${esc(l.strain)}" style="width:9.5rem; flex:none;"><option value="">Choose…</option>${MENU_CATS.map(c => `<option value="${c}" ${l.menuCategory === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>`).join('')
@@ -2395,7 +2403,7 @@
       const [title, ...rest] = line.split('|');
       return { title: (title || '').trim(), detail: rest.join('|').trim() };
     });
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/deals`, { method: 'PUT', body: JSON.stringify({ deals }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}/deals`, { method: 'PUT', body: JSON.stringify({ deals }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Saved ${r.data.deals.length} deal(s)`);
   }
@@ -2408,12 +2416,12 @@
     $('providerSel').onchange = () => { const x = r.data.find(p => p.id === $('providerSel').value); $('providerHint').textContent = x ? x.describe : ''; };
   }
   async function saveProvider() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/payment-provider`, { method: 'PUT', body: JSON.stringify({ provider: $('providerSel').value }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}/payment-provider`, { method: 'PUT', body: JSON.stringify({ provider: $('providerSel').value }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Payment provider saved');
   }
   async function saveShareCodes() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/grower-codes`, { method: 'PUT', body: JSON.stringify({ shared: $('shareCodes').checked }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}/grower-codes`, { method: 'PUT', body: JSON.stringify({ shared: $('shareCodes').checked }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast($('shareCodes').checked ? 'Product codes are shared with growers' : 'Product codes are hidden from growers');
   }
@@ -2507,26 +2515,26 @@
     loadPendingRefunds();
   }
   async function saveControls() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/controls`, { method: 'PUT', body: JSON.stringify({ managerCanEmailSummary: $('ctlEmailSummary').checked }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}/controls`, { method: 'PUT', body: JSON.stringify({ managerCanEmailSummary: $('ctlEmailSummary').checked }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Store controls saved');
   }
   async function saveDayLock() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/day-lock`, { method: 'PUT', body: JSON.stringify({ voidsAfterCount: $('lockVoids').checked, cashRefundsAfterCount: $('lockCashRefunds').checked }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}/day-lock`, { method: 'PUT', body: JSON.stringify({ voidsAfterCount: $('lockVoids').checked, cashRefundsAfterCount: $('lockCashRefunds').checked }) });
     if (!r.ok) { toast(errText(r), true); return; }
     $('lockVoids').checked = !!r.data.voidsAfterCount;
     $('lockCashRefunds').checked = !!r.data.cashRefundsAfterCount;
     toast('Drawer rules saved');
   }
   async function saveHours() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value, capacityPerSlot: $('hoursCap').value === '' ? null : Number($('hoursCap').value) }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}/hours`, { method: 'PUT', body: JSON.stringify({ text: $('hoursText').value, capacityPerSlot: $('hoursCap').value === '' ? null : Number($('hoursCap').value) }) });
     if (!r.ok) { toast(errText(r), true); return; }
     $('hoursText').value = r.data.text || '';
     $('hoursCap').value = r.data.capacityPerSlot || '';
     toast('Hours saved');
   }
   async function saveAddress() {
-    const r = await api(`/api/v1/stores/${STORE_SCOPE}`, { method: 'PUT', body: JSON.stringify({ address: $('storeAddress').value }) });
+    const r = await api(`/api/v1/stores/${settingsStoreId()}`, { method: 'PUT', body: JSON.stringify({ address: $('storeAddress').value }) });
     if (!r.ok) { toast(errText(r), true); return; }
     toast('Address saved');
   }
