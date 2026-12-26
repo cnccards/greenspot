@@ -688,3 +688,14 @@ test('a shopper who signs up from a store belongs to that store, not the first o
   const who = (await call('GET', '/api/v1/customers?storeId=' + sid)).body.find(c => c.name === 'Second Shopper');
   assert.ok(who, 'the shopper is listed under the store they signed up from');
 });
+
+test('gift card codes are 12 characters and never repeat', async () => {
+  const codes = [];
+  for (let i = 0; i < 30; i++) {
+    const r = await call('POST', '/api/v1/gift-cards', { amount: 5, storeId: 1 });
+    assert.strictEqual(r.status, 201, r.text);
+    codes.push(r.body.code);
+  }
+  for (const c of codes) assert.match(c, /^GC-[0-9A-F]{12}$/);
+  assert.strictEqual(new Set(codes).size, codes.length, 'every code is different');
+});

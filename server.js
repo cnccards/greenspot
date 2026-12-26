@@ -1378,7 +1378,9 @@ app.post('/api/v1/gift-cards', requireAdmin, requirePerm('sell'), (req, res) => 
   if (!Number.isFinite(amount) || amount < 5 || amount > 500) return res.status(400).json({ error: 'Gift cards are $5 to $500.' });
   if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-6) return res.status(400).json({ error: 'Gift card amounts are in whole cents, like 25.50.' });
   const soldFor = (req.body || {}).soldFor === 'debit' ? 'debit' : 'cash';
-  const code = 'GC-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+  // 48-bit codes, and never a code that is already on a card, so two cards can never share one.
+  let code;
+  do { code = 'GC-' + crypto.randomBytes(6).toString('hex').toUpperCase(); } while (giftCards.some(g => g.code === code));
   const card = { code, storeId: sid, initial: round2(amount), balance: round2(amount), soldFor, issuedAt: new Date().toISOString(), issuedBy: who(req), history: [{ at: new Date().toISOString(), kind: 'issued', amount: round2(amount) }] };
   giftCards.push(card);
   auditRecord('gift_card_issued', { storeId: sid, by: who(req), summary: `Gift card ending ${code.slice(-4)} issued for $${card.initial.toFixed(2)}`, details: { last4: code.slice(-4), amount: card.initial, soldFor } });
