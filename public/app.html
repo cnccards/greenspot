@@ -1816,7 +1816,12 @@
       body.registryLast4 = typed;
       body.verifiedInSystem = true;
     }
-    const r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
+    let r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
+    // The shopper's card no longer covers the pickup. Offer to take it off and pay another way, but only if staff agree.
+    if (!r.ok && /gift card has/.test(errText(r)) && !body.giftCardCode && window.confirm('The gift card on this pickup no longer covers it.\n\nTake the card off this pickup and pay another way?')) {
+      body.payWithoutGiftCard = true;
+      r = await api(`/api/v1/orders/${id}/fulfil`, { method: 'POST', body: JSON.stringify(body) });
+    }
     let extra = '';
     if (r.ok && r.data.tracking) {
       extra = r.data.tracking.status === 'sent' ? ' Sent to the state.' : r.data.tracking.status === 'failed' ? ' Not sent to the state. ' + (r.data.tracking.error || '') : r.data.tracking.status === 'held' ? ' Held: edibles are not sent to the state yet.' : ' Saved here. Metrc is not connected yet.';

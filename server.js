@@ -3187,7 +3187,9 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     splitParts = n.parts;
   }
   // A gift card pays the whole pickup. It cannot be split with another method yet.
-  const giftIn = typeof (req.body || {}).giftCardCode === 'string' && req.body.giftCardCode.trim() ? req.body.giftCardCode.trim().toUpperCase() : (o.giftCardCode || '');
+  // Staff can pay another way when the card on the pickup no longer covers it. Only on an explicit request; the card is taken off the pickup when the handover succeeds.
+  const clearCard = (req.body || {}).payWithoutGiftCard === true;
+  const giftIn = clearCard ? '' : (typeof (req.body || {}).giftCardCode === 'string' && req.body.giftCardCode.trim() ? req.body.giftCardCode.trim().toUpperCase() : (o.giftCardCode || ''));
   const giftCard = giftIn ? giftCards.find(g => g.code === giftIn && g.storeId === o.storeId) : null;
   if (giftIn && !giftCard) return res.status(400).json({ error: 'That gift card was not found at this store.' });
   if (giftCard && splitParts) return res.status(400).json({ error: 'A gift card pays the whole pickup. Remove the split.' });
@@ -3268,6 +3270,9 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     giftCard.balance = round2(giftCard.balance - total);
     giftCard.history.push({ at: new Date().toISOString(), kind: 'sale', amount: -total, saleId: o.id });
     o.giftCardCode = giftCard.code;
+  } else if (clearCard) {
+    delete o.giftCardCode;
+    delete o.giftCardLast4;
   }
   if (redeemer && pointsUsed > 0) {
     redeemer.loyaltyPoints = Math.max(0, (redeemer.loyaltyPoints || 0) - pointsUsed);
