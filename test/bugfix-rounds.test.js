@@ -290,3 +290,15 @@ test('a discount with a date that is not a real day is refused, so it cannot sil
   const good = await call('POST', '/api/v1/discounts', { name: 'Real dates', kind: 'percent', value: 10, startDate: '2026-01-01', endDate: '2026-12-31' });
   assert.strictEqual(good.status, 200, good.text);
 });
+
+test('a campaign needs a product, and its prices must make sense', async () => {
+  const none = await call('POST', '/api/campaigns', { audience: 'flower' });
+  assert.strictEqual(none.status, 400, none.text);
+  const negative = await call('POST', '/api/campaigns', { strain: 'Blue Dream', price: -5 });
+  assert.strictEqual(negative.status, 400, negative.text);
+  const backwards = await call('POST', '/api/campaigns', { strain: 'Blue Dream', price: 40, was: 30 });
+  assert.strictEqual(backwards.status, 400, backwards.text);
+  const fine = await call('POST', '/api/campaigns', { strain: 'Blue Dream', price: 25, was: 30 });
+  assert.strictEqual(fine.status, 200, fine.text);
+  assert.strictEqual(fine.body.price, 25);
+});
