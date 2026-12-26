@@ -1436,7 +1436,7 @@
       : '';
     $('payHint').textContent = `${CART.reduce((s, l) => s + l.qty, 0)} unit(s) · ${PAY_LABEL[PAY]}`;
     LAST_ESTIMATE = net + tax;
-    sendToCustomerScreen(CART.map(l => ({ name: l.strain, qty: l.qty, price: l.price })), { subtotal: gross, discount, tax, total: net + tax });
+    sendToCustomerScreen(CART.map(l => ({ name: l.strain, qty: l.qty, price: l.price, discount: (perLine[l.strain] && perLine[l.strain].disc) || 0, rule: (perLine[l.strain] && perLine[l.strain].rule) || '' })), { subtotal: gross, discount, tax, total: net + tax });
     if (PAY === 'cash') {
       const got = Number($('cashIn').value) || 0;
       $('changeNote').textContent = got > 0

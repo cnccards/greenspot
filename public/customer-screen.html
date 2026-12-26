@@ -15,6 +15,7 @@
   .totals div { display: flex; justify-content: space-between; padding: .25rem 0; }
   .grand { font-size: 1.6rem; font-weight: 700; color: var(--green); border-top: 2px solid var(--green); margin-top: .5rem; padding-top: .5rem !important; }
   .empty { text-align: center; color: var(--muted); padding: 4rem 1rem; font-size: 1.2rem; }
+  .off { color: var(--green); font-weight: 600; }
   .fine { color: var(--muted); font-size: .85rem; margin-top: 1.5rem; }
 </style>
 </head>
@@ -34,7 +35,11 @@
       screen.innerHTML = '<div class="empty">Welcome. Your order will appear here.</div>';
       return;
     }
-    const rows = msg.lines.map(l => `<div class="line"><div>${esc(l.name)}<small>${l.qty} × ${money(l.price)}</small></div><div>${money(l.qty * l.price)}</div></div>`).join('');
+    const rows = msg.lines.map(l => {
+      const disc = Number(l.discount) || 0;
+      const note = disc ? `<small class="off">${esc(l.rule || 'Deal')} −${money(disc)}</small>` : '';
+      return `<div class="line"><div>${esc(l.name)}<small>${l.qty} × ${money(l.price)}</small>${note}</div><div>${money(l.qty * l.price - disc)}</div></div>`;
+    }).join('');
     const t = msg.totals || {};
     screen.innerHTML = `${rows}
       <div class="totals">
