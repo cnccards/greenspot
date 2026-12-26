@@ -3584,13 +3584,13 @@ app.get('/api/v1/reports/sales', requireAdmin, requirePerm('reports_view'), (req
   const scoped = orders.filter(o => inScope(req, o.storeId));
   let report;
   if (req.query.groupBy) {
-    try { report = groupedSales(scoped, { from: req.query.from, to: req.query.to, by: req.query.groupBy, returns: saleReturns.filter(r => inScope(req, r.storeId)) }); }
+    try { report = groupedSales(scoped, { from: req.query.from, to: req.query.to, by: req.query.groupBy, returns: saleReturns.filter(r => inScope(req, r.storeId)), zoneOf: storeTz }); }
     catch (e) { return res.status(400).json({ error: e.message }); }
     if (req.query.groupBy === 'store') {
       report.rows.forEach(r => { const st = storeById(r.group); r.group = st ? st.name : r.group; });
     }
   } else {
-    report = salesReport(scoped, { from: req.query.from, to: req.query.to, fields: req.query.fields });
+    report = salesReport(scoped, { from: req.query.from, to: req.query.to, fields: req.query.fields, zoneOf: storeTz });
   }
   if (req.query.format === 'csv') {
     res.set('Content-Type', 'text/csv; charset=utf-8');

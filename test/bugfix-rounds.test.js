@@ -800,3 +800,14 @@ test('a sale is voidable on its own store\'s day', async () => {
   const v = await call('POST', `/api/v1/orders/${sale.body.id}/void`, { reason: 'Same day check from the store' });
   assert.strictEqual(v.status, 200, v.text);
 });
+
+test('sales reports put a late sale on the store\'s own day', () => {
+  const { salesReport } = require('../lib/reports');
+  const sale = { id: 9, storeId: 5, status: 'completed', createdAt: '2026-12-26T06:30:00Z', total: 20, subtotal: 20, discount: 0, items: [{ strain: 'X', grams: 3.5, price: 20 }] };
+  const zoneOf = sid => (sid === 5 ? 'America/Los_Angeles' : 'America/Detroit');
+  const la = salesReport([sale], { from: '2026-12-25', to: '2026-12-25', fields: 'date,orderId', zoneOf });
+  assert.strictEqual(la.rows.length, 1, 'the sale is on the Los Angeles 25th');
+  assert.strictEqual(la.rows[0].date, '2026-12-25');
+  const detroit = salesReport([sale], { from: '2026-12-25', to: '2026-12-25', fields: 'date,orderId' });
+  assert.strictEqual(detroit.rows.length, 0, 'without the store zone, it is the Michigan 26th');
+});
