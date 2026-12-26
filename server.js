@@ -1100,7 +1100,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
   // A price is per package. A line is charged for the packages its grams make up, so taking 7 g costs two packages.
   const linePrice = (inv, grams) => round2(unitPrice(inv, sid) * (isEach(inv) ? grams : grams / amountPer(inv)));
-  const decisions = evaluateDiscounts(lines.map(({ inv, grams }) => ({ sku: inv.sku, strain: inv.strain, price: linePrice(inv, grams) })), storeDiscounts(sid));
+  const decisions = evaluateDiscounts(lines.map(({ inv, grams }) => ({ sku: inv.sku, strain: inv.strain, price: linePrice(inv, grams) })), storeDiscounts(sid), storeToday(storeTz(sid)));
   let subtotal = 0, discountTotal = 0;
   const lineItems = lines.map(({ inv, grams }, idx) => {
     const d = decisions[idx];
@@ -2238,7 +2238,7 @@ app.post('/api/v1/discounts/preview', requireAdmin, (req, res) => {
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
     lines.push({ sku: inv.sku, strain: inv.strain, price: inv.price });
   }
-  const decisions = evaluateDiscounts(lines, storeDiscounts(sid));
+  const decisions = evaluateDiscounts(lines, storeDiscounts(sid), storeToday(storeTz(sid)));
   const gross = round2(lines.reduce((s, l) => s + l.price, 0));
   const discount = round2(decisions.reduce((s, d) => s + d.discount, 0));
   res.json({ lines: decisions, totals: { gross, discount, net: round2(gross - discount) } });
@@ -3424,7 +3424,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const checked = verifyIdScan(req.body.idScan, storeById(o.storeId) || stores[0], o.saleType === 'medical');
   if (checked.error) return res.status(400).json({ error: checked.error });
 
-  const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), storeDiscounts(o.storeId));
+  const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), storeDiscounts(o.storeId), storeToday(storeTz(o.storeId)));
   o.items.forEach((item, idx) => { item.discount = decisions[idx].discount; item.discountRule = decisions[idx].ruleName; });
   const subtotal = round2(o.items.reduce((s, i) => s + i.price, 0));
   const discount = round2(o.items.reduce((s, i) => s + i.discount, 0));

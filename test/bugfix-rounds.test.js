@@ -832,3 +832,11 @@ test('the drawer count defaults to today in the store\'s own time zone', async (
   assert.strictEqual(count.status, 200, count.text);
   assert.strictEqual(count.body.date, pacificToday, 'the default day is the Pacific day');
 });
+
+test('a discount that ends on a day is still on for that day, and off the next', () => {
+  const { evaluate } = require('../lib/discounts');
+  const rule = { id: 1, name: 'Last day', active: true, kind: 'percent', value: 10, appliesTo: { type: 'all' }, endDate: '2026-12-25', priority: 1, storeId: 5 };
+  const line = [{ sku: 'X', price: 100 }];
+  assert.ok(evaluate(line, [rule], '2026-12-25')[0].discount > 0, 'on its last day it applies');
+  assert.strictEqual(evaluate(line, [rule], '2026-12-26')[0].discount, 0, 'the day after, it does not');
+});
