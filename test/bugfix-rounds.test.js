@@ -142,3 +142,18 @@ test('a receipt can only be printed by staff of the store that made the sale', a
   const mine = await call('GET', `/api/v1/orders/${sale.body.id}/receipt`);
   assert.strictEqual(mine.status, 200, 'store one can print its own receipt');
 });
+
+test('customers: a manager cannot merge customers from another store', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Merge One', state: 'MI' });
+  const made = await call('POST', '/api/v1/stores', { name: 'Merge Two', state: 'MI' });
+  const pw = 'merge-two-manager-1';
+  await call('POST', '/api/v1/staff', { name: 'Merge Two Mgr', email: 'merge-two@example.com', password: pw, role: 'manager', storeIds: [made.body.id] });
+  const login = await call('POST', '/api/v1/session/login', { email: 'merge-two@example.com', password: pw }, { 'Content-Type': 'application/json' });
+  const t = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const list = (await call('GET', '/api/v1/customers')).body;
+  const mine = (list.customers || list).filter(c => (c.storeId || 1) === 1);
+  assert.ok(mine.length >= 2, 'store one has two customers to test with');
+  const refused = await call('POST', '/api/v1/customers/merge', { keepId: mine[0].id, removeId: mine[1].id, confirm: true }, t);
+  assert.strictEqual(refused.status, 404, 'store two cannot merge store one customers: ' + refused.text);
+  assert.ok((await call('GET', '/api/v1/customers')).body.some(c => c.id === mine[1].id), 'store one customer is still there');
+});

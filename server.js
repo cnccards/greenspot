@@ -2126,7 +2126,10 @@ app.post('/api/v1/customers/merge', requireAdmin, requirePerm('customers_edit'),
   if (!keepId || !removeId || keepId === removeId) return res.status(400).json({ error: 'keepId and removeId must be two different customers' });
   const keep = customers.find(c => c.id === keepId);
   const drop = customers.find(c => c.id === removeId);
-  if (!keep || !drop) return res.status(404).json({ error: 'Customer not found' });
+  // Both customers must be in the caller's store, and in the same store: a merge never joins two stores' records.
+  const mine = inMyStore(req);
+  if (!keep || !drop || !mine(keep) || !mine(drop)) return res.status(404).json({ error: 'Customer not found' });
+  if ((keep.storeId || defaultStoreId()) !== (drop.storeId || defaultStoreId())) return res.status(409).json({ error: 'Customers from different stores cannot be merged' });
 
   const plan = planMerge(keep, drop);
   const ordersToMove = orders.filter(o => o.customerId === removeId).length;
