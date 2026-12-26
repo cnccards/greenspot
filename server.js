@@ -1953,7 +1953,7 @@ app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req,
   if (!sid) return res.status(400).json({ error: 'Choose which store to show' });
   const date = req.query.date || storeToday(storeTz(sid));
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Date must look like 2026-12-21' });
-  res.json({ storeId: sid, ...deliveryLog(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())), sid, date) });
+  res.json({ storeId: sid, ...deliveryLog(orders.filter(o => canSeeStore(req, o.storeId || defaultStoreId())), sid, date, storeTz(sid)) });
 });
 
 // ========== OFFLINE SYNC ==========

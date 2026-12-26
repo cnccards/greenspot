@@ -984,3 +984,11 @@ test('a grower offer naming a bad store is refused, not sent to the default stor
   const ok = await call('POST', '/api/grower/offers', { strain: 'Round Twenty Eight', quantity: 100, price: 5 }, g2);
   assert.strictEqual(ok.status, 201, ok.text);
 });
+
+test('a delivery run is logged on the store\'s own day', () => {
+  const { deliveryLog } = require('../lib/delivery');
+  // Completed at 06:30 UTC on 26 Dec: 22:30 on the 25th in Los Angeles, 01:30 on the 26th in Detroit.
+  const run = { id: 1, storeId: 5, fulfilment: 'delivery', status: 'completed', dispatchedAt: '2026-12-26T06:00:00Z', completedAt: '2026-12-26T06:30:00Z', items: [], total: 20, driverName: 'Sam' };
+  assert.strictEqual(deliveryLog([run], 5, '2026-12-25', 'America/Los_Angeles').rows.length, 1, 'logged on the Los Angeles day');
+  assert.strictEqual(deliveryLog([run], 5, '2026-12-25', 'America/Detroit').rows.length, 0, 'not logged on the Detroit day');
+});
