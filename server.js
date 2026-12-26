@@ -1859,12 +1859,14 @@ app.get('/api/v1/delivery/log', requireAdmin, requirePerm('reports_view'), (req,
 app.get('/api/account/stores', (req, res) => res.json(stores.map(st => ({ id: st.id, name: st.name, state: st.state, open: salesOpen(st) }))));
 // Only the store named in the request, and only lab-passed lots. No store named means no lots (never another store's stock).
 // Internal lot notes are not sent to shoppers.
+// Public list for the shop. Only for a store open for sales, and it says sold out rather than giving exact stock counts.
 app.get('/api/grower/lots', (req, res) => {
   const sid = resolveStore(req);
-  if (!sid) return res.json([]);
+  const st = sid ? storeById(sid) : null;
+  if (!st || !salesOpen(st)) return res.json([]);
   res.json(inventory
     .filter(i => i.storeId === sid && (!i.demo || isDemoMode()) && i.labResult === LAB_CLEARED && i.quantity > 0)
-    .map(i => ({ id: i.id, sku: i.sku, strain: i.strain, quantity: i.quantity, price: i.price, image: null })));
+    .map(i => ({ id: i.id, sku: i.sku, strain: i.strain, soldOut: i.quantity < 3.5, price: i.price, image: null })));
 });
 
 app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res) => {

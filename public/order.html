@@ -336,7 +336,7 @@
     $('menu').innerHTML = MENU.length ? MENU.map(m => {
       const qty = CART[m.sku || m.id] || 0;
       const key = esc(m.sku || m.id);
-      const sold = m.quantity < 3.5;
+      const sold = !!m.soldOut;
       return `<div class="row">
         <div><b>${esc(m.strain)}</b><div class="muted">${money(m.price)} per 3.5 g${m.notes ? ' · ' + esc(m.notes) : ''}${sold ? ' · <span class="pill bad">Sold out</span>' : ''}</div></div>
         <div class="qty">

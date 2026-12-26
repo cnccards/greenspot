@@ -164,3 +164,11 @@ test('email links use the configured site address, not the request Host header',
   assert.strictEqual(publicOrigin(spoofed, { PUBLIC_ORIGIN: 'https://app.greenspot.example/' }), 'https://app.greenspot.example', 'the configured site wins, without a trailing slash');
   assert.strictEqual(publicOrigin(spoofed, {}), 'https://attacker.example', 'with nothing configured, the request host is used (local use only)');
 });
+
+test('the public shop list is empty for a store that is not open for sales', async () => {
+  const made = await call('POST', '/api/v1/stores', { name: 'Not Open Yet', state: 'MI' });
+  assert.strictEqual(made.status, 201, made.text);
+  const list = await call('GET', `/api/grower/lots?storeId=${made.body.id}`);
+  assert.strictEqual(list.status, 200);
+  assert.deepStrictEqual(list.body, [], 'no stock is shown before the store is open');
+});
