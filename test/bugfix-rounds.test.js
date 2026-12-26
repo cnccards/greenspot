@@ -178,3 +178,11 @@ test('state logs: an evening sale is dated the store\'s day and shows the store\
   // 22:00 on 25 Dec in Michigan is 03:00 on 26 Dec in UTC.
   assert.deepStrictEqual(localDayAndTime('2026-12-26T03:00:00Z', 'America/Detroit'), { date: '2026-12-25', time: '22:00:00' });
 });
+
+test('a delivery run that finishes after 9pm in Michigan is on that day\'s delivery log', () => {
+  const { deliveryLog } = require('../lib/delivery');
+  const run = { fulfilment: 'delivery', storeId: 1, status: 'completed', dispatchedAt: '2026-12-26T02:30:00Z', completedAt: '2026-12-26T03:10:00Z', items: [], total: 20, deliveryAddress: '1 Test St' };
+  const log = deliveryLog([run], 1, '2026-12-25');
+  assert.strictEqual(log.summary.runs, 1, 'the run is on the Michigan day it finished (25 Dec), not the UTC day');
+  assert.strictEqual(deliveryLog([run], 1, '2026-12-26').summary.runs, 0, 'and not on the next day');
+});
