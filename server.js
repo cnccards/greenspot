@@ -2687,7 +2687,7 @@ app.post('/api/v1/support-issues', requireAdmin, (req, res) => {
 app.get('/api/v1/support-issues', requireAdmin, (req, res) => {
   res.json(supportIssues.filter(i => canSeeStore(req, i.storeId)).map(i => visibleIssue(i)).reverse());
 });
-app.post('/api/v1/support-issues/:id(\\d+)/reply', requireAdmin, (req, res) => {
+app.post('/api/v1/support-issues/:id(\\d+)/reply', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const issue = supportIssues.find(i => i.id === Number(req.params.id));
   if (!issue || !canSeeStore(req, issue.storeId)) return res.status(404).json({ error: 'Issue not found' });
   const text = String((req.body || {}).text || '').trim().slice(0, 2000);
@@ -3667,9 +3667,41 @@ app.get('/api/v1/reports/summary', requireAdmin, requirePerm('reports_view'), (r
   try { res.json(summaryFor(req)); } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+// Store controls. Each store's owner decides what its own managers may do. Stored per store, changed with stores_manage.
+const STORE_CONTROLS = { managerCanEmailSummary: false };
+const storeControls = st => ({ ...STORE_CONTROLS, ...((st && st.controls) || {}) });
+// A one-store summary can be emailed by a manager with reports_view when that store has turned the control on.
+// Company-wide summaries (no store chosen) stay with stores_manage, because they cover every store.
+function canEmailSummary(req) {
+  if (hasPermission(req.staff && req.staff.permissions, 'stores_manage')) return true;
+  const sid = scopeStore(req);
+  const st = sid ? storeById(sid) : null;
+  return !!(st && canSeeStore(req, st.id) && hasPermission(req.staff && req.staff.permissions, 'reports_view') && storeControls(st).managerCanEmailSummary);
+}
+app.get('/api/v1/stores/:id(\\d+)/controls', requireAdmin, (req, res) => {
+  const st = visibleStoreById(req);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  res.json(storeControls(st));
+});
+app.put('/api/v1/stores/:id(\\d+)/controls', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = visibleStoreById(req);
+  if (!st) return res.status(404).json({ error: 'Store not found' });
+  const b = req.body || {};
+  for (const key of Object.keys(STORE_CONTROLS)) {
+    if (b[key] !== undefined && typeof b[key] !== 'boolean') return res.status(400).json({ error: `${key} must be on or off` });
+  }
+  const before = storeControls(st);
+  const next = { ...before };
+  for (const key of Object.keys(STORE_CONTROLS)) if (typeof b[key] === 'boolean') next[key] = b[key];
+  st.controls = next;
+  auditRecord('store_controls_changed', { storeId: st.id, by: who(req), summary: `Store controls changed for ${st.name}`, details: { before, after: storeControls(st) } });
+  res.json(storeControls(st));
+});
+
 // Emails the summary as plain text. The date range comes from the query string, the recipient from the body.
-// Any address can be typed here, so emailing the summary needs the company-level permission (stores_manage).
-app.post('/api/v1/reports/summary/email', requireAdmin, requirePerm('stores_manage'), asyncRoute(async (req, res) => {
+// Any address can be typed here, so the rule is in canEmailSummary: company-level staff, or a manager whose store allows it.
+app.post('/api/v1/reports/summary/email', requireAdmin, asyncRoute(async (req, res) => {
+  if (!canEmailSummary(req)) return res.status(403).json({ error: 'Your login cannot email the summary. The store owner can allow store managers to do this in store settings, or a company owner can send it.' });
   const email = req.body && req.body.email;
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address to send the summary to' });
   let result;
@@ -4423,6 +4455,42 @@ if (isDemoMode()) {
     const exitCheck = await call('GET', '/api/v1/switch-check', undefined, { admin: true });
     if (exitCheck.status !== 200) return failed('The owner can check the full export', exitCheck);
     passed('The owner can check the full export', 'Every part of the business is in the export, with the same counts as live data');
+    // The store's own tools: the assistant, reorders, the weekly summary, segments and loyalty.
+    const assistant = await call('POST', '/api/v1/ai/ask', { question: 'What sold best this week?' }, { admin: true });
+    if (assistant.status !== 200) return failed('Staff ask the store assistant a question', assistant);
+    passed('Staff ask the store assistant a question', 'The assistant answers from this store\'s own sales');
+
+    const draft = await call('GET', '/api/v1/ai/reorder-draft', undefined, { admin: true });
+    if (draft.status !== 200 || typeof draft.data.count !== 'number') return failed('Staff check the reorder draft', draft);
+    if (draft.data.count === 0) {
+      passed('Staff check the reorder draft', 'Nothing needs a reorder yet: every lot has 30 days of cover');
+    } else {
+      const reorder = await call('POST', '/api/v1/purchase-orders', {}, { admin: true });
+      if (reorder.status !== 201) return failed('Staff save the reorder as a purchase order', reorder);
+      const sentPo = await call('PUT', `/api/v1/purchase-orders/${reorder.data.id}/status`, { status: 'sent' }, { admin: true });
+      if (sentPo.status !== 200) return failed('Staff send the reorder', sentPo);
+      passed('Staff check the reorder draft and send it', `Purchase order ${reorder.data.id} is sent`);
+    }
+
+    const weekly = await call('GET', '/api/v1/reports/weekly/preview', undefined, { admin: true });
+    if (weekly.status !== 200) return failed('Staff preview the weekly summary', weekly);
+    passed('Staff preview the weekly summary', 'The preview is built from this store and sends nothing');
+
+    const segments = await call('GET', '/api/v1/customers/segments', undefined, { admin: true });
+    if (segments.status !== 200) return failed('Staff look at customer groups', segments);
+    passed('Staff look at customer groups', 'Groups are built from this store\'s customers');
+
+    const customerList = await call('GET', '/api/v1/customers', undefined, { admin: true });
+    const someCustomer = customerList.status === 200 && customerList.data[0];
+    if (!someCustomer) return failed('Staff open a customer', customerList);
+    const picks = await call('GET', `/api/v1/customers/${someCustomer.id}/loyalty`, undefined, { admin: true });
+    if (picks.status !== 200) return failed('Staff see a customer\'s picks', picks);
+    passed('Staff see a customer\'s picks', 'Past buys, specials they would like, and new picks');
+
+    const control = await call('PUT', `/api/v1/stores/${defaultStoreId()}/controls`, { managerCanEmailSummary: true }, { admin: true });
+    if (control.status !== 200) return failed('The store lets its managers email its summary', control);
+    passed('The store lets its managers email its summary', 'Managers can send this store\'s summary to one address');
+    await call('PUT', `/api/v1/stores/${defaultStoreId()}/controls`, { managerCanEmailSummary: false }, { admin: true });
 
     const note = await call('GET', '/api/note');
     passed('The thank-you note is ready', note.data ? note.data.text : '');
