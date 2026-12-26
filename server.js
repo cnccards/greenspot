@@ -1405,7 +1405,9 @@ app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), 
   const o = orders.find(x => x.id == req.params.id && canSeeStore(req, x.storeId));
   if (!o) return res.status(404).json({ error: 'Sale not found' });
   if (o.status !== 'completed') return res.status(409).json({ error: 'Only a completed sale can be voided' });
-  if (!sameDay(o.createdAt)) return res.status(409).json({ error: 'Only a sale from today can be voided. Ask the owner for a correction.' });
+  // "Today" is the sale's own store's day.
+  const saleTz = storeTz(o.storeId);
+  if (dayOf(o.createdAt, saleTz) !== storeToday(saleTz)) return res.status(409).json({ error: 'Only a sale from today can be voided. Ask the owner for a correction.' });
   if (dayLockOf(storeById(o.storeId)).voidsAfterCount && todayCounted(o.storeId)) return res.status(409).json({ error: 'Today\'s drawer is already counted, and this store does not allow voids after the count. The store owner can change that in store settings.' });
   // A sale with a return was already partly refunded, and returned product is not back on the shelf. A void would undo both, so it is refused.
   if (saleReturns.some(r => r.orderId === o.id)) return res.status(409).json({ error: 'This sale has a return, so it cannot be voided. The return already refunded the customer.' });

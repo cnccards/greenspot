@@ -791,3 +791,12 @@ test('a drawer count puts a late sale on the store\'s own day, not Michigan\'s',
   assert.strictEqual(expectedCash([sale], 5, '2026-12-25', [], 0, [], 'America/Los_Angeles').salesCount, 1, 'counted on the Los Angeles day');
   assert.strictEqual(expectedCash([sale], 5, '2026-12-25', [], 0, [], 'America/Detroit').salesCount, 0, 'not counted on the Detroit day');
 });
+
+test('a sale is voidable on its own store\'s day', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Void Day', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1 });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const v = await call('POST', `/api/v1/orders/${sale.body.id}/void`, { reason: 'Same day check from the store' });
+  assert.strictEqual(v.status, 200, v.text);
+});
