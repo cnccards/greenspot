@@ -2298,6 +2298,11 @@ app.get('/api/v1/session', requireAdmin, (req, res) => res.json({ company, staff
 const roleOf = id => roles.find(r => r.id === id) || null;
 const roleName = id => (roleOf(id) ? roleOf(id).name : id);
 const isRoleId = id => !!roleOf(id);
+// Someone who manages staff can only give a role whose permissions they already hold. Otherwise they could hand out more power than they have.
+const canGiveRole = (req, roleId) => {
+  const r = roleOf(roleId);
+  return !!r && r.permissions.every(p => hasPermission(req.staff.permissions, p));
+};
 
 // Owner view: who changed staff and roles, newest first.
 app.get('/api/v1/access-changes', requireAdmin, requirePerm('roles_manage'), (req, res) => {
@@ -2371,6 +2376,7 @@ app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) 
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
   if (!isRoleId(roleId)) return res.status(400).json({ error: 'Choose a role that exists' });
   if (roleId === OWNER_ROLE && !hasPermission(req.staff.permissions, 'roles_manage')) return res.status(403).json({ error: 'Only an owner can give the Owner role' });
+  if (!canGiveRole(req, roleId)) return res.status(403).json({ error: 'You cannot give a role with more permissions than your own' });
   const storeError = checkStoreIds(storeIds);
   if (storeError) return res.status(400).json({ error: storeError });
   const normalised = email.trim().toLowerCase();
@@ -2395,6 +2401,7 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
   }
   const nextDisabled = disabled !== undefined ? !!disabled : !!member.disabled;
   if (req.staff.id === member.id && nextDisabled) return res.status(409).json({ error: 'You cannot disable your own login' });
+  if (nextRole !== member.roleId && !canGiveRole(req, nextRole)) return res.status(403).json({ error: 'You cannot give a role with more permissions than your own' });
   const storeError = checkStoreIds(storeIds);
   if (storeError) return res.status(400).json({ error: storeError });
   const activeOwners = staff.filter(x => x.roleId === OWNER_ROLE && !x.disabled).length;

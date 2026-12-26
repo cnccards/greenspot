@@ -302,3 +302,18 @@ test('a campaign needs a product, and its prices must make sense', async () => {
   assert.strictEqual(fine.status, 200, fine.text);
   assert.strictEqual(fine.body.price, 25);
 });
+
+test('someone who manages staff cannot hand out a role with more permissions than their own', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Escalation Check', state: 'MI' });
+  const helperRole = await call('POST', '/api/v1/roles', { name: 'Helper ' + Date.now(), permissions: ['staff_manage', 'settings_manage'] });
+  assert.strictEqual(helperRole.status, 201, helperRole.text);
+  const pw = 'staff-helper-pass-1';
+  const helper = await call('POST', '/api/v1/staff', { name: 'Staff Helper', email: 'helper-' + Date.now() + '@example.com', password: pw, role: helperRole.body.id, storeIds: null });
+  assert.strictEqual(helper.status, 201, helper.text);
+  const login = await call('POST', '/api/v1/session/login', { email: helper.body.email, password: pw });
+  const h = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const grab = await call('POST', '/api/v1/staff', { name: 'Grab Bag', email: 'grab-' + Date.now() + '@example.com', password: 'grab-pass-12345', role: 'district_manager' }, h);
+  assert.strictEqual(grab.status, 403, grab.text);
+  const bump = await call('PUT', '/api/v1/staff/' + helper.body.id, { role: 'district_manager' }, h);
+  assert.strictEqual(bump.status, 403, bump.text);
+});
