@@ -3491,6 +3491,8 @@ function validTimezone(tz) {
 }
 function summaryFor(req) {
   const today = storeToday();
+  if (req.query.to && !realDay(req.query.to)) throw new Error('The end date must look like 2026-12-21, a real date');
+  if (req.query.from && !realDay(req.query.from)) throw new Error('The start date must look like 2026-12-21, a real date');
   const to = req.query.to || today;
   const from = req.query.from || addDaysISO(to, -6);
   const tz = req.query.tz || DEFAULT_TIMEZONE;

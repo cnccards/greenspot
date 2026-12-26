@@ -428,3 +428,9 @@ test('compliance and medical exports refuse a bad date range too, so an empty fi
   }
   assert.strictEqual((await call('GET', '/api/v1/compliance/records?from=2026-01-01&to=2026-12-31')).status, 200);
 });
+
+test('the weekly summary gives a plain message for a bad end date', async () => {
+  const r = await call('GET', '/api/v1/reports/summary?to=garbage');
+  assert.strictEqual(r.status, 400);
+  assert.match(r.body.error, /real date/, r.text);
+});
