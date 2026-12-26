@@ -241,3 +241,21 @@ test('a new lot with no lab result cannot be sold until it is cleared', async ()
   const bad = await call('POST', '/api/v1/inventory', { sku: 'BAD-LAB', strain: 'Bad Lab', quantity: 1, price: 1, labResult: 'Cleared!', storeId: 1 });
   assert.strictEqual(bad.status, 400, 'only Pass, Fail or Pending is a lab result');
 });
+
+test('loyalty points earned at one store cannot be spent at another', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Points Home', state: 'MI' });
+  const other = await call('POST', '/api/v1/stores', { name: 'Points Away', state: 'MI' });
+  assert.strictEqual(other.status, 201, other.text);
+  await call('PUT', `/api/v1/stores/${other.body.id}/hours`, { text: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => d + ' 08:00-23:59').join('\n'), timezone: 'America/Detroit' });
+  const lot = await call('POST', '/api/v1/inventory', { sku: 'AWAY-1', strain: 'Away Lot', quantity: 500, price: 10, labResult: 'Pass', storeId: other.body.id });
+  assert.strictEqual(lot.status, 200, lot.text);
+  const pw = 'points-home-pass-1';
+  const reg = await (await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Home Shopper', email: 'home-shopper-' + Date.now() + '@example.com', phone: '555-0111', password: pw, ageConfirmed: true }) })).json();
+  const shop = (body) => fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + reg.token }, body: JSON.stringify(body) });
+  const slots = await (await fetch(base + `/api/v1/public/stores/${other.body.id}/pickup-slots`)).json();
+  const pickupTime = (slots.slots || slots)[0].at;
+  const elsewhere = await shop({ items: [{ sku: 'AWAY-1', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', redeemPoints: 100, storeId: other.body.id, pickupTime });
+  const text = await elsewhere.text();
+  assert.strictEqual(elsewhere.status, 409, text);
+  assert.match(text, /another store/, 'the points belong to the store where the member joined');
+});

@@ -3043,6 +3043,8 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     if (!Number.isInteger(pointsTyped) || pointsTyped % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
     const member = req.account.customerId ? customers.find(c => c.id == req.account.customerId) : null;
     if (!member) return res.status(400).json({ error: 'Sign in to a loyalty account to use points.' });
+    // Points belong to the store where the member joined. They cannot be spent at another store.
+    if ((member.storeId || defaultStoreId()) !== sid) return res.status(409).json({ error: 'Your points were earned at another store, so they cannot be used here.' });
     const freePoints = Math.max(0, (member.loyaltyPoints || 0) - pointsReserved(member.id));
     if (freePoints < pointsTyped) return res.status(409).json({ error: `You have ${freePoints} points free, not ${pointsTyped}. The rest are set aside for your open orders.` });
     order.redeemPoints = pointsTyped;
@@ -3255,8 +3257,8 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   let redeemer = null;
   if (redeemRaw > 0) {
     if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
-    redeemer = o.customerId ? customers.find(c => c.id == o.customerId) : null;
-    if (!redeemer) return res.status(400).json({ error: 'This pickup has no loyalty member, so points cannot be used.' });
+    redeemer = o.customerId ? customers.find(c => c.id == o.customerId && (c.storeId || defaultStoreId()) === o.storeId) : null;
+    if (!redeemer) return res.status(400).json({ error: 'This pickup has no loyalty member at this store, so points cannot be used.' });
     if ((redeemer.loyaltyPoints || 0) < redeemRaw) return res.status(409).json({ error: `This member has ${redeemer.loyaltyPoints || 0} points, not ${redeemRaw}.` });
   }
   // The customer's ID is checked at every handover, before the order is given out.
@@ -3331,7 +3333,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     o.loyaltyPointsRedeemed = pointsUsed;
   }
   // Earn one point per whole dollar on the pickup, the same as the counter.
-  const pickupMember = o.customerId ? customers.find(c => c.id == o.customerId) : null;
+  const pickupMember = o.customerId ? customers.find(c => c.id == o.customerId && (c.storeId || defaultStoreId()) === o.storeId) : null;
   if (pickupMember) {
     const earned = Math.floor(total);
     pickupMember.loyaltyPoints = (pickupMember.loyaltyPoints || 0) + earned;
