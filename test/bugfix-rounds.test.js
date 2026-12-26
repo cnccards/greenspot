@@ -720,3 +720,14 @@ test('marketing offers only lots that passed lab testing and have stock', async 
   assert.ok(!deals.body.lots.some(l => l.strain === 'Round Six Untested'), 'an untested lot is not in the deals list');
   assert.strictEqual(deals.body.draftPrice, null, 'an untested lot gets no draft price');
 });
+
+test('a lot posted to the grower route keeps a real zero and needs a name', async () => {
+  const noName = await call('POST', '/api/grower/lots', { quantity: 10, price: 5, storeId: 1 });
+  assert.strictEqual(noName.status, 400);
+  const zero = await call('POST', '/api/grower/lots', { strain: 'Round Seven Zero', quantity: 0, price: 0, storeId: 1 });
+  assert.strictEqual(zero.status, 200, zero.text);
+  assert.strictEqual(zero.body.quantity, 0, 'a zero quantity is not turned into 100');
+  assert.strictEqual(zero.body.price, 0, 'a zero price is not turned into $12');
+  const neg = await call('POST', '/api/grower/lots', { strain: 'Round Seven Negative', quantity: -5, price: 5, storeId: 1 });
+  assert.strictEqual(neg.status, 400);
+});

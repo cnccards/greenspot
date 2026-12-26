@@ -1949,8 +1949,21 @@ app.get('/api/grower/lots', (req, res) => {
 });
 
 app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res) => {
-  const item = { id: nextInventoryId++, storeId: resolveStore(req) || defaultStoreId(), sku: 'NEW-' + nextInventoryId, strain: req.body.strain, quantity: +req.body.quantity || 100, price: +req.body.price || 12, notes: req.body.notes || '', thc: 20, labResult: 'Pending', category: 'Flower' };
+  const b = req.body || {};
+  const strain = typeof b.strain === 'string' ? b.strain.trim() : '';
+  if (!strain) return res.status(400).json({ error: 'Give the product a name' });
+  if (strain.length > 120) return res.status(400).json({ error: 'Keep the product name under 120 characters' });
+  // A value left out gets a default. A value that is sent is checked as sent, so 0 stays 0.
+  const pick = (v, fallback) => (v === undefined || v === null || v === '') ? fallback : Number(v);
+  const quantity = pick(b.quantity, 100);
+  const price = pick(b.price, 12);
+  if (!Number.isFinite(quantity) || quantity < 0) return res.status(400).json({ error: 'Quantity must be grams, 0 or more' });
+  if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'Price must be 0 or more' });
+  const sid = resolveStore(req) || defaultStoreId();
+  const item = { id: nextInventoryId++, storeId: sid, sku: 'NEW-' + nextInventoryId, strain, quantity, price, notes: typeof b.notes === 'string' ? b.notes.slice(0, 500) : '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
+  auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku} ${strain}`, details: { labResult: 'Pending', sku: item.sku, strain, quantity, price } });
+  persist();
   res.json(item);
 });
 
