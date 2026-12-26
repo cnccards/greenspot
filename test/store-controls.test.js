@@ -118,3 +118,11 @@ test('deals follow discount rights: a store manager can set them, a cashier cann
   const no = await call('PUT', '/api/v1/stores/1/deals', { deals: [{ title: 'Cashier deal', detail: 'x' }] }, cashier);
   assert.strictEqual(no.status, 403, no.text);
 });
+
+test('the dashboard and report averages are labelled by what they include', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.html'), 'utf8');
+  assert.ok(html.includes("label: 'Average basket', value: money(k.averageBasket), foot: 'Total with tax, per sale'"));
+  assert.ok(html.includes("tile('Average sale (before tax)'"));
+});

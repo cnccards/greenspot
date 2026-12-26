@@ -1253,7 +1253,7 @@
     const plannedFoot = planned.length ? `${money(fixed.cash)} cash, ${money(fixed.card)} card fixed; rest at pickup` : 'No customer has planned a payment';
     $('kpis').innerHTML = [
       { label: 'Sales today', value: money(k.salesToday), foot: `${k.transactionsToday} completed sales` },
-      { label: 'Average basket', value: money(k.averageBasket), foot: 'Including tax' },
+      { label: 'Average basket', value: money(k.averageBasket), foot: 'Total with tax, per sale' },
       { label: 'Waiting for pickup', value: k.openPickups, foot: 'Customers on the spot list', go: 'pickup' },
       { label: 'Planned at pickup', value: planned.length, foot: plannedFoot },
       { label: 'Lots in stock', value: k.inventoryLots, foot: `${d.lowStock.length} running low`, go: 'inventory' },
@@ -2107,7 +2107,7 @@
     $('sumTiles').innerHTML = [
       tile('Revenue before tax', money(s.revenue), changeText(c.revenue)),
       tile('Sales', s.sales, changeText(c.sales)),
-      tile('Average sale', money(s.averageSale), changeText(c.averageSale)),
+      tile('Average sale (before tax)', money(s.averageSale), changeText(c.averageSale)),
       tile('Taken, with tax', money(s.total), changeText(c.total)),
       tile('Grams sold', `${s.grams} g`, changeText(c.grams)),
       tile('Discounts given', money(s.discounts), `${Math.round(s.discountShare * 100)}% of gross sales`),
@@ -2571,7 +2571,7 @@
     $('ldKpis').innerHTML = [
       tile('Revenue before tax', money(k.revenue), `${pctText(k.revenueChangePct)} vs prior period`),
       tile('Sales', k.sales, `${pctText(k.salesChangePct)} vs prior period`),
-      tile('Average sale', money(k.avgBasket), `${k.grams} g sold`),
+      tile('Average sale (before tax)', money(k.avgBasket), `${k.grams} g sold`),
       tile('Medical share', k.medicalShare + '%', `${k.medicalSales} medical sale(s), ${money(k.medicalRevenue)}`),
       tile('Tax collected', money(k.tax), `Adult use ${money(k.adultTax)} · medical ${money(k.medicalTax)}`),
       tile('Discounts given', money(k.discount), 'Before tax'),
