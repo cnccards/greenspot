@@ -591,3 +591,9 @@ test('a staff manager limited to one store only sees and changes staff of that s
   assert.strictEqual((await call('POST', '/api/v1/staff', { name: 'Sneaky', email: 'sneaky-' + Date.now() + '@example.com', password: 'sneaky-pass-12345', role: 'cashier', storeIds: [theirs.id] }, h)).status, 403);
   assert.strictEqual((await call('POST', '/api/v1/staff', { name: 'Fine Hire', email: 'fine-' + Date.now() + '@example.com', password: 'fine-pass-12345', role: 'cashier', storeIds: [mine.id] }, h)).status, 201);
 });
+
+test('customer segments count the same customers as the customer list for the same store', async () => {
+  const list = (await call('GET', '/api/v1/customers?storeId=1')).body;
+  const seg = (await call('GET', '/api/v1/customers/segments?storeId=1')).body;
+  assert.strictEqual(seg.total, list.length, 'the segment total matches the customer list');
+});

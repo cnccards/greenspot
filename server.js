@@ -1413,7 +1413,7 @@ app.post('/api/v1/phone-ai/inbound', (req, res) => {
 app.get('/api/v1/customers/segments', requireAdmin, requirePerm('reports_view'), (req, res) => {
   const sid = resolveStore(req) || defaultStoreId();
   if (!canSeeStore(req, sid)) return res.status(403).json({ error: 'Your login cannot see this store' });
-  res.json(segments({ customers: customers.filter(c => c.storeId === sid) }));
+  res.json(segments({ customers: customers.filter(c => (c.storeId || defaultStoreId()) === sid) }));
 });
 
 // Shopper: the lots from one of their past pickups that are still available, to add again. Places no order.
