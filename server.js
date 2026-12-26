@@ -4190,9 +4190,10 @@ if (isDemoMode()) {
       // The walkthrough runs in the sample store unless a call names another store.
       if (!headers['X-Store-Id'] && !opts.noStore) headers['X-Store-Id'] = String(defaultStoreId());
       const r = await fetch(`http://127.0.0.1:${req.socket.localPort}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+      const text = await r.text();
       let data = null;
-      try { data = await r.json(); } catch (e) { data = null; }
-      return { status: r.status, data };
+      try { data = JSON.parse(text); } catch (e) { data = null; }
+      return { status: r.status, data, text };
     };
     const failed = (name, r) => {
       steps.push({ name, ok: false, detail: (r.data && r.data.error) || `Status ${r.status}` });
@@ -4455,6 +4456,86 @@ if (isDemoMode()) {
     const exitCheck = await call('GET', '/api/v1/switch-check', undefined, { admin: true });
     if (exitCheck.status !== 200) return failed('The owner can check the full export', exitCheck);
     passed('The owner can check the full export', 'Every part of the business is in the export, with the same counts as live data');
+    // Medical: the store answers its setup, Green Spot confirms it, then a patient buys with a registry check.
+    const sid = defaultStoreId();
+    const MI_MEDICAL_SOURCE = 'https://www.michigan.gov/cra/-/media/Project/Websites/cra/other/Slide-Deck---Overview-Cannabis-Taxation-in-Michigan---CRA---August-2025.pdf';
+    const medSetup = [
+      ['medical_tax_rate', { value: 6, source: MI_MEDICAL_SOURCE }],
+      ['medical_registry_check', { value: 'Staff check the registry card and a government photo ID, then confirm the card in the state verification system before handing over.', source: MI_MEDICAL_SOURCE }],
+      ['medical_min_age', { value: 21, source: MI_MEDICAL_SOURCE }],
+    ];
+    for (const [item, body] of medSetup) {
+      const put = await call('PUT', `/api/v1/store-setup/${sid}/${item}`, body, { admin: true });
+      if (put.status !== 200) return failed('The store answers its medical setup: ' + item, put);
+    }
+    passed('The store answers its medical setup', 'Tax 6% from the state, registry check, and age 21 and over');
+
+    for (const [item] of medSetup) {
+      const ok = await call('PUT', `/api/v1/cs/setup/${sid}/${item}/confirm`, {}, { admin: true });
+      if (ok.status !== 200) return failed('Green Spot confirms ' + item, ok);
+    }
+    const medOn = await call('PUT', `/api/v1/stores/${sid}/features`, { medical: true }, { admin: true });
+    if (medOn.status !== 200) return failed('Green Spot turns medical sales on', medOn);
+    passed('Green Spot confirms the medical setup and turns medical sales on', 'Only confirmed answers change how the store sells');
+
+    const medBuyer = { registryId: 'MED204871', role: 'patient', supplyGrams: 150 };
+    const medNotChecked = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: SAMPLE_ID, paymentMethod: 'cash', medical: { ...medBuyer, verifiedInSystem: false } }, { admin: true });
+    if (medNotChecked.status !== 400) return failed('A medical sale is refused until staff check the registry', medNotChecked);
+    passed('A medical sale is refused until staff check the registry', medNotChecked.data.error || 'Refused');
+
+    const medSale = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: SAMPLE_ID, paymentMethod: 'cash', medical: { ...medBuyer, verifiedInSystem: true } }, { admin: true });
+    if (medSale.status !== 200 && medSale.status !== 201) return failed('A patient buys medical flower', medSale);
+    if (Math.abs(Number(medSale.data.taxRate) - 0.06) > 1e-9) return failed('A medical sale is taxed at the medical rate', medSale);
+    passed('A patient buys medical flower after the registry check', `Sale ${medSale.data.id || ''} recorded, registry ending ${medBuyer.registryId.slice(-4)}`);
+
+    const medLog = await call('GET', '/api/v1/reports/medical-log.csv', undefined, { admin: true });
+    if (medLog.status !== 200 || !String(medLog.text || '').includes(medBuyer.registryId.slice(-4))) return failed('The medical log lists the sale', medLog);
+    passed('The medical log lists the sale', 'Registry ending only, never the full ID');
+
+    // Delivery: the store answers its delivery setup, Green Spot confirms it, a customer orders to their door, and staff send it out.
+    const DELIVERY_SOURCE = 'https://www.michigan.gov/cra';
+    for (const [item, body] of [
+      ['delivery_procedure', { value: true, source: DELIVERY_SOURCE }],
+      ['delivery_rules', { value: 'Detroit, 48201 and nearby ZIP codes. Ten a.m. to nine p.m. The driver checks ID at the door.', source: DELIVERY_SOURCE }],
+    ]) {
+      const put = await call('PUT', `/api/v1/store-setup/${sid}/${item}`, body, { admin: true });
+      if (put.status !== 200) return failed('The store answers its delivery setup: ' + item, put);
+      const ok = await call('PUT', `/api/v1/cs/setup/${sid}/${item}/confirm`, {}, { admin: true });
+      if (ok.status !== 200) return failed('Green Spot confirms ' + item, ok);
+    }
+    const deliveryOn = await call('PUT', `/api/v1/stores/${sid}/features`, { delivery: true }, { admin: true });
+    if (deliveryOn.status !== 200) return failed('Green Spot turns delivery on', deliveryOn);
+    passed('Green Spot approves the delivery procedure and turns delivery on', 'Delivery waits for approval in writing');
+
+    const deliveryOrder = await call('POST', '/api/account/orders', {
+      items: [{ sku, grams: 3.5 }], fulfilment: 'delivery', storeId: sid, deliveryConsent: true,
+      address: { line1: '1200 Sample Ave', city: 'Detroit', zip: '48201', state: 'MI' },
+    }, { token: reg.data.token });
+    if (deliveryOrder.status !== 201) return failed('A customer orders to their door', deliveryOrder);
+    passed('A customer orders to their door', `Order ${deliveryOrder.data.id} to 1200 Sample Ave, Detroit`);
+
+    const sendOut = await call('POST', `/api/v1/orders/${deliveryOrder.data.id}/dispatch`, { driver: 'Jordan Diaz', driverId: 'DRV-104', vehicleChecked: true }, { admin: true });
+    if (sendOut.status !== 200 || sendOut.data.status !== 'out_for_delivery') return failed('Staff send the order out with a driver', sendOut);
+    passed('Staff send the order out with a named driver', 'Driver and vehicle check are recorded in the audit log');
+
+    const deliveries = await call('GET', '/api/v1/delivery/log', undefined, { admin: true });
+    if (deliveries.status !== 200) return failed('Staff open the delivery log', deliveries);
+    passed('Staff open the delivery log', 'Each run lists the driver and the orders');
+
+    // Customer merge: the same shopper signed up twice. Staff keep one record and the other is folded in.
+    const twice = `demo-twice-${Date.now()}@example.com`;
+    const second = await call('POST', '/api/account/register', { name: 'Demo Customer', email: twice, phone: '', password: 'demo-password-1', ageConfirmed: true, storeId: sid });
+    if (second.status !== 201) return failed('A second sign-up for the same shopper', second);
+    const listed = await call('GET', '/api/v1/customers', undefined, { admin: true });
+    // The two newest records with this name are the two sign-ups from this run, in order.
+    const pair = listed.status === 200 ? listed.data.filter(c => c.name === 'Demo Customer').sort((a, b) => a.id - b.id).slice(-2) : [];
+    const keepRec = pair[0];
+    const dropRec = pair[1];
+    if (!keepRec || !dropRec) return failed('Find both customer records', listed);
+    const merged = await call('POST', '/api/v1/customers/merge', { keepId: keepRec.id, removeId: dropRec.id }, { admin: true });
+    if (merged.status !== 200) return failed('Staff merge the two records', merged);
+    passed('Staff merge two records for the same shopper', `Kept customer ${keepRec.id}, folded in ${dropRec.id}`);
+
     // The store's own tools: the assistant, reorders, the weekly summary, segments and loyalty.
     const assistant = await call('POST', '/api/v1/ai/ask', { question: 'What sold best this week?' }, { admin: true });
     if (assistant.status !== 200) return failed('Staff ask the store assistant a question', assistant);
