@@ -102,3 +102,46 @@ test('gift cards sold for cash on the day count in the drawer; other stores and 
   assert.strictEqual(r.expected, 225, 'float 200 plus the $25 card sold today at store 1');
   assert.strictEqual(expectedCash([], 1, '2026-12-25', [], 200).expected, 200, 'no gift sales passed means no change');
 });
+
+async function shopperToken() {
+  // Online accounts open once the store has set its state.
+  const set = await call('PUT', '/api/v1/store', { name: 'Test Store', state: 'MI' });
+  assert.strictEqual(set.status, 200, 'set state ' + set.status);
+  const email = `shopper${Date.now()}${Math.random().toString(36).slice(2, 6)}@example.com`;
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'shopper-pass-1234', name: 'Test Shopper', ageConfirmed: true }) });
+  assert.ok(reg.status < 300, 'register ' + reg.status);
+  const lg = await (await fetch(base + '/api/account/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'shopper-pass-1234' }) })).json();
+  return lg.token;
+}
+
+test('a shopper who types gift card codes is cut off after 20 tries in an hour', async () => {
+  const tok = await shopperToken();
+  const statuses = [];
+  for (let i = 0; i < 21; i++) {
+    const r = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: 'GC-GUESS' + i }) });
+    statuses.push(r.status);
+  }
+  assert.strictEqual(statuses[20], 429, 'the 21st try is refused: ' + statuses.join(','));
+  assert.ok(statuses.slice(0, 20).every(s => s !== 429), 'the first 20 tries are not limited');
+});
+
+test('a pickup whose card no longer covers it is refused, then can be paid another way with the card removed', async () => {
+  const tok = await shopperToken();
+  const card = (await call('POST', '/api/v1/gift-cards', { amount: 25 })).body;
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ items: [{ sku: 'BD-001', qty: 2 }], fulfilment: 'pickup', pickupType: 'inside', giftCardCode: card.code }) });
+  const order = await placed.json();
+  assert.strictEqual(placed.status, 201, order.error);
+  // Spend the card down at the counter, so it no longer covers the pickup.
+  const spend = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 7 }], idScan: ID, giftCardCode: card.code });
+  assert.strictEqual(spend.status, 200, spend.body.error);
+
+  const refused = await call('POST', `/api/v1/orders/${order.id}/fulfil`, { idScan: ID });
+  assert.strictEqual(refused.status, 409);
+  assert.match(refused.body.error, /gift card has/);
+
+  const cash = await call('POST', `/api/v1/orders/${order.id}/fulfil`, { idScan: ID, payWithoutGiftCard: true });
+  assert.strictEqual(cash.status, 200, cash.body.error);
+  assert.strictEqual(cash.body.paymentMethod, 'cash');
+  assert.ok(!cash.body.giftCardCode && !cash.body.giftCardLast4, 'the card is removed from the pickup');
+  assert.ok((await cardBalance(card.code)) > 0, 'the card keeps its balance: it was not charged for this pickup');
+});
