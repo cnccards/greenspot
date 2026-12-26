@@ -332,3 +332,14 @@ test('a role editor cannot add permissions to a role that they do not hold', asy
   const fine = await call('PUT', '/api/v1/roles/' + editorRole.body.id, { permissions: ['roles_manage', 'staff_manage'] }, h);
   assert.strictEqual(fine.status, 200, fine.text);
 });
+
+test('a new lot cannot have a negative quantity, a negative price or a nonsense THC', async () => {
+  const base = { strain: 'Check Lot', sku: 'CHK-' + Date.now(), category: 'flower', thc: 20, storeId: 1 };
+  assert.strictEqual((await call('POST', '/api/v1/inventory', { ...base, quantity: -10, price: 5 })).status, 400);
+  assert.strictEqual((await call('POST', '/api/v1/inventory', { ...base, quantity: 10, price: -3 })).status, 400);
+  assert.strictEqual((await call('POST', '/api/v1/inventory', { ...base, quantity: 'lots', price: 5 })).status, 400);
+  assert.strictEqual((await call('POST', '/api/v1/inventory', { ...base, quantity: 10, price: 5, thc: 140 })).status, 400);
+  const ok = await call('POST', '/api/v1/inventory', { ...base, quantity: 10, price: 5 });
+  assert.strictEqual(ok.status, 200, ok.text);
+  assert.strictEqual(ok.body.quantity, 10);
+});

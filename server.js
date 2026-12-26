@@ -610,7 +610,11 @@ app.post('/api/v1/inventory', requireAdmin, requirePerm('stock_edit'), (req, res
   // so it cannot be sold until a result is recorded. A result given here is written to the record like the lab route.
   const { id: _id, storeId: _store, demo: _demo, labResult: givenLab, ...fields } = req.body || {};
   if (givenLab !== undefined && !['Pass', 'Fail', 'Pending'].includes(givenLab)) return res.status(400).json({ error: 'Lab result must be Pass, Fail, or Pending' });
-  const item = { ...fields, id: nextInventoryId++, category, storeId: sid, labResult: givenLab || 'Pending' };
+  const qty = Number(fields.quantity), price = fields.price === undefined || fields.price === '' ? 0 : Number(fields.price);
+  if (!Number.isFinite(qty) || qty < 0) return res.status(400).json({ error: 'Quantity cannot be negative' });
+  if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'Price cannot be negative' });
+  if (fields.thc !== undefined && fields.thc !== null && fields.thc !== '' && (!Number.isFinite(Number(fields.thc)) || Number(fields.thc) < 0 || Number(fields.thc) > 100)) return res.status(400).json({ error: 'THC must be a percent from 0 to 100' });
+  const item = { ...fields, quantity: qty, price, id: nextInventoryId++, category, storeId: sid, labResult: givenLab || 'Pending' };
   inventory.push(item);
   auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku || 'no SKU'} ${item.strain || ''}`.trim(), details: { labResult: item.labResult, sku: item.sku || null, strain: item.strain || null, quantity: item.quantity, price: item.price, category: item.category || null, labResult: item.labResult || null } });
   res.json(item);
