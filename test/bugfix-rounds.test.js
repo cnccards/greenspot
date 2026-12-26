@@ -343,3 +343,14 @@ test('a new lot cannot have a negative quantity, a negative price or a nonsense 
   assert.strictEqual(ok.status, 200, ok.text);
   assert.strictEqual(ok.body.quantity, 10);
 });
+
+test('a shopper question is filed under the shopper\'s own store, whatever store id they send', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Home Shop', state: 'MI' });
+  const other = await call('POST', '/api/v1/stores', { name: 'Elsewhere Shop', state: 'MI' });
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Question Asker', email: 'asker-' + Date.now() + '@example.com', password: 'asker-pass-12345', ageConfirmed: true }) });
+  const { token } = await reg.json();
+  const r = await fetch(base + '/api/account/issues', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ storeId: other.body.id, subject: 'Hours?', text: 'When are you open?' }) });
+  const issue = await r.json();
+  assert.strictEqual(r.status, 201, JSON.stringify(issue));
+  assert.notStrictEqual(issue.storeName, 'Elsewhere Shop', 'the question did not go to the other store');
+});
