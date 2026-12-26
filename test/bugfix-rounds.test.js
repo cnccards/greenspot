@@ -571,3 +571,23 @@ test('a manager limited to one store cannot change another store\'s hours, deals
   assert.strictEqual((await call('GET', `/api/v1/stores/${theirs.id}/status`, undefined, h)).status, 404);
   assert.strictEqual((await call('GET', `/api/v1/stores/${mine.id}/status`, undefined, h)).status, 200);
 });
+
+test('a staff manager limited to one store only sees and changes staff of that store', async () => {
+  const mine = (await call('POST', '/api/v1/stores', { name: 'Staff Mine', state: 'MI' })).body;
+  const theirs = (await call('POST', '/api/v1/stores', { name: 'Staff Theirs', state: 'MI' })).body;
+  const role = await call('POST', '/api/v1/roles', { name: 'Staff Limited ' + Date.now(), permissions: ['staff_manage', 'sell', 'pickup'], storeIds: [mine.id] });
+  assert.strictEqual(role.status, 201, role.text);
+  const pw = 'staff-limited-pass-1';
+  const boss = await call('POST', '/api/v1/staff', { name: 'Limited Boss', email: 'boss-' + Date.now() + '@example.com', password: pw, role: role.body.id, storeIds: [mine.id] });
+  assert.strictEqual(boss.status, 201, boss.text);
+  const theirCashier = await call('POST', '/api/v1/staff', { name: 'Their Cashier', email: 'theirs-' + Date.now() + '@example.com', password: 'their-pass-12345', role: 'cashier', storeIds: [theirs.id] });
+  assert.strictEqual(theirCashier.status, 201, theirCashier.text);
+  const login = await call('POST', '/api/v1/session/login', { email: boss.body.email, password: pw });
+  const h = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const list = await call('GET', '/api/v1/staff', undefined, h);
+  assert.strictEqual(list.status, 200, list.text);
+  assert.ok(!list.body.some(m => m.id === theirCashier.body.id), 'the other store\'s staff are not listed');
+  assert.strictEqual((await call('PUT', '/api/v1/staff/' + theirCashier.body.id, { disabled: true }, h)).status, 404, 'they cannot disable the other store\'s staff');
+  assert.strictEqual((await call('POST', '/api/v1/staff', { name: 'Sneaky', email: 'sneaky-' + Date.now() + '@example.com', password: 'sneaky-pass-12345', role: 'cashier', storeIds: [theirs.id] }, h)).status, 403);
+  assert.strictEqual((await call('POST', '/api/v1/staff', { name: 'Fine Hire', email: 'fine-' + Date.now() + '@example.com', password: 'fine-pass-12345', role: 'cashier', storeIds: [mine.id] }, h)).status, 201);
+});

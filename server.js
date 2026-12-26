@@ -2403,7 +2403,10 @@ function checkPermissions(list) {
 }
 
 // Staff logins (managed by anyone with staff_manage; only owners can give the Owner role)
-app.get('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) => res.json(staff.map(publicStaff)));
+// A login limited to some stores only sees and changes staff who work only in those stores.
+const staffVisible = (req, m) => !(req.staff && req.staff.storeIds) || (Array.isArray(m.storeIds) && m.storeIds.length > 0 && m.storeIds.every(id => req.staff.storeIds.includes(id)));
+const staffPlacementOk = (req, storeIds) => !(req.staff && req.staff.storeIds) || (Array.isArray(storeIds) && storeIds.length > 0 && storeIds.every(id => req.staff.storeIds.includes(Number(id))));
+app.get('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) => res.json(staff.filter(m => staffVisible(req, m)).map(publicStaff)));
 
 app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) => {
   const { name, email, password, storeIds } = req.body || {};
@@ -2416,6 +2419,7 @@ app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) 
   if (!canGiveRole(req, roleId)) return res.status(403).json({ error: 'You cannot give a role with more permissions than your own' });
   const storeError = checkStoreIds(storeIds);
   if (storeError) return res.status(400).json({ error: storeError });
+  if (!staffPlacementOk(req, storeIds)) return res.status(403).json({ error: 'You can only add staff to stores you work in' });
   const normalised = email.trim().toLowerCase();
   if (staff.some(m => m.email === normalised)) return res.status(409).json({ error: 'Someone already has a login with that email' });
   const member = {
@@ -2428,7 +2432,8 @@ app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) 
 
 app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (req, res) => {
   const member = staff.find(x => x.id == req.params.id);
-  if (!member) return res.status(404).json({ error: 'Staff login not found' });
+  if (!member || !staffVisible(req, member)) return res.status(404).json({ error: 'Staff login not found' });
+  if (req.body && req.body.storeIds !== undefined && !staffPlacementOk(req, req.body.storeIds)) return res.status(403).json({ error: 'You can only give staff access to stores you work in' });
   const { name, disabled, password, storeIds } = req.body || {};
   const requested = req.body && (req.body.roleId || req.body.role);
   const nextRole = requested !== undefined ? requested : member.roleId;
