@@ -3397,6 +3397,7 @@ app.post('/api/v1/orders/:id(\\d+)/no-show', requireAdmin, requirePerm('pickup')
   o.cancelledBy = 'store';
   o.cancelReason = 'Did not pick up';
   o.cancelledAt = new Date().toISOString();
+  auditRecord('order_cancel', { storeId: o.storeId, by: who(req), summary: `Pickup ${o.id} released: did not pick up`, details: { orderId: o.id, cancelledBy: 'store', reason: 'Did not pick up' } });
   persist();
   const st = stores.find(x => x.id === o.storeId) || {};
   auditRecord('order_no_show', { storeId: o.storeId, by: who(req), summary: `Online order ${o.id} released: not picked up`, details: { orderId: o.id } });

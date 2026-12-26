@@ -947,3 +947,15 @@ test('one return cannot refund more grams than a line has, even when the line is
   const once = computeReturn(order, [{ line: 0, grams: 3 }], []);
   assert.ok(!once.error && once.refundAmount <= 12, 'a single return is still fine');
 });
+
+test('a pickup released as a no-show is written to the audit log', async () => {
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Round Twenty Seven', email: 'r27-' + Date.now() + '@example.com', password: 'round-27-pass-1', ageConfirmed: true, storeId: 1 }) });
+  const { token } = await reg.json();
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify({ storeId: 1, items: [{ sku: 'BD-001', qty: 1 }] }) });
+  const order = await placed.json();
+  assert.strictEqual(placed.status, 201, JSON.stringify(order));
+  const ns = await call('POST', `/api/v1/orders/${order.id}/no-show`);
+  assert.strictEqual(ns.status, 200, ns.text);
+  const records = await call('GET', '/api/v1/compliance/records');
+  assert.ok(records.body.items.find(r => r.kind === 'order_cancel' && r.details && r.details.orderId === order.id), 'the no-show is in the audit log');
+});
