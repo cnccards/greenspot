@@ -2319,6 +2319,7 @@ app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) 
   if (typeof name !== 'string' || name.trim().length < 2 || name.length > 40) return res.status(400).json({ error: 'Role name must be 2 to 40 characters' });
   const error = checkPermissions(permissions);
   if (error) return res.status(400).json({ error });
+  if (!permissions.every(p => hasPermission(req.staff.permissions, p))) return res.status(403).json({ error: 'You cannot give a role permissions you do not have yourself' });
   const { storeIds } = req.body || {};
   const storeError = checkStoreIds(storeIds);
   if (storeError) return res.status(400).json({ error: storeError });
@@ -2339,6 +2340,7 @@ app.put('/api/v1/roles/:id', requireAdmin, requirePerm('roles_manage'), (req, re
   if (permissions !== undefined) {
     const error = checkPermissions(permissions);
     if (error) return res.status(400).json({ error });
+    if (!permissions.every(p => hasPermission(req.staff.permissions, p))) return res.status(403).json({ error: 'You cannot give a role permissions you do not have yourself' });
     role.permissions = [...new Set(permissions)];
   }
   if (req.body && req.body.storeIds !== undefined) {

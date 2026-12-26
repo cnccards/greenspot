@@ -317,3 +317,18 @@ test('someone who manages staff cannot hand out a role with more permissions tha
   const bump = await call('PUT', '/api/v1/staff/' + helper.body.id, { role: 'district_manager' }, h);
   assert.strictEqual(bump.status, 403, bump.text);
 });
+
+test('a role editor cannot add permissions to a role that they do not hold', async () => {
+  const pw = 'role-editor-pass-1';
+  const editorRole = await call('POST', '/api/v1/roles', { name: 'Role Editor ' + Date.now(), permissions: ['roles_manage', 'staff_manage'] });
+  const editor = await call('POST', '/api/v1/staff', { name: 'Role Editor', email: 'editor-' + Date.now() + '@example.com', password: pw, role: editorRole.body.id, storeIds: null });
+  assert.strictEqual(editor.status, 201, editor.text);
+  const login = await call('POST', '/api/v1/session/login', { email: editor.body.email, password: pw });
+  const h = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const add = await call('PUT', '/api/v1/roles/' + editorRole.body.id, { permissions: ['roles_manage', 'staff_manage', 'stores_manage'] }, h);
+  assert.strictEqual(add.status, 403, add.text);
+  const make = await call('POST', '/api/v1/roles', { name: 'Too Much ' + Date.now(), permissions: ['stores_manage'] }, h);
+  assert.strictEqual(make.status, 403, make.text);
+  const fine = await call('PUT', '/api/v1/roles/' + editorRole.body.id, { permissions: ['roles_manage', 'staff_manage'] }, h);
+  assert.strictEqual(fine.status, 200, fine.text);
+});
