@@ -496,6 +496,15 @@ function storeRules(st) {
 const salesOpen = st => process.env.SALES_RULES_CHECK === 'off' || !!(st && st.rulesConfirmed);
 const publicStore = st => ({ id: st.id, name: st.name, state: st.state, address: st.address || '', timezone: st.timezone || DEFAULT_TIMEZONE, deals: st.deals || [], paymentMethods: st.paymentMethods || PAYMENT_METHODS, paymentProvider: st.paymentProvider || 'cash', rules: storeRules(st), salesOpen: salesOpen(st), supportReview: !!st.supportReview, thanksLine: st.thanksLine || '', afterVisit: st.afterVisit || 'thanks', afterVisitCustom: st.afterVisitCustom || '', features: { ...DEFAULT_FEATURES, ...(st.features || {}) } });
 const featureOn = (storeId, name) => !!((storeById(storeId) || {}).features || {})[name];
+// Drawer rules each store's own admin chooses. Both default to off, so nothing changes until a store turns one on.
+const DAY_LOCK_DEFAULT = { voidsAfterCount: false, cashRefundsAfterCount: false };
+const dayLockOf = st => ({ ...DAY_LOCK_DEFAULT, ...((st && st.dayLock) || {}) });
+// True once this store's drawer for today has been counted.
+const todayCounted = sid => {
+  const st = storeById(sid);
+  const today = storeToday(st && st.timezone ? st.timezone : DEFAULT_TIMEZONE);
+  return cashCloses.some(c => c.storeId === sid && c.date === today);
+};
 const publicStaff = m => ({ id: m.id, name: m.name, email: m.email, role: m.roleId, roleName: roleName(m.roleId), disabled: !!m.disabled, storeIds: m.storeIds || null });
 // null means every store. Otherwise a list of store ids that exist.
 const checkStoreIds = ids => {
@@ -856,6 +865,28 @@ app.get('/api/v1/stores/:id(\\d+)/status', requireAdmin, (req, res) => {
   res.json({ open: isOpenAt(st.hours, now, tz), reason: isOpenAt(st.hours, now, tz) ? 'open' : 'outside_hours', timezone: tz });
 });
 
+// The store's own drawer rules. Reading them needs the sell permission; changing them needs stores_manage (the store owner or manager).
+app.get('/api/v1/stores/:id(\\d+)/day-lock', requireAdmin, requirePerm('sell'), (req, res) => {
+  const st = visibleStoreById(req);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  res.json(dayLockOf(st));
+});
+app.put('/api/v1/stores/:id(\\d+)/day-lock', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const st = visibleStoreById(req);
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
+  const b = req.body || {};
+  const next = { ...dayLockOf(st) };
+  for (const key of Object.keys(DAY_LOCK_DEFAULT)) {
+    if (b[key] === undefined) continue;
+    if (typeof b[key] !== 'boolean') return res.status(400).json({ error: `${key} must be true or false` });
+    next[key] = b[key];
+  }
+  st.dayLock = next;
+  st.updatedAt = new Date().toISOString();
+  auditRecord('day_lock_changed', { storeId: st.id, by: who(req), summary: `Drawer rules changed for ${st.name}`, details: next });
+  res.json(next);
+});
+
 app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
@@ -1199,6 +1230,7 @@ app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('refunds')
   // A sale paid from a gift card goes back onto that card. Cash or a card refund would pay out money the store never took for it.
   if (paidByCard && b.refundMethod !== 'gift_card') return res.status(409).json({ error: 'This sale was paid by gift card, so refund it to the gift card.' });
   if (!paidByCard && b.refundMethod !== 'cash' && b.refundMethod !== 'card') return res.status(400).json({ error: 'Refund by cash or by card' });
+  if (b.refundMethod === 'cash' && dayLockOf(storeById(o.storeId)).cashRefundsAfterCount && todayCounted(o.storeId)) return res.status(409).json({ error: 'Today\'s drawer is already counted, and this store does not allow cash refunds after the count. Refund by card, or ask the store owner.' });
   const out = computeReturn(o, b.items, saleReturns);
   if (out.error) return res.status(409).json({ error: out.error });
   const refundCard = paidByCard ? giftCards.find(g => g.code === o.giftCardCode && g.storeId === o.storeId) : null;
@@ -1365,6 +1397,7 @@ app.post('/api/v1/orders/:id(\\d+)/void', requireAdmin, requirePerm('refunds'), 
   if (!o) return res.status(404).json({ error: 'Sale not found' });
   if (o.status !== 'completed') return res.status(409).json({ error: 'Only a completed sale can be voided' });
   if (!sameDay(o.createdAt)) return res.status(409).json({ error: 'Only a sale from today can be voided. Ask the owner for a correction.' });
+  if (dayLockOf(storeById(o.storeId)).voidsAfterCount && todayCounted(o.storeId)) return res.status(409).json({ error: 'Today\'s drawer is already counted, and this store does not allow voids after the count. The store owner can change that in store settings.' });
   // A sale with a return was already partly refunded, and returned product is not back on the shelf. A void would undo both, so it is refused.
   if (saleReturns.some(r => r.orderId === o.id)) return res.status(409).json({ error: 'This sale has a return, so it cannot be voided. The return already refunded the customer.' });
   if (featureOn(o.storeId, 'stateTracking')) return res.status(409).json({ error: 'This store reports to the state system. Voids are not sent to the state yet, so this sale cannot be voided here.' });

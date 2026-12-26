@@ -622,3 +622,39 @@ test('the staff order list never shows a full gift card code', async () => {
   assert.ok(mine, 'the order is in the staff list');
   assert.strictEqual(mine.giftCardCode, undefined, 'no full code in the list');
 });
+
+test('a store can lock voids and cash refunds once today is counted, and can turn the lock off again', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Drawer Rules', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sale1 = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1 });
+  assert.strictEqual(sale1.status, 200, sale1.text);
+  const sale2 = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1 });
+  assert.strictEqual(sale2.status, 200, sale2.text);
+  // Count today's drawer (a repeat count is refused with 409, which is fine: the day is counted either way).
+  const expected = await call('GET', '/api/v1/cash/close?storeId=1&openingFloat=0');
+  const counted = await call('POST', '/api/v1/cash/close', { storeId: 1, openingFloat: 0, counted: expected.body.expected, note: 'Drawer rules test' });
+  assert.ok(counted.status === 200 || counted.status === 409, counted.text);
+
+  // By default a store keeps the old behaviour: voids and cash refunds still work after the count.
+  const off = await call('GET', '/api/v1/stores/1/day-lock');
+  assert.strictEqual(off.status, 200, off.text);
+  assert.deepStrictEqual(off.body, { voidsAfterCount: false, cashRefundsAfterCount: false });
+
+  const on = await call('PUT', '/api/v1/stores/1/day-lock', { voidsAfterCount: true, cashRefundsAfterCount: true });
+  assert.strictEqual(on.status, 200, on.text);
+  const v = await call('POST', `/api/v1/orders/${sale1.body.id}/void`, { reason: 'duplicate entry by mistake' });
+  assert.strictEqual(v.status, 409, v.text);
+  assert.match(v.body.error, /already counted/);
+  const r = await call('POST', `/api/v1/orders/${sale2.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash', items: [{ line: 0, grams: 1 }] });
+  assert.strictEqual(r.status, 409, r.text);
+  assert.match(r.body.error, /cash refunds/);
+
+  const bad = await call('PUT', '/api/v1/stores/1/day-lock', { voidsAfterCount: 'yes' });
+  assert.strictEqual(bad.status, 400);
+
+  // The store can turn the lock back off, and then the void goes through.
+  const undo = await call('PUT', '/api/v1/stores/1/day-lock', { voidsAfterCount: false, cashRefundsAfterCount: false });
+  assert.strictEqual(undo.status, 200, undo.text);
+  const v2 = await call('POST', `/api/v1/orders/${sale1.body.id}/void`, { reason: 'duplicate entry by mistake' });
+  assert.strictEqual(v2.status, 200, v2.text);
+});
