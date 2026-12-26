@@ -1057,7 +1057,12 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   const lines = [];
   for (const raw of items) {
     const key = typeof raw === 'string' ? raw : (raw && (raw.sku || raw.strain));
-    const grams = typeof raw === 'object' && raw && Number(raw.grams) > 0 ? Number(raw.grams) : DEFAULT_UNIT_GRAMS;
+    // A grams value that is sent must be a real amount above zero. A missing value takes one package.
+    let grams = DEFAULT_UNIT_GRAMS;
+    if (raw && typeof raw === 'object' && raw.grams !== undefined) {
+      grams = Number(raw.grams);
+      if (!Number.isFinite(grams) || grams <= 0) return res.status(400).json({ error: `Grams must be more than zero for ${key}` });
+    }
     const inv = findLot(key, sid);
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
     if (inv.labResult !== LAB_CLEARED) {

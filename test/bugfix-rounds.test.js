@@ -920,3 +920,11 @@ test('a medical flag sent as plain text does not switch a sale to medical', asyn
   const told = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1, medical: 'true' });
   assert.strictEqual(told.status, 400, 'a medical sale sent as plain text is refused, never sold as adult-use');
 });
+
+test('a counter sale cannot have zero or negative grams', async () => {
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  for (const grams of [-3.5, 0, 'lots']) {
+    const r = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, storeId: 1 });
+    assert.strictEqual(r.status, 400, `grams ${grams} is refused: ${r.text}`);
+  }
+});
