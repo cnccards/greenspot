@@ -1007,3 +1007,17 @@ test('adding a grower, a wholesale request and marking an order ready are all au
   assert.strictEqual(ready.status, 200, ready.text);
   assert.ok((await records()).some(r => r.kind === 'order_ready' && r.details && r.details.orderId === order.id), 'the ready call is logged');
 });
+
+test('only company-level staff can add emails that receive the all-store weekly summary', async () => {
+  const role = await call('POST', '/api/v1/roles', { name: 'Round Thirty Reports', permissions: ['reports_view', 'sell'] });
+  assert.strictEqual(role.status, 201, role.text);
+  const email = 'r30-' + Date.now() + '@example.com';
+  const made = await call('POST', '/api/v1/staff', { name: 'Round Thirty', email, password: 'round-thirty-pass-1', roleId: role.body.id, storeIds: [1] });
+  assert.strictEqual(made.status, 201, made.text);
+  const login = await call('POST', '/api/v1/session/login', { email, password: 'round-thirty-pass-1' });
+  const mine = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + login.body.token };
+  const add = await call('PUT', '/api/v1/summary-recipients', { emails: ['me@example.com'] }, mine);
+  assert.strictEqual(add.status, 403, add.text);
+  const read = await call('GET', '/api/v1/summary-recipients', undefined, mine);
+  assert.strictEqual(read.status, 403, read.text);
+});

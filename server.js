@@ -3850,7 +3850,7 @@ app.post('/api/v1/compliance/send', requireAdmin, requirePerm('settings_manage')
 });
 
 // Weekly summary recipients. The app has no timer of its own, so an outside scheduler calls the send link.
-app.put('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'), (req, res) => {
+app.put('/api/v1/summary-recipients', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   if (!company) return res.status(409).json({ error: 'Finish company setup before adding summary emails' });
   const list = (req.body && req.body.emails) || [];
   if (!Array.isArray(list) || list.length > 5) return res.status(400).json({ error: 'Give up to 5 email addresses' });
@@ -3859,7 +3859,8 @@ app.put('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'),
   company.summaryRecipients = [...new Set(list.map(e => e.trim().toLowerCase()))];
   res.json({ emails: company.summaryRecipients });
 });
-app.get('/api/v1/summary-recipients', requireAdmin, requirePerm('reports_view'), (req, res) => {
+// The weekly summary covers every store, so only the company-level permission (stores_manage) may see or change who gets it.
+app.get('/api/v1/summary-recipients', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   res.json({ emails: (company && company.summaryRecipients) || [], sentAt: (company && company.weeklySentAt) || null });
 });
 
