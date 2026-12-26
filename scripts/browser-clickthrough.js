@@ -7,7 +7,7 @@ const SCAN = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSA
   const ck = dl.headers.get('set-cookie').split(';')[0].split('=');
   const admin = { 'X-Admin-Token': (process.env.ADMIN_TOKEN || 'bcheck-admin'), 'Content-Type': 'application/json' };
   const cookieHdr = ck.join('=');
-  const card = await (await fetch(BASE + '/api/v1/gift-cards', { method: 'POST', headers: { ...admin, Cookie: cookieHdr }, body: JSON.stringify({ amount: 25 }) })).json();
+  const card = await (await fetch(BASE + '/api/v1/gift-cards', { method: 'POST', headers: { ...admin, Cookie: cookieHdr }, body: JSON.stringify({ amount: 25, storeId: 1 }) })).json();
   console.log('card', card.code);
   const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--no-sandbox'] });
   const p = await b.newPage(); const errs = [];
