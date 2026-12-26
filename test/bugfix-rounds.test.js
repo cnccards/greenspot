@@ -281,3 +281,12 @@ test('loyalty lookup is by customer id, and the marketing list needs a manager',
   assert.deepStrictEqual(r.body.past, withPast.pastPurchases || []);
   assert.strictEqual((await call('GET', '/api/v1/customers/999999/loyalty')).status, 404);
 });
+
+test('a discount with a date that is not a real day is refused, so it cannot silently never apply', async () => {
+  const bad = await call('POST', '/api/v1/discounts', { name: 'Typo dates', kind: 'percent', value: 10, startDate: 'next week' });
+  assert.strictEqual(bad.status, 400, bad.text);
+  const impossible = await call('POST', '/api/v1/discounts', { name: 'Feb 30', kind: 'percent', value: 10, endDate: '2026-02-30' });
+  assert.strictEqual(impossible.status, 400, impossible.text);
+  const good = await call('POST', '/api/v1/discounts', { name: 'Real dates', kind: 'percent', value: 10, startDate: '2026-01-01', endDate: '2026-12-31' });
+  assert.strictEqual(good.status, 200, good.text);
+});
