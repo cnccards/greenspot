@@ -4564,6 +4564,25 @@ if (isDemoMode()) {
       passed('The customer redeems 100 points on the next sale', `Points ${afterEarn} -> ${afterRedeem}`);
     }
 
+    // Two stores, one company. A manager for the sample store cannot open the second store's sales or records.
+    const harbor = await call('POST', '/api/v1/stores', { name: 'Harbor Street Store' }, { admin: true });
+    if (harbor.status !== 201) return failed('The owner adds a second store', harbor);
+    passed('The owner adds a second store', `${harbor.data.name} is set up separately`);
+
+    const roleMade = await call('POST', '/api/v1/roles', { name: 'Demo Store One Manager', permissions: ['reports_view', 'sell'] }, { admin: true });
+    if (roleMade.status !== 201) return failed('Make a manager role for one store', roleMade);
+    const managerEmail = `demo-one-${Date.now()}@example.com`;
+    const managerMade = await call('POST', '/api/v1/staff', { name: 'Demo Store One Manager', email: managerEmail, password: 'demo-manager-pass-1', roleId: roleMade.data.id, storeIds: [sid] }, { admin: true });
+    if (managerMade.status !== 201) return failed('Add a manager for the sample store only', managerMade);
+    const managerIn = await call('POST', '/api/v1/session/login', { email: managerEmail, password: 'demo-manager-pass-1' }, { noStore: true });
+    if (managerIn.status !== 200) return failed('The manager signs in', managerIn);
+    const mgrTok = managerIn.data.token;
+    const ownStore = await call('GET', '/api/v1/orders', undefined, { token: mgrTok });
+    if (ownStore.status !== 200) return failed('The manager sees their own store', ownStore);
+    const peek = await fetch(`http://127.0.0.1:${req.socket.localPort}/api/v1/orders`, { headers: { Authorization: `Bearer ${mgrTok}`, 'X-Store-Id': String(harbor.data.id) } });
+    if (peek.status !== 403) return failed('The manager cannot open the second store', { status: peek.status, data: { error: 'The manager could open the second store' } });
+    passed('The manager sees only the sample store', `Asking for ${harbor.data.name} gives: ${(await peek.json()).error}`);
+
     // The store's own tools: the assistant, reorders, the weekly summary, segments and loyalty.
     const assistant = await call('POST', '/api/v1/ai/ask', { question: 'What sold best this week?' }, { admin: true });
     if (assistant.status !== 200) return failed('Staff ask the store assistant a question', assistant);

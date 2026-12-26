@@ -68,3 +68,16 @@ test('a store manager can email one store summary only when the store allows it'
   assert.ok(audit.body.items.some(i => i.kind === 'store_controls_changed'), 'the change is recorded');
   await call('PUT', '/api/v1/stores/1/controls', { managerCanEmailSummary: false });
 });
+
+// The compliance queue dates a sale by the store's own time zone, not UTC. Run in the evening Detroit time,
+// the UTC date is already the next day, so this check is strict at exactly that time.
+const { dayOf } = require('../lib/storeday');
+test('a sale is queued on the store-local date', async () => {
+  assert.strictEqual(dayOf('2026-12-26T02:30:00Z', 'America/Detroit'), '2026-12-25', 'Detroit is still the 25th at 02:30 UTC');
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n', paymentMethod: 'cash', storeId: 1 });
+  assert.ok(sale.status === 200 || sale.status === 201, "the sample sale goes through: " + sale.text);
+  const queue = await call('GET', '/api/v1/compliance/queue');
+  const item = queue.body.items.find(q => q.orderId === sale.body.id);
+  assert.ok(item, 'the sale is on the queue');
+  assert.strictEqual(item.date, dayOf(new Date(), 'America/Detroit'), 'queued on the Detroit date');
+});
