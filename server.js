@@ -1028,7 +1028,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   let redeemer = null;
   if (redeemRaw > 0) {
     if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
-    redeemer = customerId ? customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId())) : null;
+    redeemer = customerId ? customers.find(c => c.id == customerId && (c.storeId || defaultStoreId()) === sid) : null;
     if (!redeemer) return res.status(400).json({ error: 'Choose a loyalty member before using points.' });
     const freePoints = Math.max(0, (redeemer.loyaltyPoints || 0) - pointsReserved(redeemer.id));
     if (freePoints < redeemRaw) return res.status(409).json({ error: `This member has ${freePoints} points free, not ${redeemRaw}. The rest are set aside for open online orders.` });
@@ -1162,7 +1162,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
     order.loyaltyCustomerId = redeemer.id;
   }
   // Loyalty: a counter sale for a customer of this store earns one point per whole dollar. The point is kept on the order so a void can take it back.
-  const earner = customerId ? customers.find(c => c.id == customerId && inScope(req, c.storeId || defaultStoreId())) : null;
+  const earner = customerId ? customers.find(c => c.id == customerId && (c.storeId || defaultStoreId()) === sid) : null;
   if (earner) {
     const pts = Math.floor(total);
     earner.loyaltyPoints = (earner.loyaltyPoints || 0) + pts;

@@ -498,3 +498,18 @@ test('a loyalty lookup by name refuses two customers with the same name', async 
   const r = await call('GET', '/api/loyalty/' + encodeURIComponent(name));
   assert.strictEqual(r.status, 409, r.text);
 });
+
+test('a sale at one store does not give points to a member of another store', async () => {
+  const other = (await call('POST', '/api/v1/stores', { name: 'Points Other Store', state: 'NY' })).body;
+  await call('PUT', `/api/v1/stores/${other.id}/rules`, { ageMin: 21, onlinePurchaseLimitGrams: 84, taxRate: 0.13, source: 'https://cannabis.ny.gov/', note: 'test' });
+  await call('POST', '/api/v1/inventory', { sku: 'OTHER-' + Date.now(), strain: 'Other Lot', quantity: 500, price: 10, labResult: 'Pass', category: 'flower', storeId: other.id });
+  const list = (await call('GET', '/api/v1/customers')).body;
+  const homeMember = list.find(c => (c.storeId || 1) === 1) || list[0];
+  const before = homeMember.loyaltyPoints || 0;
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const sku = (await call('GET', '/api/v1/inventory')).body.find(i => i.storeId === other.id).sku;
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: ID, paymentMethod: 'cash', cashTendered: 100, customerId: homeMember.id, storeId: other.id });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const after = (await call('GET', '/api/v1/customers')).body.find(c => c.id === homeMember.id);
+  assert.strictEqual(after.loyaltyPoints || 0, before, 'no points were added for the other store');
+});
