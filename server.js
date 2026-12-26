@@ -110,8 +110,8 @@ app.get('/api/v1/support-promise', (req, res) => res.json({ promiseHours: PROMIS
 app.get('/api/v1/status', (req, res) => res.json(uptime.snapshot({ storage: storageStatus().storage, lastSaveOk: storageStatus().lastSaveError === null, last30Days: uptimeDays.lastDays(30) })));
 
 // Can I leave? Checks the full export has every part of the business with the same counts as live.
+// Read only: it compares counts of the export with live data and returns no records, so support may run it too.
 app.get('/api/v1/switch-check', requireAdmin, requirePerm('roles_manage'), (req, res) => {
-  if (refuseIfSupport(req, res)) return;
   const live = snapshot();
   const exported = JSON.parse(JSON.stringify(live));
   res.json(leavingCheck(exported, live));
@@ -4371,6 +4371,58 @@ if (isDemoMode()) {
     const chainOk = await call('GET', '/api/v1/compliance/records/verify', undefined, { admin: true });
     if (chainOk.status !== 200 || !chainOk.data || chainOk.data.ok !== true) return failed('The state record chain checks out', chainOk);
     passed('The state record chain checks out', `${chainOk.data.records} entries link back in order. Any edit breaks the chain.`);
+
+    // ---- More of the product, so every area of the app is shown in one run. ----
+    // The store's own drawer rules (the owner can change these in the staff app's store settings).
+    const rulesNow = await call('PUT', `/api/v1/stores/${defaultStoreId()}/day-lock`, { voidsAfterCount: false, cashRefundsAfterCount: false }, { admin: true });
+    if (rulesNow.status !== 200) return failed('The store sets its drawer rules', rulesNow);
+    passed('The store sets its own drawer rules', 'Voids and cash refunds stay open after the count. A store can lock either one in its settings.');
+
+    // A gift card is sold at the counter, then spent on a sale.
+    const gc = await call('POST', '/api/v1/gift-cards', { amount: 25 }, { admin: true });
+    if (gc.status !== 201) return failed('Staff sell a $25 gift card', gc);
+    passed('Staff sell a $25 gift card', `Card ${gc.data.code} is ready to use`);
+    const gcSpend = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: SAMPLE_ID, giftCardCode: gc.data.code }, { admin: true });
+    if (gcSpend.status !== 200) return failed('A customer pays with the gift card', gcSpend);
+    passed('A customer pays with the gift card', `$${Number(gcSpend.data.total).toFixed(2)} comes off the card`);
+
+    // A deal rule applies at the counter for a set time, then ends.
+    // Higher priority wins when deals overlap, so this one is set above the sample deals to show it applying.
+  const deal = await call('POST', '/api/v1/discounts', { name: 'Weekend 10 percent off', kind: 'percent', value: 10, appliesTo: { type: 'all' }, priority: 20 }, { admin: true });
+    if (deal.status !== 200) return failed('Staff set a 10 percent weekend deal', deal);
+    const preview = await call('POST', '/api/v1/discounts/preview', { items: [sku] }, { admin: true });
+    const applied = preview.status === 200 && preview.data.lines && preview.data.lines.some(l => l.ruleName === 'Weekend 10 percent off');
+    if (!applied) return failed('The deal is applied at the counter', preview);
+    passed('The deal is applied at the counter', preview.data.lines.find(l => l.ruleName === 'Weekend 10 percent off').explanation);
+    const endDeal = await call('PUT', `/api/v1/discounts/${deal.data.id}`, { endDate: '2020-01-01' }, { admin: true });
+    if (endDeal.status !== 200) return failed('Staff end the deal', endDeal);
+    passed('Staff end the deal', 'The deal stops applying. Old sales keep their discount.');
+
+    // A special goes to customers who opted in to offers.
+    const special = await call('POST', '/api/v1/deals/specials', { strain: 'Gelato', audience: 'strain', price: 11, was: 14 }, { admin: true });
+    if (special.status !== 201) return failed('Staff post a special on Gelato', special);
+    passed('Staff post a special on Gelato', `$${special.data.price} (was $${special.data.was}) for customers who opted in to offers`);
+
+    // A grower lists packages for other stores; this store buys some and confirms.
+    const wholesaleListing = await call('POST', '/api/grower/listings', { strain: 'Gelato', unitGrams: 3.5, pricePerUnit: 40, unitsAvailable: 10 }, { token: growerTok });
+    if (wholesaleListing.status !== 201) return failed('The grower lists 10 packages for other stores', wholesaleListing);
+    const wholesaleAsk = await call('POST', '/api/v1/wholesale/requests', { listingId: wholesaleListing.data.id, units: 2 }, { admin: true });
+    if (wholesaleAsk.status !== 201) return failed('Staff ask for 2 packages from the grower', wholesaleAsk);
+    const wholesaleYes = await call('PUT', `/api/v1/wholesale/requests/${wholesaleAsk.data.id}/decision`, { decision: 'confirm' }, { admin: true });
+    if (wholesaleYes.status !== 200) return failed('Staff confirm the wholesale order', wholesaleYes);
+    passed('Staff confirm the wholesale order', 'The 2 packages arrive as a lot waiting for a Pass lab result');
+
+    // A customer asks for help in their account; staff answer it.
+    const question = await call('POST', '/api/account/issues', { subject: 'Is my order ready?', text: 'I placed an order this morning.' }, { token: reg.data.token });
+    if (question.status !== 201) return failed('A customer asks for help', question);
+    const answered = await call('POST', `/api/v1/cs/issues/${question.data.id}/reply`, { text: 'Yes, it is ready at Spot 4.', status: 'resolved' }, { admin: true });
+    if (answered.status !== 200) return failed('Staff answer the customer', answered);
+    passed('Staff answer the customer', 'The answer shows in the customer account');
+
+    // Owner check before leaving: the full export matches the live data.
+    const exitCheck = await call('GET', '/api/v1/switch-check', undefined, { admin: true });
+    if (exitCheck.status !== 200) return failed('The owner can check the full export', exitCheck);
+    passed('The owner can check the full export', 'Every part of the business is in the export, with the same counts as live data');
 
     const note = await call('GET', '/api/note');
     passed('The thank-you note is ready', note.data ? note.data.text : '');

@@ -59,7 +59,7 @@ test('the demo runs one whole order from start to finish', async () => {
   const run = await fetch(base + '/api/demo/run', { method: 'POST', headers: { 'Content-Type': 'application/json', cookie } });
   const body = await run.json();
   assert.strictEqual(body.ok, true, JSON.stringify(body.steps.filter(s => !s.ok)));
-  assert.strictEqual(body.steps.length, 30, "the walkthrough has its full set of steps");
+  assert.strictEqual(body.steps.length, 39, "the walkthrough has its full set of steps");
   assert.strictEqual(body.sends, false);
 });
 
