@@ -31,7 +31,7 @@ test('the demo walkthrough runs every story and each step passes', async () => {
   for (const want of ['Staff mark the order ready', 'Staff take the planned split at pickup', 'Staff record the card refund', 'Staff cancel an order they cannot fill', 'The owner report nets out returns']) {
     assert.ok(names.includes(want), 'walkthrough includes: ' + want);
   }
-  for (const want of ['A customer pays with the gift card', 'The deal is applied at the counter', 'Staff post a special on Gelato', 'Staff confirm the wholesale order', 'Staff answer the customer', 'The owner can check the full export', 'Staff ask the store assistant a question', 'Staff preview the weekly summary', 'The store lets its managers email its summary', 'A patient buys medical flower after the registry check', 'Staff send the order out with a named driver', 'Staff merge two records for the same shopper']) {
+  for (const want of ['A customer pays with the gift card', 'The deal is applied at the counter', 'Staff post a special on Gelato', 'Staff confirm the wholesale order', 'Staff answer the customer', 'The owner can check the full export', 'Staff ask the store assistant a question', 'Staff preview the weekly summary', 'The store lets its managers email its summary', 'A patient buys medical flower after the registry check', 'Staff send the order out with a named driver', 'Staff merge two records for the same shopper', 'A regular customer buys at the counter and earns points']) {
     assert.ok(names.includes(want), 'walkthrough includes: ' + want);
   }
   assert.strictEqual(body.sends, false, 'the walkthrough never sends real email or state reports');

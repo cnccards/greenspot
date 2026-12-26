@@ -4536,6 +4536,34 @@ if (isDemoMode()) {
     if (merged.status !== 200) return failed('Staff merge the two records', merged);
     passed('Staff merge two records for the same shopper', `Kept customer ${keepRec.id}, folded in ${dropRec.id}`);
 
+    // Loyalty: a counter sale to a known customer earns points, and a later sale can redeem them.
+    const pointsOf = async () => {
+      const list = await call('GET', '/api/v1/customers', undefined, { admin: true });
+      const rec = list.status === 200 ? list.data.find(c => c.id === keepRec.id) : null;
+      return rec ? Number(rec.loyaltyPoints) || 0 : null;
+    };
+    const before = await pointsOf();
+    const earnSale = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: SAMPLE_ID, paymentMethod: 'cash', customerId: keepRec.id }, { admin: true });
+    if (earnSale.status !== 200 && earnSale.status !== 201) return failed('A regular customer buys at the counter', earnSale);
+    const afterEarn = await pointsOf();
+    if (before === null || afterEarn === null || afterEarn <= before) return failed('The sale earns loyalty points', { status: 0, data: { error: `points ${before} -> ${afterEarn}` } });
+    passed('A regular customer buys at the counter and earns points', `Points ${before} -> ${afterEarn}`);
+
+    if (afterEarn < 100) {
+      // Points are spent in blocks of 100. A customer with fewer cannot spend any, and the till says so.
+      const tooSoon = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: SAMPLE_ID, paymentMethod: 'cash', customerId: keepRec.id, redeemPoints: 100 }, { admin: true });
+      if (tooSoon.status < 400 || tooSoon.status >= 500) return failed('Points cannot be spent before there are 100', tooSoon);
+      const stillHas = await pointsOf();
+      if (stillHas !== afterEarn) return failed('A refused redemption leaves the points alone', { status: 0, data: { error: `points ${afterEarn} -> ${stillHas}` } });
+      passed('Points cannot be spent before there are 100', `${tooSoon.data.error} The balance stays at ${afterEarn}`);
+    } else {
+      const redeemSale = await call('POST', '/api/v1/checkout', { items: [{ sku, grams: 3.5 }], idScan: SAMPLE_ID, paymentMethod: 'cash', customerId: keepRec.id, redeemPoints: 100 }, { admin: true });
+      if (redeemSale.status !== 200 && redeemSale.status !== 201) return failed('The customer redeems points on a sale', redeemSale);
+      const afterRedeem = await pointsOf();
+      if (afterRedeem === null || afterRedeem >= afterEarn) return failed('Redeeming takes points off the balance', { status: 0, data: { error: `points ${afterEarn} -> ${afterRedeem}` } });
+      passed('The customer redeems 100 points on the next sale', `Points ${afterEarn} -> ${afterRedeem}`);
+    }
+
     // The store's own tools: the assistant, reorders, the weekly summary, segments and loyalty.
     const assistant = await call('POST', '/api/v1/ai/ask', { question: 'What sold best this week?' }, { admin: true });
     if (assistant.status !== 200) return failed('Staff ask the store assistant a question', assistant);
