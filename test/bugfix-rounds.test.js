@@ -678,3 +678,13 @@ test('sign-up and staff names and passwords have sensible length limits', async 
   const shopTry = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ok Name', email: 'longphone-' + Date.now() + '@example.com', password: 'shopper-pass-1', phone: '1'.repeat(21), ageConfirmed: true }) });
   assert.strictEqual(shopTry.status, 400);
 });
+
+test('a shopper who signs up from a store belongs to that store, not the first open one', async () => {
+  const made = await call('POST', '/api/v1/stores', { name: 'Signup Second Store', state: 'MI' });
+  assert.ok(made.status === 201 || made.status === 200, made.text);
+  const sid = made.body.id;
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Second Shopper', email: 'second-' + Date.now() + '@example.com', password: 'second-store-1', ageConfirmed: true, storeId: sid }) });
+  assert.strictEqual(reg.status, 201, await reg.clone().text());
+  const who = (await call('GET', '/api/v1/customers?storeId=' + sid)).body.find(c => c.name === 'Second Shopper');
+  assert.ok(who, 'the shopper is listed under the store they signed up from');
+});

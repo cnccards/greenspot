@@ -2960,6 +2960,12 @@ function startSession(accountId) {
   return token;
 }
 
+// A new shopper belongs to the store they signed up from. Without one, it is the first store taking orders.
+const shopperStoreId = requested => {
+  const asked = storeById(requested);
+  if (asked) return asked.id;
+  return (stores.find(st => salesOpen(st)) || stores[0]).id;
+};
 app.post('/api/account/register', (req, res) => {
   const { name, email, phone, password, ageConfirmed, marketing } = req.body || {};
   const rules = storeRules(stores.find(st => salesOpen(st)) || stores[0]);
@@ -2977,7 +2983,7 @@ app.post('/api/account/register', (req, res) => {
 
   const customer = {
     id: nextCustomerId++, name: name.trim(), phone: typeof phone === 'string' ? phone.trim() : '',
-    loyaltyPoints: 0, lastVisit: null, pastPurchases: [], marketingOptIn: marketing === true, storeId: (stores.find(st => salesOpen(st)) || stores[0]).id,
+    loyaltyPoints: 0, lastVisit: null, pastPurchases: [], marketingOptIn: marketing === true, storeId: shopperStoreId(req.body.storeId),
   };
   customers.push(customer);
   const account = {

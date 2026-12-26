@@ -260,7 +260,7 @@
     const email = $('email').value.trim();
     const password = $('password').value;
     const r = mode === 'up'
-      ? await call('/api/account/register', { method: 'POST', body: JSON.stringify({ name: $('name').value.trim(), phone: $('phone').value.trim(), email, password, ageConfirmed: $('age').checked, marketing: $('marketing').checked }) })
+      ? await call('/api/account/register', { method: 'POST', body: JSON.stringify({ name: $('name').value.trim(), phone: $('phone').value.trim(), email, password, ageConfirmed: $('age').checked, marketing: $('marketing').checked, storeId: Number(STORE) || undefined }) })
       : await call('/api/account/login', { method: 'POST', body: JSON.stringify({ email, password }) });
     $('authBtn').disabled = false;
     if (!r.ok) { $('authErr').textContent = errOf(r); return; }
