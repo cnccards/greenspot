@@ -4518,6 +4518,10 @@ if (isDemoMode()) {
     if (sendOut.status !== 200 || sendOut.data.status !== 'out_for_delivery') return failed('Staff send the order out with a driver', sendOut);
     passed('Staff send the order out with a named driver', 'Driver and vehicle check are recorded in the audit log');
 
+    const unchecked = await call('POST', `/api/v1/orders/${deliveryOrder.data.id}/dispatch`, { driver: 'Jordan Diaz', driverId: 'DRV-104' }, { admin: true });
+    if (unchecked.status !== 409 && unchecked.status !== 400) return failed('A delivery cannot leave without the vehicle check', unchecked);
+    passed('A delivery cannot leave without the vehicle check', unchecked.data.error || 'Refused');
+
     const deliveries = await call('GET', '/api/v1/delivery/log', undefined, { admin: true });
     if (deliveries.status !== 200) return failed('Staff open the delivery log', deliveries);
     passed('Staff open the delivery log', 'Each run lists the driver and the orders');
@@ -4582,6 +4586,14 @@ if (isDemoMode()) {
     const peek = await fetch(`http://127.0.0.1:${req.socket.localPort}/api/v1/orders`, { headers: { Authorization: `Bearer ${mgrTok}`, 'X-Store-Id': String(harbor.data.id) } });
     if (peek.status !== 403) return failed('The manager cannot open the second store', { status: peek.status, data: { error: 'The manager could open the second store' } });
     passed('The manager sees only the sample store', `Asking for ${harbor.data.name} gives: ${(await peek.json()).error}`);
+
+    // The walkthrough runs only in the demo, so the sample company is set here the same way the demo sign-in sets it.
+    if (!company) company = { name: 'Sample Cannabis Co (demo)', createdAt: new Date().toISOString() };
+    const recipients = await call('PUT', '/api/v1/summary-recipients', { emails: ['owners@example-store.com'] }, { admin: true });
+    if (recipients.status !== 200) return failed('Save who gets the weekly summary', recipients);
+    const weeklySend = await call('POST', '/api/v1/reports/weekly/send-now', {}, { admin: true });
+    if (weeklySend.status !== 200 || weeklySend.data.demo !== true) return failed('Staff send the weekly summary (demo sends nothing)', weeklySend);
+    passed('Staff send the weekly summary', 'In the demo nothing is emailed; live stores send to the saved addresses');
 
     // The store's own tools: the assistant, reorders, the weekly summary, segments and loyalty.
     const assistant = await call('POST', '/api/v1/ai/ask', { question: 'What sold best this week?' }, { admin: true });
