@@ -46,3 +46,18 @@ test('a sale with a return cannot be voided: the refund stands and returned stoc
   assert.strictEqual(v.status, 409, 'a void after a return is refused: ' + v.text);
   assert.match(v.body.error, /has a return/);
 });
+
+test('a gift card sale is refunded to its card, never in cash', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Gift Refund', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const card = await call('POST', '/api/v1/gift-cards', { amount: 50, storeId: 1 });
+  assert.strictEqual(card.status, 201, card.text);
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }], idScan: ID, giftCardCode: card.body.code });
+  assert.strictEqual(sale.status, 200, sale.text);
+  const cash = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash' });
+  assert.strictEqual(cash.status, 409, 'a cash refund is refused: ' + cash.text);
+  const back = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'gift_card' });
+  assert.strictEqual(back.status, 201, back.text);
+  const after = await call('GET', `/api/v1/gift-cards/${card.body.code}`);
+  assert.strictEqual(after.body.balance, 50, 'the card is back to its full value');
+});

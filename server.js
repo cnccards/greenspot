@@ -1158,12 +1158,21 @@ app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('refunds')
   const b = req.body || {};
   const reasonErr = reasonError(b.reason);
   if (reasonErr) return res.status(400).json({ error: reasonErr });
-  if (b.refundMethod !== 'cash' && b.refundMethod !== 'card') return res.status(400).json({ error: 'Refund by cash or by card' });
+  const paidByCard = o.paymentMethod === 'gift_card';
+  // A sale paid from a gift card goes back onto that card. Cash or a card refund would pay out money the store never took for it.
+  if (paidByCard && b.refundMethod !== 'gift_card') return res.status(409).json({ error: 'This sale was paid by gift card, so refund it to the gift card.' });
+  if (!paidByCard && b.refundMethod !== 'cash' && b.refundMethod !== 'card') return res.status(400).json({ error: 'Refund by cash or by card' });
   const out = computeReturn(o, b.items, saleReturns);
   if (out.error) return res.status(409).json({ error: out.error });
+  const refundCard = paidByCard ? giftCards.find(g => g.code === o.giftCardCode && g.storeId === o.storeId) : null;
+  if (paidByCard && !refundCard) return res.status(409).json({ error: 'The gift card for this sale cannot be found, so the refund cannot go back on it.' });
   const now = new Date().toISOString();
   const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, cardRefundDone: b.refundMethod === 'card' ? false : null, by: who(req), at: now, date: now.slice(0, 10) };
   saleReturns.push(rec);
+  if (refundCard) {
+    refundCard.balance = round2(refundCard.balance + out.refundAmount);
+    refundCard.history.push({ at: now, kind: 'return', amount: out.refundAmount, saleId: o.id });
+  }
   auditRecord('sale_return', { storeId: o.storeId, by: who(req), summary: `Sale ${o.id} returned: $${out.refundAmount.toFixed(2)} refunded by ${b.refundMethod}. Not put back on the shelf.`, details: { returnId: rec.id, orderId: o.id, refundAmount: out.refundAmount, refundMethod: b.refundMethod, lines: out.lines.map(l => ({ sku: l.sku, grams: l.grams })) } });
   persist();
   res.status(201).json({ ...rec, note: b.refundMethod === 'card' ? 'Refund the card on the store terminal. Green Spot does not move card money.' : null });
