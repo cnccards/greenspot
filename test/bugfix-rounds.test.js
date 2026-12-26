@@ -88,3 +88,10 @@ test('a return is filed under the store\'s day, not the UTC day', async () => {
   assert.strictEqual(ret.status, 201, ret.text);
   assert.strictEqual(ret.body.date, dayOf(ret.body.at, 'America/Detroit'), 'the return day is the Michigan day');
 });
+
+test('ID age: the age changes on the store\'s birthday, not at UTC midnight', () => {
+  const { fullYears } = require('../lib/idscan');
+  // 9pm on 25 Dec in Michigan is already 26 Dec in UTC. A 20-year-old whose 21st birthday is 26 Dec is still 20.
+  assert.strictEqual(fullYears('2005-12-26', new Date('2026-12-26T02:00:00Z')), 20);
+  assert.strictEqual(fullYears('2005-12-26', new Date('2026-12-26T20:00:00Z')), 21);
+});
