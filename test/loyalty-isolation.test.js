@@ -37,8 +37,9 @@ test('loyalty and segment routes show only the signed-in staff member\'s store',
   const everyone = await json('GET', '/api/segments', undefined, admin);
   assert.ok(everyone.body.length > 0, 'the sample store has customers (so the check means something)');
   const name = everyone.body[0].name;
+  // The marketing list needs the customers_edit permission, which a cashier does not have.
   const seg = await json('GET', '/api/segments', undefined, mine);
-  assert.deepStrictEqual(seg.body, [], 'the cashier sees no customers from another store');
+  assert.strictEqual(seg.status, 403, 'a cashier cannot open the marketing list');
 
   const loyal = await json('GET', '/api/loyalty/' + encodeURIComponent(name), undefined, mine);
   assert.strictEqual(loyal.status, 200, loyal.body && loyal.body.error);

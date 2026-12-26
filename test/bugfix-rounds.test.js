@@ -272,3 +272,12 @@ test('a cashier cannot run or read campaigns, which name the customers who bough
   assert.strictEqual((await call('GET', '/api/campaigns', undefined, t)).status, 403);
   assert.strictEqual((await call('POST', '/api/campaigns', { strain: 'Blue Dream', audience: 'strain' })).status, 200, 'an owner can still run one');
 });
+
+test('loyalty lookup is by customer id, and the marketing list needs a manager', async () => {
+  const list = (await call('GET', '/api/v1/customers')).body;
+  const withPast = (list.customers || list).find(c => (c.pastPurchases || []).length > 0) || (list.customers || list)[0];
+  const r = await call('GET', `/api/v1/customers/${withPast.id}/loyalty`);
+  assert.strictEqual(r.status, 200, r.text);
+  assert.deepStrictEqual(r.body.past, withPast.pastPurchases || []);
+  assert.strictEqual((await call('GET', '/api/v1/customers/999999/loyalty')).status, 404);
+});

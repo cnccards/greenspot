@@ -2234,7 +2234,7 @@
   async function loadLoyalty() {
     const c = CUSTOMERS.find(x => String(x.id) === val('loyCust'));
     if (!c) return;
-    const r = await api('/api/loyalty/' + encodeURIComponent(c.name));
+    const r = await api('/api/v1/customers/' + c.id + '/loyalty');
     const d = r.ok ? r.data : { past: [], onSaleNow: [] };
     $('loyResult').innerHTML = `
       <div class="stack">

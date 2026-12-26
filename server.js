@@ -1971,6 +1971,16 @@ app.get('/api/note', (req, res) => {
 // Only this store's customers and stock. A customer or lot from another store is never matched or shown.
 const inMyStore = req => x => inScope(req, x.storeId || defaultStoreId());
 
+// By id, so two customers with the same name are never mixed up. The counter uses this.
+app.get('/api/v1/customers/:id(\\d+)/loyalty', requireAdmin, (req, res) => {
+  const mine = inMyStore(req);
+  const c = customers.find(x => x.id == req.params.id && mine(x));
+  if (!c) return res.status(404).json({ error: 'Not found' });
+  const past = c.pastPurchases || [];
+  const shelf = inventory.filter(mine);
+  const onSale = shelf.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
+  res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2) });
+});
 app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   const mine = inMyStore(req);
   const c = customers.find(x => x.name === req.params.customer && mine(x));
@@ -1980,7 +1990,7 @@ app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2) });
 });
 
-app.get('/api/segments', requireAdmin, (req, res) => {
+app.get('/api/segments', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   res.json(customers.filter(inMyStore(req)).map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
@@ -2010,7 +2020,7 @@ app.post('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, re
 // Campaigns list the customers they reached by name, so each store sees only its own.
 app.get('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, res) => res.json(campaigns.filter(c => canSeeStore(req, c.storeId || defaultStoreId()))));
 
-app.get('/api/marketing/insights', requireAdmin, (req, res) => {
+app.get('/api/marketing/insights', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId);
