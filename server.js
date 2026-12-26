@@ -2068,7 +2068,7 @@ app.get('/api/v1/deals', requireAdmin, (req, res) => {
   });
 });
 
-app.post('/api/v1/deals/specials', requireAdmin, (req, res) => {
+app.post('/api/v1/deals/specials', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const strain = String(req.body.strain || '').trim();
   if (!strain) return res.status(400).json({ error: 'Name the strain.' });
@@ -2091,11 +2091,13 @@ app.post('/api/v1/deals/specials', requireAdmin, (req, res) => {
   res.status(201).json(camp);
 });
 
-app.post('/api/v1/deals/redeem', requireAdmin, (req, res) => {
-  const camp = campaigns.find(c => c.id === Number(req.body.campaignId) && c.kind === 'history-special');
+app.post('/api/v1/deals/redeem', requireAdmin, requirePerm('sell'), (req, res) => {
+  const camp = campaigns.find(c => c.id === Number(req.body.campaignId) && c.kind === 'history-special' && canSeeStore(req, c.storeId || defaultStoreId()));
   if (!camp) return res.status(404).json({ error: 'No special with that id.' });
-  const id = req.body.customerId;
-  if (!camp.redeemed.some(r => r.id === id)) camp.redeemed.push({ id, name: req.body.name || '' });
+  // The customer must be a member of the same store as the special. Other stores' customers cannot be marked as redeemed here.
+  const cust = customers.find(c => c.id == req.body.customerId && (c.storeId || defaultStoreId()) === (camp.storeId || defaultStoreId()));
+  if (!cust) return res.status(400).json({ error: 'That customer is not a member of this store.' });
+  if (!camp.redeemed.some(r => r.id === cust.id)) camp.redeemed.push({ id: cust.id, name: cust.name });
   res.json(camp);
 });
 

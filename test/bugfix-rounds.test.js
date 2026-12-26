@@ -434,3 +434,30 @@ test('the weekly summary gives a plain message for a bad end date', async () => 
   assert.strictEqual(r.status, 400);
   assert.match(r.body.error, /real date/, r.text);
 });
+
+test('specials are limited to managers, and a special can only be redeemed by its own store for its own customer', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Special Home', state: 'MI' });
+  const home = (await call('GET', '/api/v1/stores')).body[0];
+  const away = (await call('POST', '/api/v1/stores', { name: 'Special Away', state: 'MI' })).body;
+  const customers1 = (await call('GET', '/api/v1/customers')).body.customers || (await call('GET', '/api/v1/customers')).body;
+  const homeCustomer = customers1.find(c => (c.storeId || 1) === home.id) || customers1[0];
+  const pw = 'special-cashier-pass-1';
+  const cashier = await call('POST', '/api/v1/staff', { name: 'Away Cashier', email: 'away-' + Date.now() + '@example.com', password: pw, role: 'cashier', storeIds: [away.id] });
+  assert.strictEqual(cashier.status, 201, cashier.text);
+  const login = await call('POST', '/api/v1/session/login', { email: cashier.body.email, password: pw });
+  const c = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  // A cashier cannot put out a special that names customers.
+  assert.strictEqual((await call('POST', '/api/v1/deals/specials', { strain: 'Blue Dream', audience: 'strain', storeId: home.id }, c)).status, 403);
+  // An owner makes a special at the home store.
+  const special = await call('POST', '/api/v1/deals/specials', { strain: 'Blue Dream', audience: 'strain', storeId: home.id });
+  assert.strictEqual(special.status, 201, special.text);
+  // The other store's cashier cannot redeem it.
+  const other = await call('POST', '/api/v1/deals/redeem', { campaignId: special.body.id, customerId: homeCustomer.id, name: homeCustomer.name }, c);
+  assert.strictEqual(other.status, 404, other.text);
+  // Even the owner cannot mark a customer from another store.
+  const wrongStore = await call('POST', '/api/v1/deals/redeem', { campaignId: special.body.id, customerId: 999999, name: 'Nobody' });
+  assert.strictEqual(wrongStore.status, 400, wrongStore.text);
+  // The home store can redeem it for its own customer.
+  const ok = await call('POST', '/api/v1/deals/redeem', { campaignId: special.body.id, customerId: homeCustomer.id, name: homeCustomer.name });
+  assert.strictEqual(ok.status, 200, ok.text);
+});
