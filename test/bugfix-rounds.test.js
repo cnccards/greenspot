@@ -103,3 +103,26 @@ test('a deal that ends today is still on in the evening, on the store\'s day', (
   const d = evaluate([{ sku: 'X', price: 10 }], rules)[0];
   assert.strictEqual(d.ruleId, 1, 'the deal applies on its last day, with no date passed in');
 });
+
+test('campaigns and discount rules belong to their store: another store\'s manager cannot see or change them', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Iso One', state: 'MI' });
+  const made = await call('POST', '/api/v1/stores', { name: 'Iso Two Rules', state: 'MI' });
+  assert.strictEqual(made.status, 201, made.text);
+  const pw = 'two-rules-manager-1';
+  const staff = await call('POST', '/api/v1/staff', { name: 'Rules Two', email: 'rules-two@example.com', password: pw, role: 'manager', storeIds: [made.body.id] });
+  assert.strictEqual(staff.status, 201, staff.text);
+  const login = await call('POST', '/api/v1/session/login', { email: 'rules-two@example.com', password: pw }, { 'Content-Type': 'application/json' });
+  const t = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+
+  const camp = await call('POST', '/api/campaigns', { strain: 'Blue Dream', audience: 'strain', price: 20, was: 25 });
+  assert.strictEqual(camp.status, 200, camp.text);
+  const seen = await call('GET', '/api/campaigns', undefined, t);
+  assert.ok(!seen.body.some(c => c.id === camp.body.id), 'store two does not see store one\'s campaign');
+
+  const rule = await call('POST', '/api/v1/discounts', { name: 'Store One only', kind: 'percent', value: 10, appliesTo: { type: 'all' } });
+  assert.strictEqual(rule.status, 200, rule.text);
+  const rules = await call('GET', '/api/v1/discounts', undefined, t);
+  assert.ok(!rules.body.some(d => d.id === rule.body.id), 'store two does not see store one\'s discount rule');
+  const change = await call('PUT', `/api/v1/discounts/${rule.body.id}`, { value: 50 }, t);
+  assert.strictEqual(change.status, 404, 'store two cannot change store one\'s rule');
+});

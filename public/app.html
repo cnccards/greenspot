@@ -2011,7 +2011,7 @@
       name: val('rName'), kind: val('rKind'), value: Number(val('rValue')),
       appliesTo: scope === 'all' ? { type: 'all' } : { type: 'strain', values: [val('rStrain')] },
       priority: Number(val('rPriority')) || 0, startDate: val('rStart') || null, endDate: val('rEnd') || null,
-      active: true,
+      active: true, storeId: STORE_SCOPE || undefined,
     };
     const r = await api('/api/v1/discounts', { method: 'POST', body: JSON.stringify(body) });
     if (!r.ok) { $('ruleErr').textContent = errText(r); return; }

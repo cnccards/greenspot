@@ -466,6 +466,9 @@ function resolveStore(req) {
 // Staff can be limited to some stores (storeIds). null means every store in the company.
 const canSeeStore = (req, sid) => !(req.staff && req.staff.storeIds) || req.staff.storeIds.includes(Number(sid));
 const inScope = (req, storeId) => canSeeStore(req, storeId) && (!scopeStore(req) || storeId === scopeStore(req));
+// Discount rules belong to one store. Rules saved before this had no store, so they belong to the first store.
+const ruleStoreId = d => (d.storeId ?? defaultStoreId());
+const storeDiscounts = sid => discounts.filter(d => ruleStoreId(d) === sid);
 const findLot = (key, sid) => inventory.find(i => i.storeId === sid && (i.sku === key || i.strain === key));
 // A store's rules: the state's placeholder rules, replaced by the figures Green Spot confirmed for that store.
 // Medical and concentrate figures, from answers Green Spot has confirmed for this store.
@@ -1029,7 +1032,7 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
 
   // 2) Commit: apply discounts (one rule per line), decrement stock, price each line.
-  const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: unitPrice(inv, sid) })), discounts);
+  const decisions = evaluateDiscounts(lines.map(({ inv }) => ({ sku: inv.sku, strain: inv.strain, price: unitPrice(inv, sid) })), storeDiscounts(sid));
   let subtotal = 0, discountTotal = 0;
   const lineItems = lines.map(({ inv, grams }, idx) => {
     const d = decisions[idx];
@@ -1986,7 +1989,8 @@ app.post('/api/campaigns', requireAdmin, (req, res) => {
   res.json(camp);
 });
 
-app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns));
+// Campaigns list the customers they reached by name, so each store sees only its own.
+app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns.filter(c => canSeeStore(req, c.storeId || defaultStoreId()))));
 
 app.get('/api/marketing/insights', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
@@ -2073,18 +2077,19 @@ app.get('/api/orders', requireAdmin, (req, res) => res.json(orders.filter(o => c
 const LOW_STOCK_GRAMS = 200;
 
 // ========== DISCOUNTS ==========
-app.get('/api/v1/discounts', requireAdmin, (req, res) => res.json(discounts));
+app.get('/api/v1/discounts', requireAdmin, (req, res) => res.json(discounts.filter(d => canSeeStore(req, ruleStoreId(d)))));
 
 app.post('/api/v1/discounts', requireAdmin, requirePerm('discounts_edit'), (req, res) => {
   const { errors, rule } = validateRule(req.body || {}, nextDiscountId);
   if (errors.length) return res.status(400).json({ error: errors.join('; ') });
   nextDiscountId++;
+  rule.storeId = resolveStore(req) || defaultStoreId();
   discounts.push(rule);
   res.json(rule);
 });
 
 app.put('/api/v1/discounts/:id', requireAdmin, requirePerm('discounts_edit'), (req, res) => {
-  const existing = discounts.find(d => d.id == req.params.id);
+  const existing = discounts.find(d => d.id == req.params.id && canSeeStore(req, ruleStoreId(d)));
   if (!existing) return res.status(404).json({ error: 'Not found' });
   const { errors, rule } = validateRule({ ...existing, ...(req.body || {}) }, existing.id);
   if (errors.length) return res.status(400).json({ error: errors.join('; ') });
@@ -2105,7 +2110,7 @@ app.post('/api/v1/discounts/preview', requireAdmin, (req, res) => {
     if (!inv) return res.status(400).json({ error: `Unknown product: ${key}` });
     lines.push({ sku: inv.sku, strain: inv.strain, price: inv.price });
   }
-  const decisions = evaluateDiscounts(lines, discounts);
+  const decisions = evaluateDiscounts(lines, storeDiscounts(sid));
   const gross = round2(lines.reduce((s, l) => s + l.price, 0));
   const discount = round2(decisions.reduce((s, d) => s + d.discount, 0));
   res.json({ lines: decisions, totals: { gross, discount, net: round2(gross - discount) } });
@@ -3236,7 +3241,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const checked = verifyIdScan(req.body.idScan, storeById(o.storeId) || stores[0], o.saleType === 'medical');
   if (checked.error) return res.status(400).json({ error: checked.error });
 
-  const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), discounts);
+  const decisions = evaluateDiscounts(o.items.map(i => ({ sku: i.sku, strain: i.strain, price: i.price })), storeDiscounts(o.storeId));
   o.items.forEach((item, idx) => { item.discount = decisions[idx].discount; item.discountRule = decisions[idx].ruleName; });
   const subtotal = round2(o.items.reduce((s, i) => s + i.price, 0));
   const discount = round2(o.items.reduce((s, i) => s + i.discount, 0));
