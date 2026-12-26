@@ -137,6 +137,7 @@
         <input class="input" id="addrLine1" placeholder="Street address" autocomplete="street-address">
         <div class="row" style="gap:.4rem;"><input class="input" id="addrCity" placeholder="City" autocomplete="address-level2"><input class="input" id="addrZip" placeholder="ZIP" maxlength="10" autocomplete="postal-code" style="max-width:120px;"><input class="input" id="addrState" placeholder="State" maxlength="2" readonly style="max-width:80px;"></div>
         <div class="hint">We deliver only within the store's state.</div>
+        <label style="display:block;"><input type="checkbox" id="deliveryAgree"> I agree that the driver will check my photo ID at the door, and that the order is handed only to me or another adult who is 21 or older.</label>
       </div>
       <div id="slotBox" hidden style="margin-top:.5rem;">
         <label style="display:block;">Pick-up time (the store's time)<select id="slotSel" style="width:100%; margin-top:.3rem;"></select></label>
@@ -410,6 +411,7 @@
     const pointsTyped = $('pointsIn') ? Number($('pointsIn').value) : 0;
     if (pointsTyped > 0) body.redeemPoints = pointsTyped;
     if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
+    if (delivery) body.deliveryConsent = $('deliveryAgree').checked;
     if (!delivery && !$('slotBox').hidden && $('slotSel').value) body.pickupTime = $('slotSel').value;
     if ($('planOn').checked) {
       const fixedM = $('planFixedMethod').value, restM = $('planRestMethod').value, amt = Number($('planFixedAmount').value);
