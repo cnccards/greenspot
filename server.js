@@ -2779,7 +2779,10 @@ function findReset(kind, token) {
   return resets.find(r => r.kind === kind && r.tokenHash === hash && !r.usedAt && new Date(r.expiresAt) > new Date()) || null;
 }
 async function sendResetEmail(req, to, name, token, kind = 'staff') {
-  const link = `${publicOrigin(req)}/reset.html?token=${token}${kind === 'customer' ? '&for=customer' : ''}`;
+  const origin = publicOrigin(req);
+  // No known site address: never build a reset link from the request's Host header.
+  if (!origin) { console.error('Reset email not sent: set PUBLIC_ORIGIN to the site address'); return { sent: false, reason: 'no_site_address' }; }
+  const link = `${origin}/reset.html?token=${token}${kind === 'customer' ? '&for=customer' : ''}`;
   const result = await sendEmail({
     to, subject: 'Reset your Green Spot password',
     text: `Hi ${name},\n\nUse this link to choose a new password. It works once and expires in ${RESET_MINUTES} minutes:\n${link}\n\nIf you did not ask for this, you can ignore this email.`,
@@ -3114,7 +3117,8 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
   if (order.pickupType === 'curbside') {
     const hereToken = crypto.randomBytes(16).toString('hex');
     order.hereTokenHash = tokenHash(hereToken);
-    const origin = publicOrigin(req);
+    // The pickup link goes only to the shopper's own email. Without a site address it falls back to the request's own address.
+    const origin = publicOrigin(req) || `${req.protocol}://${req.get('host')}`;
     hereUrl = `${origin}/here.html?t=${hereToken}`;
     const sent = await sendEmail({
       to: req.account.email,

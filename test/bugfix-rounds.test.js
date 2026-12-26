@@ -160,9 +160,11 @@ test('customers: a manager cannot merge customers from another store', async () 
 
 test('email links use the configured site address, not the request Host header', () => {
   const { publicOrigin } = require('../lib/links');
-  const spoofed = { protocol: 'https', get: () => 'attacker.example' };
+  const spoofed = { protocol: 'https', hostname: 'attacker.example', get: () => 'attacker.example' };
   assert.strictEqual(publicOrigin(spoofed, { PUBLIC_ORIGIN: 'https://app.greenspot.example/' }), 'https://app.greenspot.example', 'the configured site wins, without a trailing slash');
-  assert.strictEqual(publicOrigin(spoofed, {}), 'https://attacker.example', 'with nothing configured, the request host is used (local use only)');
+  assert.strictEqual(publicOrigin(spoofed, {}), null, 'with nothing configured, a made-up host gives no link at all');
+  const local = { protocol: 'http', hostname: 'localhost', get: () => 'localhost:3000' };
+  assert.strictEqual(publicOrigin(local, {}), 'http://localhost:3000', 'on this machine the local address is used');
 });
 
 test('the public shop list is empty for a store that is not open for sales', async () => {
