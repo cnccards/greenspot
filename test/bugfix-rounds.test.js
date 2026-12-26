@@ -938,3 +938,12 @@ test('a counter sale of pieces needs a whole number of one or more', async () =>
     assert.strictEqual(r.status, 400, `units ${units} is refused: ${r.text}`);
   }
 });
+
+test('one return cannot refund more grams than a line has, even when the line is named twice', () => {
+  const { computeReturn } = require('../lib/returns');
+  const order = { id: 1, status: 'completed', subtotal: 12, discount: 0, total: 12, items: [{ strain: 'Pine', grams: 3.5, price: 12 }] };
+  const twice = computeReturn(order, [{ line: 0, grams: 3 }, { line: 0, grams: 3 }], []);
+  assert.ok(twice.error, 'the second 3 g is refused');
+  const once = computeReturn(order, [{ line: 0, grams: 3 }], []);
+  assert.ok(!once.error && once.refundAmount <= 12, 'a single return is still fine');
+});
