@@ -854,3 +854,12 @@ test('a shopper cancelling an online order is written to the audit log', async (
   const hit = records.body.items.find(r => r.kind === 'order_cancel' && r.details && r.details.orderId === order.id);
   assert.ok(hit, 'the shopper cancel is in the audit log');
 });
+
+test('a wholesale listing offers whole units only', async () => {
+  const g = await call('POST', '/api/v1/growers', { name: 'Round Eleven Farm' });
+  await call('PUT', `/api/v1/growers/${g.body.id}/approve`, {});
+  const half = await call('POST', '/api/v1/wholesale/listings', { growerId: g.body.id, strain: 'Cedar', unitGrams: 3.5, pricePerUnit: 20, unitsAvailable: 2.5 });
+  assert.strictEqual(half.status, 400, half.text);
+  const whole = await call('POST', '/api/v1/wholesale/listings', { growerId: g.body.id, strain: 'Cedar', unitGrams: 3.5, pricePerUnit: 20, unitsAvailable: 4 });
+  assert.strictEqual(whole.status, 201, whole.text);
+});

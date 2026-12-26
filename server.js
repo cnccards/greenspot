@@ -1547,8 +1547,10 @@ app.post('/api/v1/wholesale/listings', requireGreenSpotAdmin, (req, res) => {
   if (!g || !g.approved) return res.status(400).json({ error: 'Choose an approved grower' });
   const strain = String(b.strain || '').trim();
   const pricePerUnit = Number(b.pricePerUnit), unitsAvailable = Number(b.unitsAvailable), unitGrams = Number(b.unitGrams);
-  if (strain.length < 2) return res.status(400).json({ error: 'Enter the strain name' });
+  if (strain.length < 2 || strain.length > 120) return res.status(400).json({ error: 'The strain name must be 2 to 120 characters' });
   if (!(pricePerUnit > 0) || !(unitsAvailable > 0) || !(unitGrams > 0)) return res.status(400).json({ error: 'Price, units, and grams per unit must be more than zero' });
+  // Units are whole packages: a listing cannot offer half a unit.
+  if (!Number.isInteger(unitsAvailable)) return res.status(400).json({ error: 'Units must be a whole number' });
   if (b.coaUrl && !/^https:\/\//.test(String(b.coaUrl))) return res.status(400).json({ error: 'The lab report link must start with https://' });
   const l = { id: nextRecordId(wholesaleListings), growerId: g.id, strain, unitGrams, pricePerUnit, unitsAvailable, coaUrl: b.coaUrl ? String(b.coaUrl) : null, status: 'active', createdAt: new Date().toISOString() };
   wholesaleListings.push(l);
@@ -1732,8 +1734,10 @@ app.post('/api/grower/listings', requireGrower, (req, res) => {
   const b = req.body || {};
   const strain = String(b.strain || '').trim();
   const pricePerUnit = Number(b.pricePerUnit), unitsAvailable = Number(b.unitsAvailable), unitGrams = Number(b.unitGrams);
-  if (strain.length < 2) return res.status(400).json({ error: 'Enter the strain name' });
+  if (strain.length < 2 || strain.length > 120) return res.status(400).json({ error: 'The strain name must be 2 to 120 characters' });
   if (!(pricePerUnit > 0) || !(unitsAvailable > 0) || !(unitGrams > 0)) return res.status(400).json({ error: 'Price, units, and grams per unit must be more than zero' });
+  // Units are whole packages: a listing cannot offer half a unit.
+  if (!Number.isInteger(unitsAvailable)) return res.status(400).json({ error: 'Units must be a whole number' });
   if (b.coaUrl && !/^https:\/\//.test(String(b.coaUrl))) return res.status(400).json({ error: 'The lab report link must start with https://' });
   const l = { id: nextRecordId(wholesaleListings), growerId: req.grower.id, strain, unitGrams, pricePerUnit, unitsAvailable, coaUrl: b.coaUrl ? String(b.coaUrl) : null, status: 'active', createdAt: new Date().toISOString() };
   wholesaleListings.push(l);
