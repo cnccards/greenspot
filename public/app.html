@@ -1045,7 +1045,8 @@
   async function loadStoreList() {
     const r = await api('/api/v1/stores');
     STORES = r.ok ? r.data : [];
-    if (STORES.length === 1) STORE_SCOPE = String(STORES[0].id);
+    // One store: that store. Several stores: start on the first, so a sale always has a store. "All stores" stays available for reports.
+    if (STORES.length === 1 || (STORES.length > 1 && !STORE_SCOPE)) STORE_SCOPE = String(STORES[0] ? STORES[0].id : '');
     const scoped = STORES.find(x => String(x.id) === STORE_SCOPE) || STORES[0];
     if (scoped && scoped.timezone) storeTz = scoped.timezone;
     $('storeScope').innerHTML = (STORES.length > 1 ? '<option value="">All stores</option>' : '')
