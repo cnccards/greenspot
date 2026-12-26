@@ -95,3 +95,11 @@ test('ID age: the age changes on the store\'s birthday, not at UTC midnight', ()
   assert.strictEqual(fullYears('2005-12-26', new Date('2026-12-26T02:00:00Z')), 20);
   assert.strictEqual(fullYears('2005-12-26', new Date('2026-12-26T20:00:00Z')), 21);
 });
+
+test('a deal that ends today is still on in the evening, on the store\'s day', () => {
+  const { evaluate } = require('../lib/discounts');
+  const { storeToday } = require('../lib/storeday');
+  const rules = [{ id: 1, name: 'Last day', type: 'percent', value: 10, startsOn: '2020-01-01', endsOn: storeToday(), active: true, appliesTo: { type: 'all' } }];
+  const d = evaluate([{ sku: 'X', price: 10 }], rules)[0];
+  assert.strictEqual(d.ruleId, 1, 'the deal applies on its last day, with no date passed in');
+});
