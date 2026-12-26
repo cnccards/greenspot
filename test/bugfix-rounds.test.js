@@ -259,3 +259,16 @@ test('loyalty points earned at one store cannot be spent at another', async () =
   assert.strictEqual(elsewhere.status, 409, text);
   assert.match(text, /another store/, 'the points belong to the store where the member joined');
 });
+
+test('a cashier cannot run or read campaigns, which name the customers who bought a product', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Campaign Gate', state: 'MI' });
+  const pw = 'cashier-campaign-pass-1';
+  const made = await call('POST', '/api/v1/staff', { name: 'Till Person', email: 'till-' + Date.now() + '@example.com', password: pw, role: 'cashier' });
+  assert.strictEqual(made.status, 201, made.text);
+  const login = await call('POST', '/api/v1/session/login', { email: made.body.email, password: pw }, { 'Content-Type': 'application/json' });
+  const t = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const run = await call('POST', '/api/campaigns', { strain: 'Blue Dream', audience: 'strain' }, t);
+  assert.strictEqual(run.status, 403, run.text);
+  assert.strictEqual((await call('GET', '/api/campaigns', undefined, t)).status, 403);
+  assert.strictEqual((await call('POST', '/api/campaigns', { strain: 'Blue Dream', audience: 'strain' })).status, 200, 'an owner can still run one');
+});

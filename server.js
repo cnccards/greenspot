@@ -1984,7 +1984,8 @@ app.get('/api/segments', requireAdmin, (req, res) => {
   res.json(customers.filter(inMyStore(req)).map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
-app.post('/api/campaigns', requireAdmin, (req, res) => {
+// Campaigns name the customers who bought a product and when they last came in, so only managers (customers_edit) can run them.
+app.post('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const strain = String(req.body.strain || '').trim();
   const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
@@ -2007,7 +2008,7 @@ app.post('/api/campaigns', requireAdmin, (req, res) => {
 });
 
 // Campaigns list the customers they reached by name, so each store sees only its own.
-app.get('/api/campaigns', requireAdmin, (req, res) => res.json(campaigns.filter(c => canSeeStore(req, c.storeId || defaultStoreId()))));
+app.get('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, res) => res.json(campaigns.filter(c => canSeeStore(req, c.storeId || defaultStoreId()))));
 
 app.get('/api/marketing/insights', requireAdmin, (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
