@@ -141,3 +141,15 @@ test('a card promised to an open pickup cannot be spent at the counter, and the 
   assert.strictEqual(paid.body.paymentMethod, 'gift_card');
   assert.strictEqual(await cardBalance(card.code), Math.round((25 - paid.body.total) * 100) / 100, 'the pickup took its total off the card');
 });
+
+test('staff can hand over a gift card pickup paid another way, and the card keeps its full balance', async () => {
+  const tok = await shopperToken();
+  const card = (await call('POST', '/api/v1/gift-cards', { amount: 25, storeId: 1 })).body;
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tok }, body: JSON.stringify({ items: [{ sku: 'BD-001', qty: 2 }], giftCardCode: card.code }) });
+  const order = await placed.json();
+  assert.strictEqual(placed.status, 201, order.error);
+  const other = await call('POST', `/api/v1/orders/${order.id}/fulfil`, { idScan: ID, payWithoutGiftCard: true, paymentMethod: 'cash' });
+  assert.strictEqual(other.status, 200, other.body && other.body.error);
+  assert.strictEqual(other.body.paymentMethod, 'cash', 'the pickup was paid in cash');
+  assert.strictEqual(await cardBalance(card.code), 25, 'the card was not charged');
+});
