@@ -771,3 +771,15 @@ test('a newer password reset link replaces the older one', async () => {
     setTransport(null);
   }
 });
+
+test('expired sessions are dropped and live ones kept', () => {
+  const { pruneExpired } = require('../lib/sessions');
+  const now = Date.parse('2026-12-26T12:00:00Z');
+  const list = [
+    { tokenHash: 'old', expiresAt: '2026-12-26T11:59:59Z' },
+    { tokenHash: 'live', expiresAt: '2026-12-26T12:00:01Z' },
+    { tokenHash: 'later', expiresAt: '2026-12-27T12:00:00Z' },
+  ];
+  assert.deepStrictEqual(pruneExpired(list, now).map(s => s.tokenHash), ['live', 'later']);
+  assert.deepStrictEqual(pruneExpired([], now), []);
+});

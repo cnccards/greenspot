@@ -38,6 +38,7 @@ const { matchBuyers, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { dayOf, storeToday, localDayAndTime } = require('./lib/storeday');
+const { pruneExpired } = require('./lib/sessions');
 const { publicOrigin } = require('./lib/links');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
@@ -1606,7 +1607,7 @@ app.put('/api/v1/wholesale/requests/:id(\\d+)/decision', requireGreenSpotAdmin, 
 // The grower uses the code once to set a password. A grower sees only their own listings, requests and specials.
 function startGrowerSession(loginId) {
   const token = newToken();
-  growerSessions.push({ loginId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() });
+  growerSessions = pruneExpired(growerSessions).concat([{ loginId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() }]);
   return token;
 }
 
@@ -2283,7 +2284,7 @@ app.get('/api/v1/reports/fields', requireAdmin, (req, res) => {
 // Setup can only run once per deployment.
 const startStaffSession = staffId => {
   const token = newToken();
-  staffSessions.push({ staffId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() });
+  staffSessions = pruneExpired(staffSessions).concat([{ staffId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() }]);
   return token;
 };
 
@@ -2989,7 +2990,7 @@ function requireAccount(req, res, next) {
 
 function startSession(accountId) {
   const token = newToken();
-  sessions.push({ accountId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() });
+  sessions = pruneExpired(sessions).concat([{ accountId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() }]);
   return token;
 }
 
