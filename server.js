@@ -2447,8 +2447,10 @@ app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) 
   const { name, email, password, storeIds } = req.body || {};
   const roleId = (req.body && (req.body.roleId || req.body.role)) || 'cashier';
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter a name' });
+  if (name.trim().length > 80) return res.status(400).json({ error: 'Keep the name under 80 characters' });
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (password.length > 200) return res.status(400).json({ error: 'Keep the password under 200 characters' });
   if (!isRoleId(roleId)) return res.status(400).json({ error: 'Choose a role that exists' });
   if (roleId === OWNER_ROLE && !hasPermission(req.staff.permissions, 'roles_manage')) return res.status(403).json({ error: 'Only an owner can give the Owner role' });
   if (!canGiveRole(req, roleId)) return res.status(403).json({ error: 'You cannot give a role with more permissions than your own' });
@@ -2963,8 +2965,11 @@ app.post('/api/account/register', (req, res) => {
   const rules = storeRules(stores.find(st => salesOpen(st)) || stores[0]);
   if (!rules.configured) return res.status(409).json({ error: 'Online accounts are not open yet. A store needs to set its state first.' });
   if (typeof name !== 'string' || name.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
+  if (name.trim().length > 80) return res.status(400).json({ error: 'Keep the name under 80 characters' });
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (password.length > 200) return res.status(400).json({ error: 'Keep the password under 200 characters' });
+  if (phone !== undefined && phone !== null && String(phone).trim().length > 20) return res.status(400).json({ error: 'Keep the phone number under 20 characters' });
   // Placeholder age check: a checkbox only. Real ID verification is not built yet.
   if (ageConfirmed !== true) return res.status(400).json({ error: `You must confirm you are ${rules.ageMin} or older to order` });
   const normalised = email.trim().toLowerCase();

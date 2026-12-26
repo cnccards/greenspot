@@ -668,3 +668,13 @@ test('the staff app has the drawer rules switches and its inline script still pa
   assert.ok(scripts.length > 0);
   for (const code of scripts) assert.doesNotThrow(() => new Function(code));
 });
+
+test('sign-up and staff names and passwords have sensible length limits', async () => {
+  const long = 'x'.repeat(81);
+  const staffTry = await call('POST', '/api/v1/staff', { name: long, email: 'longname-' + Date.now() + '@example.com', password: 'long-name-pass-1' });
+  assert.strictEqual(staffTry.status, 400, staffTry.text);
+  const pwTry = await call('POST', '/api/v1/staff', { name: 'Fine Name', email: 'longpw-' + Date.now() + '@example.com', password: 'p'.repeat(201) });
+  assert.strictEqual(pwTry.status, 400, pwTry.text);
+  const shopTry = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Ok Name', email: 'longphone-' + Date.now() + '@example.com', password: 'shopper-pass-1', phone: '1'.repeat(21), ageConfirmed: true }) });
+  assert.strictEqual(shopTry.status, 400);
+});
