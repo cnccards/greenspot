@@ -3147,10 +3147,12 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     const a = req.body.address || {};
     const line1 = String(a.line1 || '').trim(), city = String(a.city || '').trim(), zip = String(a.zip || '').trim();
     const state = String(a.state || '').trim().toUpperCase();
-    if (line1.length < 5 || city.length < 2 || !/^\d{5}(-\d{4})?$/.test(zip)) {
+    if (line1.length < 5 || line1.length > 120 || city.length < 2 || city.length > 60 || !/^\d{5}(-\d{4})?$/.test(zip)) {
       return res.status(400).json({ error: 'Enter the delivery street address, city, and ZIP code' });
     }
-    if (state !== String((storeById(sid) || {}).state || '').toUpperCase()) {
+    // A store with no state on file cannot take a delivery: an empty state never counts as a match.
+    const storeState = String((storeById(sid) || {}).state || '').toUpperCase();
+    if (!storeState || state !== storeState) {
       return res.status(400).json({ error: `We deliver only within ${(storeById(sid) || {}).state || 'this store\'s'} state` });
     }
     deliveryAddress = { line1, city, zip, state };

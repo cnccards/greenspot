@@ -886,3 +886,27 @@ test('a special cannot have a negative or unreadable price', async () => {
   assert.strictEqual(ok.status, 201, ok.text);
   assert.strictEqual(ok.body.price, 10);
 });
+
+test('a delivery address has length limits and a state must match the store\'s state', async () => {
+  const cs = async (storeId, answers) => {
+    for (const [id, value] of Object.entries(answers)) {
+      const put = await call('PUT', `/api/v1/store-setup/${storeId}/${id}`, { value, source: 'State page, checked in round 13' });
+      assert.strictEqual(put.status, 200, put.text);
+      const ok = await call('PUT', `/api/v1/cs/setup/${storeId}/${id}/confirm`, { confirmed: true });
+      assert.strictEqual(ok.status, 200, ok.text);
+    }
+  };
+  await call('PUT', '/api/v1/store', { name: 'Delivery Bounds', state: 'MI' });
+  await cs(1, { delivery_rules: 'Detroit, 9am to 9pm, driver checks ID', delivery_procedure: true });
+  assert.strictEqual((await call('PUT', '/api/v1/stores/1/features', { delivery: true })).status, 200);
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Round Thirteen', email: 'r13-' + Date.now() + '@example.com', password: 'round-thirteen-1', ageConfirmed: true, storeId: 1 }) });
+  const { token } = await reg.json();
+  const auth = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+  const order = (address) => fetch(base + '/api/account/orders', { method: 'POST', headers: auth, body: JSON.stringify({ items: [{ sku: 'BD-001', qty: 1 }], fulfilment: 'delivery', address, storeId: 1, deliveryConsent: true }) });
+  const longLine = await order({ line1: 'x'.repeat(121), city: 'Detroit', zip: '48201', state: 'MI' });
+  assert.strictEqual(longLine.status, 400, 'a very long street line is refused');
+  const otherState = await order({ line1: '14 Main Street', city: 'Albany', zip: '12207', state: 'NY' });
+  assert.strictEqual(otherState.status, 400, 'a different state is refused');
+  const good = await order({ line1: '14 Main Street', city: 'Detroit', zip: '48201', state: 'MI' });
+  assert.strictEqual(good.status, 201, await good.clone().text());
+});
