@@ -2462,6 +2462,7 @@ app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) 
   const storeError = checkStoreIds(storeIds);
   if (storeError) return res.status(400).json({ error: storeError });
   if (!roleStoresOk(req, storeIds)) return res.status(403).json({ error: 'You can only give a role stores you work in' });
+  if (roles.some(r => r.name.toLowerCase() === name.trim().toLowerCase())) return res.status(409).json({ error: `A role named "${name.trim()}" already exists. Pick another name.` });
   const role = { id: `role-${nextRoleNum++}`, name: name.trim(), permissions: [...new Set(permissions)], storeIds: storeIds || null, builtIn: false };
   roles.push(role);
   res.status(201).json(role);
@@ -4585,10 +4586,18 @@ if (isDemoMode()) {
     }
 
     // Two stores, one company. A manager for the sample store cannot open the second store's sales or records.
-    const harbor = await call('POST', '/api/v1/stores', { name: 'Harbor Street Store' }, { admin: true });
+    // A repeat run reuses the store the last run made, so the store list does not fill with copies.
+    const harborExisting = (await call('GET', '/api/v1/stores', undefined, { admin: true })).data;
+    const harborFound = Array.isArray(harborExisting) ? harborExisting.find(x => x.name === 'Harbor Street Store') : null;
+    const harbor = harborFound ? { status: 201, data: harborFound } : await call('POST', '/api/v1/stores', { name: 'Harbor Street Store' }, { admin: true });
     if (harbor.status !== 201) return failed('The owner adds a second store', harbor);
     passed('The owner adds a second store', `${harbor.data.name} is set up separately`);
 
+    // A repeat run removes the manager login and role from its last run first, so nothing piles up.
+    if (isDemoMode()) {
+      staff = staff.filter(x => !String(x.email || '').startsWith('demo-one-'));
+      roles = roles.filter(r => r.name !== 'Demo Store One Manager');
+    }
     const roleMade = await call('POST', '/api/v1/roles', { name: 'Demo Store One Manager', permissions: ['reports_view', 'sell'] }, { admin: true });
     if (roleMade.status !== 201) return failed('Make a manager role for one store', roleMade);
     const managerEmail = `demo-one-${Date.now()}@example.com`;

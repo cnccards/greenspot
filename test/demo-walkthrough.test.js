@@ -65,4 +65,20 @@ test('running the walkthrough again does not pile up copies of its deal, special
   const discounts = await (await fetch(base + '/api/v1/discounts', { headers: { 'X-Admin-Token': sess.staffToken, cookie } })).json();
   const list = Array.isArray(discounts) ? discounts : discounts.discounts || [];
   assert.strictEqual(list.filter(d => d.name === 'Weekend 10 percent off').length, 1, 'one weekend deal row');
+  const stores = await (await fetch(base + '/api/v1/stores', { headers: { 'X-Admin-Token': sess.staffToken, cookie } })).json();
+  assert.strictEqual(stores.filter(x => x.name === 'Harbor Street Store').length, 1, 'one Harbor Street Store');
+  const roles = await (await fetch(base + '/api/v1/roles', { headers: { 'X-Admin-Token': sess.staffToken, cookie } })).json();
+  const roleList = Array.isArray(roles) ? roles : roles.roles || [];
+  assert.strictEqual(roleList.filter(r => r.name === 'Demo Store One Manager').length, 1, 'one demo manager role');
+});
+
+test('two roles cannot have the same name', async () => {
+  const login = await fetch(base + '/demo/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'test-demo-password-not-real' }) });
+  const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': 'test-admin-token', cookie };
+  const name = 'Dup check ' + Date.now();
+  const first = await fetch(base + '/api/v1/roles', { method: 'POST', headers, body: JSON.stringify({ name, permissions: ['sell'] }) });
+  assert.strictEqual(first.status, 201);
+  const again = await fetch(base + '/api/v1/roles', { method: 'POST', headers, body: JSON.stringify({ name: name.toUpperCase(), permissions: ['sell'] }) });
+  assert.strictEqual(again.status, 409);
 });
