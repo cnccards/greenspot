@@ -409,3 +409,14 @@ test('merging two customers keeps a shopper login that belonged to the removed r
   assert.strictEqual(still.status, 200, 'the removed record\'s login still reaches a customer record');
   assert.ok(keepTok);
 });
+
+test('the sales report refuses a bad or backwards date range instead of showing a zero', async () => {
+  const bad = await call('GET', '/api/v1/reports/sales?from=garbage&to=2026-12-31');
+  assert.strictEqual(bad.status, 400, bad.text);
+  const impossible = await call('GET', '/api/v1/reports/sales?from=2026-02-30&to=2026-12-31');
+  assert.strictEqual(impossible.status, 400, impossible.text);
+  const backwards = await call('GET', '/api/v1/reports/sales?from=2026-12-31&to=2026-01-01');
+  assert.strictEqual(backwards.status, 400, backwards.text);
+  const fine = await call('GET', '/api/v1/reports/sales?from=2026-01-01&to=2026-12-31');
+  assert.strictEqual(fine.status, 200, fine.text);
+});

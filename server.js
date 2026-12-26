@@ -3447,7 +3447,13 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
   });
 });
 
+const realDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && dayOf(`${d}T12:00:00Z`, 'UTC') === d;
 app.get('/api/v1/reports/sales', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  // A bad or backwards date range would show an empty report that looks like a real zero, so it is refused.
+  const { from, to } = req.query;
+  if (from !== undefined && !realDay(from)) return res.status(400).json({ error: 'From date must look like 2026-12-21, a real date' });
+  if (to !== undefined && !realDay(to)) return res.status(400).json({ error: 'To date must look like 2026-12-21, a real date' });
+  if (from && to && from > to) return res.status(400).json({ error: 'The from date is after the to date' });
   const scoped = orders.filter(o => inScope(req, o.storeId));
   let report;
   if (req.query.groupBy) {
