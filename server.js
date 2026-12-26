@@ -608,10 +608,14 @@ app.post('/api/v1/inventory/import', requireAdmin, requirePerm('stock_edit'), (r
   for (const r of good) {
     const existing = inventory.find(i => i.storeId === plan.sid && i.sku === r.item.sku);
     if (existing) {
-      Object.assign(existing, r.item, { storeId: plan.sid, importedAt: now });
+      // Blank cells keep what the store already has: a lab result or state tag is never wiped by an empty cell.
+      const change = { ...r.item };
+      if (change.labResult === undefined) delete change.labResult;
+      if (!change.metrcTag) delete change.metrcTag;
+      Object.assign(existing, change, { storeId: plan.sid, importedAt: now });
       updated++;
     } else {
-      inventory.push({ id: nextInventoryId++, ...r.item, storeId: plan.sid, importedAt: now });
+      inventory.push({ id: nextInventoryId++, ...r.item, labResult: r.item.labResult || 'Pending', storeId: plan.sid, importedAt: now });
       added++;
     }
   }

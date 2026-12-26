@@ -699,3 +699,15 @@ test('gift card codes are 12 characters and never repeat', async () => {
   for (const c of codes) assert.match(c, /^GC-[0-9A-F]{12}$/);
   assert.strictEqual(new Set(codes).size, codes.length, 'every code is different');
 });
+
+test('a re-import with blank lab and state tag cells keeps what the store already has', async () => {
+  const head = 'SKU,Product name,Quantity,Price,Category,Lab result,State tag\n';
+  const first = await call('POST', '/api/v1/inventory/import', { storeId: 1, csv: head + 'RD-900,Round Five Test,100,10,flower,Pass,ABCDEFGHIJKLMNOPQRST1234\n' });
+  assert.strictEqual(first.status, 200, first.text);
+  const again = await call('POST', '/api/v1/inventory/import', { storeId: 1, csv: head + 'RD-900,Round Five Test,120,10,flower,,\n' });
+  assert.strictEqual(again.status, 200, again.text);
+  const lot = (await call('GET', '/api/v1/inventory?storeId=1')).body.find(l => l.sku === 'RD-900');
+  assert.strictEqual(lot.quantity, 120, 'the new quantity is taken');
+  assert.strictEqual(lot.labResult, 'Pass', 'a blank lab cell does not un-pass the lot');
+  assert.strictEqual(lot.metrcTag, 'ABCDEFGHIJKLMNOPQRST1234', 'a blank state tag keeps the tag');
+});
