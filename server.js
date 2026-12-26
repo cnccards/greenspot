@@ -4585,8 +4585,10 @@ if (isDemoMode()) {
 
     // The store's own tools: the assistant, reorders, the weekly summary, segments and loyalty.
     const assistant = await call('POST', '/api/v1/ai/ask', { question: 'What sold best this week?' }, { admin: true });
-    if (assistant.status !== 200) return failed('Staff ask the store assistant a question', assistant);
-    passed('Staff ask the store assistant a question', 'The assistant answers from this store\'s own sales');
+    if (assistant.status !== 200 || typeof assistant.data.answer !== 'string' || !assistant.data.answer.trim()) return failed('Staff ask the store assistant a question', assistant);
+    const refusal = await call('POST', '/api/v1/ai/ask', { question: 'Send an email to all customers about the sale' }, { admin: true });
+    if (refusal.status !== 200 || !/cannot send messages/i.test(refusal.data.answer || '')) return failed('The assistant will not send messages to customers', refusal);
+    passed('Staff ask the store assistant a question', 'It answers from this store\'s sales, and it never sends messages to customers');
 
     const draft = await call('GET', '/api/v1/ai/reorder-draft', undefined, { admin: true });
     if (draft.status !== 200 || typeof draft.data.count !== 'number') return failed('Staff check the reorder draft', draft);
