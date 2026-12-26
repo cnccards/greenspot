@@ -840,3 +840,17 @@ test('a discount that ends on a day is still on for that day, and off the next',
   assert.ok(evaluate(line, [rule], '2026-12-25')[0].discount > 0, 'on its last day it applies');
   assert.strictEqual(evaluate(line, [rule], '2026-12-26')[0].discount, 0, 'the day after, it does not');
 });
+
+test('a shopper cancelling an online order is written to the audit log', async () => {
+  const reg = await fetch(base + '/api/account/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Round Ten', email: 'round10-' + Date.now() + '@example.com', password: 'round-ten-pass-1', ageConfirmed: true, storeId: 1 }) });
+  const { token } = await reg.json();
+  const auth = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token };
+  const placed = await fetch(base + '/api/account/orders', { method: 'POST', headers: auth, body: JSON.stringify({ storeId: 1, items: [{ sku: 'BD-001', qty: 1 }] }) });
+  const order = await placed.json();
+  assert.strictEqual(placed.status, 201, JSON.stringify(order));
+  const cancel = await fetch(base + `/api/account/orders/${order.id}/cancel`, { method: 'POST', headers: auth });
+  assert.strictEqual(cancel.status, 200, await cancel.clone().text());
+  const records = await call('GET', '/api/v1/compliance/records');
+  const hit = records.body.items.find(r => r.kind === 'order_cancel' && r.details && r.details.orderId === order.id);
+  assert.ok(hit, 'the shopper cancel is in the audit log');
+});

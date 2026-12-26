@@ -3313,6 +3313,8 @@ app.post('/api/account/orders/:id(\\d+)/cancel', requireAccount, (req, res) => {
   putBackStock(o);
   o.status = 'cancelled';
   o.cancelledBy = 'customer';
+  // The stock going back on the shelf is written to the audit log, the same as a store cancel.
+  auditRecord('order_cancel', { storeId: o.storeId, by: 'Shopper', summary: `Online order ${o.id} cancelled by the shopper`, details: { orderId: o.id, cancelledBy: 'customer' } });
   persist();
   res.json(publicOrder(o));
 });
