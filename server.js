@@ -1042,8 +1042,8 @@ app.post('/api/v1/checkout', requireAdmin, requirePerm('sell'), asyncRoute(async
   // Points used at this sale: never more than what is left to pay after the other discounts.
   let pointsUsed = 0;
   if (redeemer) {
-    const off = round2(Math.min(redeemRaw / 100, subtotal - discountTotal));
-    pointsUsed = Math.round(off * 100);
+    const off = round2(Math.min(pointsToDollars(redeemRaw), subtotal - discountTotal));
+    pointsUsed = dollarsToPoints(off);
     discountTotal = round2(discountTotal + off);
   }
   const netSubtotal = round2(subtotal - discountTotal);
@@ -1270,6 +1270,10 @@ function assistantContext(req) {
 // Stores that report to the state system cannot void yet: void reporting is not built, so the void is refused.
 const sameDay = (iso, now = new Date()) => dayOf(iso) === dayOf(now);
 
+// Loyalty value: 100 points = $5 off, so a point is worth 5 cents. Points are used in blocks of 100.
+const POINTS_PER_DOLLAR_OFF = 20;
+const pointsToDollars = pts => round2(pts / POINTS_PER_DOLLAR_OFF);
+const dollarsToPoints = dollars => Math.round(dollars * POINTS_PER_DOLLAR_OFF);
 // Gift cards: issued and checked at a store. A card's code is shown once, when it is issued. Logs keep only the last four characters.
 const giftCardView = g => ({ code: g.code, storeId: g.storeId, initial: g.initial, balance: g.balance, issuedAt: g.issuedAt, history: g.history });
 app.post('/api/v1/gift-cards', requireAdmin, requirePerm('sell'), (req, res) => {
@@ -2871,6 +2875,7 @@ const publicOrder = o => ({
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
   pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null, paymentPlan: o.paymentPlan || null,
   onWayAt: o.onWayAt || null, readyAt: o.readyAt || null,
+  giftCardLast4: o.giftCardLast4 || null, redeemPoints: o.redeemPoints || 0,
   cancelledBy: o.cancelledBy || null, cancelReason: o.cancelledBy === 'store' ? (o.cancelReason || null) : null,
 });
 
@@ -2980,6 +2985,15 @@ app.post('/api/account/orders', requireAccount, asyncRoute(async (req, res) => {
     if (card.balance < order.subtotal) return res.status(409).json({ error: `This gift card has $${card.balance.toFixed(2)} left, less than the $${order.subtotal.toFixed(2)} subtotal. Add another way to pay at pickup.` });
     order.giftCardCode = card.code;
     order.giftCardLast4 = card.code.slice(-4);
+  }
+  // Points typed on the shop: blocks of 100, from this account's member, checked now and again at handover.
+  const pointsTyped = Number(req.body.redeemPoints) || 0;
+  if (pointsTyped > 0) {
+    if (!Number.isInteger(pointsTyped) || pointsTyped % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
+    const member = req.account.customerId ? customers.find(c => c.id == req.account.customerId) : null;
+    if (!member) return res.status(400).json({ error: 'Sign in to a loyalty account to use points.' });
+    if ((member.loyaltyPoints || 0) < pointsTyped) return res.status(409).json({ error: `You have ${member.loyaltyPoints || 0} points, not ${pointsTyped}.` });
+    order.redeemPoints = pointsTyped;
   }
   orders.push(order);
   let hereUrl = null;
@@ -3183,7 +3197,7 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
     if (!acceptsMethod(o.storeId, method)) return res.status(409).json({ error: `This store does not take ${method}. Choose another payment method.` });
   }
   // Points: the member on this pickup can use points in blocks of 100, the same rule as the counter.
-  const redeemRaw = Number((req.body || {}).redeemPoints) || 0;
+  const redeemRaw = Number((req.body || {}).redeemPoints) || (o.redeemPoints || 0);
   let redeemer = null;
   if (redeemRaw > 0) {
     if (!Number.isInteger(redeemRaw) || redeemRaw % 100 !== 0) return res.status(400).json({ error: 'Points are used in blocks of 100 (100 points = $5 off).' });
@@ -3216,8 +3230,8 @@ app.post('/api/v1/orders/:id(\\d+)/fulfil', requireAdmin, requirePerm('pickup'),
   const paid = splitParts ? null : (giftCard ? { ok: true, processor: 'gift_card', live: false, status: 'applied', ref: 'gift card' } : payChosen(storeById(o.storeId), { method, payment: (req.body || {}).payment }));
   if (paid && !paid.ok) return res.status(402).json({ error: paid.error, live: false });
   const rate = medicalOrder ? rules.medicalTaxRate : rules.taxRate;
-  const loyaltyOff = redeemer ? round2(Math.min(redeemRaw / 100, netSubtotal)) : 0;
-  const pointsUsed = redeemer ? Math.round(loyaltyOff * 100) : 0;
+  const loyaltyOff = redeemer ? round2(Math.min(pointsToDollars(redeemRaw), netSubtotal)) : 0;
+  const pointsUsed = redeemer ? dollarsToPoints(loyaltyOff) : 0;
   const taxable = round2(netSubtotal - loyaltyOff);
   const tax = round2(taxable * rate);
   const total = round2(taxable + tax);

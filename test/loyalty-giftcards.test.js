@@ -43,6 +43,7 @@ test('a sale with points takes them off the member, earns new ones, and a void g
   const r = await sale({ customerId: m.id, redeemPoints: 200 });
   assert.strictEqual(r.status, 200, r.body.error);
   assert.strictEqual(r.body.loyaltyPointsRedeemed, 200);
+  assert.ok(r.body.discount >= 10, '200 points are worth $10 at 100 points = $5');
   assert.strictEqual(r.body.loyaltyPointsEarned, Math.floor(r.body.total));
   assert.strictEqual(await points('Morgan'), before - 200 + Math.floor(r.body.total));
   const v = await call('POST', `/api/v1/orders/${r.body.id}/void`, { reason: 'Test void for points' });

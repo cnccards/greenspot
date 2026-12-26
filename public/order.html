@@ -172,6 +172,9 @@
       <label class="hint" for="giftIn" style="display:block; margin-top:.6rem;">Gift card (optional). Paid when you pick up.</label>
       <input class="input" id="giftIn" autocomplete="off" placeholder="Gift card code, like GC-1A2B3C4D" style="width:100%;" aria-describedby="giftNote">
       <p class="hint" id="giftNote" style="margin:.2rem 0 0;">The card must cover the subtotal. Leave this empty to pay another way.</p>
+      <label class="hint" for="pointsIn" style="display:block; margin-top:.6rem;">Loyalty points to use (optional). 100 points = $5 off, paid when you pick up.</label>
+      <input class="input" id="pointsIn" type="number" min="0" step="100" value="" placeholder="0" style="width:100%;" aria-describedby="pointsNote">
+      <p class="hint" id="pointsNote" style="margin:.2rem 0 0;">Only a signed-in loyalty member can use points. You can use up to what you have.</p>
       <button class="btn primary" id="placeBtn" onclick="placeOrder()" disabled style="width:100%; margin-top:.5rem;">Place pickup order</button>
     </div>
   </section>
@@ -404,6 +407,8 @@
     }
     const giftTyped = $('giftIn') ? $('giftIn').value.trim() : '';
     if (giftTyped) body.giftCardCode = giftTyped;
+    const pointsTyped = $('pointsIn') ? Number($('pointsIn').value) : 0;
+    if (pointsTyped > 0) body.redeemPoints = pointsTyped;
     if (delivery) body.address = { line1: $('addrLine1').value, city: $('addrCity').value, zip: $('addrZip').value, state: $('addrState').value };
     if (!delivery && !$('slotBox').hidden && $('slotSel').value) body.pickupTime = $('slotSel').value;
     if ($('planOn').checked) {
