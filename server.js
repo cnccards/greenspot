@@ -63,7 +63,7 @@ const { createStore } = require('./lib/store');
 const { createFileStore } = require('./lib/file-store');
 const { hashPassword, verifyPassword, newToken, tokenHash, validEmail, sessionExpiry } = require('./lib/accounts');
 const { normalizeSplits, resolveRest, splitMatchesTotal } = require('./lib/split');
-const { computeReturn, reasonError } = require('./lib/returns');
+const { computeReturn, reasonError, returnedByLine } = require('./lib/returns');
 const { parseHoursText, hoursToText, hasHours, hasClosures, isOpenAt, pickupSlots, validPickup, formatPickup, DEFAULT_TZ, dateKey } = require('./lib/hours');
 
 const round2 = n => Math.round(n * 100) / 100;
@@ -1169,6 +1169,17 @@ app.post('/api/v1/orders/:id(\\d+)/return', requireAdmin, requirePerm('refunds')
   const now = new Date().toISOString();
   const rec = { id: nextReturnId++, storeId: o.storeId, orderId: o.id, lines: out.lines, reason: String(b.reason).trim(), refundMethod: b.refundMethod, refundAmount: out.refundAmount, restocked: false, cardRefundDone: b.refundMethod === 'card' ? false : null, by: who(req), at: now, date: now.slice(0, 10) };
   saleReturns.push(rec);
+  // Points earned on what is refunded come back off the member's balance, never more than the sale earned.
+  const pointsEarner = o.loyaltyCustomerId ? customers.find(c => c.id === o.loyaltyCustomerId) : null;
+  if (pointsEarner && o.loyaltyPointsEarned) {
+    // Each refund rounds down to whole points. When the whole sale is now back, the rest of its points come off too.
+    const doneNow = returnedByLine(saleReturns, o.id);
+    const fullyBack = (o.items || []).every((it, idx) => (doneNow[idx] || 0) >= it.grams - 1e-9);
+    const take = Math.min(o.loyaltyPointsEarned, fullyBack ? o.loyaltyPointsEarned : Math.floor(out.refundAmount));
+    pointsEarner.loyaltyPoints = Math.max(0, (pointsEarner.loyaltyPoints || 0) - take);
+    o.loyaltyPointsEarned -= take;
+    rec.pointsTaken = take;
+  }
   if (refundCard) {
     refundCard.balance = round2(refundCard.balance + out.refundAmount);
     refundCard.history.push({ at: now, kind: 'return', amount: out.refundAmount, saleId: o.id });

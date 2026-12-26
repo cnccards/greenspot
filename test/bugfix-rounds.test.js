@@ -61,3 +61,20 @@ test('a gift card sale is refunded to its card, never in cash', async () => {
   const after = await call('GET', `/api/v1/gift-cards/${card.body.code}`);
   assert.strictEqual(after.body.balance, 50, 'the card is back to its full value');
 });
+
+test('returning a whole sale takes back the loyalty points it earned', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Points Return', state: 'MI' });
+  const ID = '@\n\x1e\rANSI 636000090002DL00410288ZA03290015DLDAQF1234567\nDCSSAMPLE\nDACJANE\nDBB04011990\nDBA12312099\nDAJNY\n';
+  const list = (await call('GET', '/api/v1/customers')).body;
+  const cust = (list.customers || list)[0];
+  const points = async () => { const b = (await call('GET', `/api/v1/customers/${cust.id}`)).body; return b.loyaltyPoints ?? b.customer.loyaltyPoints; };
+  const start = await points();
+  const sale = await call('POST', '/api/v1/checkout', { items: [{ sku: 'BD-001', grams: 3.5 }, { sku: 'OG-002', grams: 7 }], idScan: ID, paymentMethod: 'cash', cashTendered: 200, customerId: cust.id });
+  assert.strictEqual(sale.status, 200, sale.text);
+  assert.ok(await points() > start, 'the sale earned points');
+  const part = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash', items: [{ line: 0, grams: 3.5 }] });
+  assert.strictEqual(part.status, 201, part.text);
+  const rest = await call('POST', `/api/v1/orders/${sale.body.id}/return`, { reason: 'customer changed mind', refundMethod: 'cash' });
+  assert.strictEqual(rest.status, 201, rest.text);
+  assert.strictEqual(await points(), start, 'the points are back where they started');
+});
