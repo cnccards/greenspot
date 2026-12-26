@@ -541,3 +541,18 @@ test('the cash count preview refuses a date that is not a real day', async () =>
   assert.strictEqual((await call('GET', '/api/v1/cash/close?storeId=1&date=2026-02-30')).status, 400);
   assert.strictEqual((await call('GET', '/api/v1/cash/close?storeId=1&date=2026-12-01')).status, 200);
 });
+
+test('someone limited to one store cannot change another store, even with store permission', async () => {
+  const mine = (await call('POST', '/api/v1/stores', { name: 'Limit Mine', state: 'MI' })).body;
+  const theirs = (await call('POST', '/api/v1/stores', { name: 'Limit Theirs', state: 'MI' })).body;
+  const role = await call('POST', '/api/v1/roles', { name: 'Store Limited ' + Date.now(), permissions: ['stores_manage'], storeIds: [mine.id] });
+  assert.strictEqual(role.status, 201, role.text);
+  const pw = 'limited-store-pass-1';
+  const person = await call('POST', '/api/v1/staff', { name: 'Limited Person', email: 'limited-' + Date.now() + '@example.com', password: pw, role: role.body.id, storeIds: null });
+  const login = await call('POST', '/api/v1/session/login', { email: person.body.email, password: pw });
+  const h = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const rename = await call('PUT', '/api/v1/stores/' + theirs.id, { name: 'Taken Over' }, h);
+  assert.strictEqual(rename.status, 404, rename.text);
+  const ok = await call('PUT', '/api/v1/stores/' + mine.id, { name: 'Renamed By Me' }, h);
+  assert.strictEqual(ok.status, 200, ok.text);
+});

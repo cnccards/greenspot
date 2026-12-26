@@ -2852,7 +2852,7 @@ app.post('/api/v1/stores', requireAdmin, requirePerm('stores_manage'), (req, res
 
 app.put('/api/v1/stores/:id(\\d+)', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const st = storeById(req.params.id);
-  if (!st) return res.status(404).json({ error: 'Store not found' });
+  if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const error = applyStoreFields(st, req.body || {});
   if (error) return res.status(400).json({ error });
   res.json(publicStore(st));
