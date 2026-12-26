@@ -461,3 +461,19 @@ test('specials are limited to managers, and a special can only be redeemed by it
   const ok = await call('POST', '/api/v1/deals/redeem', { campaignId: special.body.id, customerId: homeCustomer.id, name: homeCustomer.name });
   assert.strictEqual(ok.status, 200, ok.text);
 });
+
+test('a cashier does not see lot cost or grower, and a missing lot is a 404', async () => {
+  await call('PUT', '/api/v1/store', { name: 'Lot View', state: 'MI' });
+  const lot = (await call('POST', '/api/v1/inventory', { storeId: 1, sku: 'VIEW-' + Date.now(), strain: 'View Lot', category: 'flower', quantity: 50, price: 12, thc: 20, cost: 4, grower: 'Secret Farm', labResult: 'Pass' })).body;
+  const pw = 'lot-view-cashier-1';
+  const cashier = await call('POST', '/api/v1/staff', { name: 'View Cashier', email: 'view-' + Date.now() + '@example.com', password: pw, role: 'cashier', storeIds: null });
+  const login = await call('POST', '/api/v1/session/login', { email: cashier.body.email, password: pw });
+  const c = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  const seen = (await call('GET', '/api/v1/inventory/' + lot.id, undefined, c)).body;
+  assert.strictEqual(seen.cost, undefined, 'no cost for a cashier');
+  assert.strictEqual(seen.grower, undefined, 'no grower for a cashier');
+  const owner = (await call('GET', '/api/v1/inventory/' + lot.id)).body;
+  assert.strictEqual(owner.cost, 4, 'an owner still sees cost');
+  const missing = await call('GET', '/api/v1/inventory/999999');
+  assert.strictEqual(missing.status, 404, missing.text);
+});

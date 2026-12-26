@@ -554,10 +554,17 @@ app.get('/api/v1/health', (req, res) => res.json({
 }));
 
 // Stock is private to each store: staff login required, and only the stores that staff member can see.
-app.get('/api/v1/inventory', requireAdmin, (req, res) => res.json(inventory.filter(i => inScope(req, i.storeId))));
+// What a cost or grower name costs the store to know: only people who can edit stock see them.
+const lotView = (req, lot) => {
+  if (hasPermission(req.staff.permissions, 'stock_edit')) return lot;
+  const { cost, grower, ...rest } = lot;
+  return rest;
+};
+app.get('/api/v1/inventory', requireAdmin, (req, res) => res.json(inventory.filter(i => inScope(req, i.storeId)).map(l => lotView(req, l))));
 app.get('/api/v1/inventory/:id', requireAdmin, (req, res) => {
   const item = inventory.find(i => i.id == req.params.id && inScope(req, i.storeId));
-  res.json(item || { error: 'Not found' });
+  if (!item) return res.status(404).json({ error: 'Not found' });
+  res.json(lotView(req, item));
 });
 
 // Stock import from another system. Check first (nothing is saved), then import. Matching SKUs in the store are updated.
