@@ -2100,7 +2100,8 @@ app.get('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, res
 
 app.get('/api/marketing/insights', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
-  const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
+  // Only lots that passed lab testing and have stock are offered to customers. An untested lot is never promoted.
+  const stock = inventory.filter(i => i.storeId === storeId && i.labResult === LAB_CLEARED && i.quantity > 0);
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const ranked = stock.map(i => ({ strain: i.strain, buyers: matchBuyers(i.strain, people, 'strain').length }))
     .sort((a, b) => b.buyers - a.buyers);
@@ -2117,7 +2118,8 @@ app.get('/api/marketing/insights', requireAdmin, requirePerm('customers_edit'), 
 
 app.get('/api/v1/deals', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
-  const stock = inventory.filter(i => i.storeId === storeId && (!i.labResult || i.labResult === LAB_CLEARED));
+  // Only lots that passed lab testing and have stock are offered to customers. An untested lot is never promoted.
+  const stock = inventory.filter(i => i.storeId === storeId && i.labResult === LAB_CLEARED && i.quantity > 0);
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
   const strain = typeof req.query.strain === 'string' ? req.query.strain : '';
   const audience = ['strain', 'lapsed', 'flower'].includes(req.query.audience) ? req.query.audience : 'strain';

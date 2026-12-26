@@ -711,3 +711,12 @@ test('a re-import with blank lab and state tag cells keeps what the store alread
   assert.strictEqual(lot.labResult, 'Pass', 'a blank lab cell does not un-pass the lot');
   assert.strictEqual(lot.metrcTag, 'ABCDEFGHIJKLMNOPQRST1234', 'a blank state tag keeps the tag');
 });
+
+test('marketing offers only lots that passed lab testing and have stock', async () => {
+  const add = await call('POST', '/api/v1/inventory', { storeId: 1, sku: 'RD-901', strain: 'Round Six Untested', quantity: 50, price: 12, category: 'flower', thc: 20 });
+  assert.strictEqual(add.status, 200, add.text);
+  const deals = await call('GET', '/api/v1/deals?storeId=1&strain=' + encodeURIComponent('Round Six Untested'));
+  assert.strictEqual(deals.status, 200, deals.text);
+  assert.ok(!deals.body.lots.some(l => l.strain === 'Round Six Untested'), 'an untested lot is not in the deals list');
+  assert.strictEqual(deals.body.draftPrice, null, 'an untested lot gets no draft price');
+});
