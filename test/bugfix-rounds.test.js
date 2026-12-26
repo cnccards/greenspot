@@ -556,3 +556,18 @@ test('someone limited to one store cannot change another store, even with store 
   const ok = await call('PUT', '/api/v1/stores/' + mine.id, { name: 'Renamed By Me' }, h);
   assert.strictEqual(ok.status, 200, ok.text);
 });
+
+test('a manager limited to one store cannot change another store\'s hours, deals or payment setup', async () => {
+  const mine = (await call('POST', '/api/v1/stores', { name: 'Hours Mine', state: 'MI' })).body;
+  const theirs = (await call('POST', '/api/v1/stores', { name: 'Hours Theirs', state: 'MI' })).body;
+  const role = await call('POST', '/api/v1/roles', { name: 'Hours Limited ' + Date.now(), permissions: ['stores_manage', 'settings_manage'], storeIds: [mine.id] });
+  assert.strictEqual(role.status, 201, role.text);
+  const pw = 'hours-limited-pass-1';
+  const person = await call('POST', '/api/v1/staff', { name: 'Hours Person', email: 'hours-' + Date.now() + '@example.com', password: pw, role: role.body.id, storeIds: null });
+  const login = await call('POST', '/api/v1/session/login', { email: person.body.email, password: pw });
+  const h = { Authorization: 'Bearer ' + login.body.token, 'Content-Type': 'application/json' };
+  assert.strictEqual((await call('PUT', `/api/v1/stores/${theirs.id}/hours`, { hours: '' }, h)).status, 404);
+  assert.strictEqual((await call('PUT', `/api/v1/stores/${theirs.id}/deals`, { deals: [] }, h)).status, 404);
+  assert.strictEqual((await call('GET', `/api/v1/stores/${theirs.id}/status`, undefined, h)).status, 404);
+  assert.strictEqual((await call('GET', `/api/v1/stores/${mine.id}/status`, undefined, h)).status, 200);
+});

@@ -466,6 +466,8 @@ function resolveStore(req) {
 }
 // Staff can be limited to some stores (storeIds). null means every store in the company.
 const canSeeStore = (req, sid) => !(req.staff && req.staff.storeIds) || req.staff.storeIds.includes(Number(sid));
+// A store by its number, only if this login can see it. Otherwise it is as if the store does not exist.
+const visibleStoreById = req => { const st = storeById(req.params.id); return st && canSeeStore(req, st.id) ? st : null; };
 const inScope = (req, storeId) => canSeeStore(req, storeId) && (!scopeStore(req) || storeId === scopeStore(req));
 // Discount rules belong to one store. Rules saved before this had no store, so they belong to the first store.
 const ruleStoreId = d => (d.storeId ?? defaultStoreId());
@@ -783,7 +785,7 @@ app.put('/api/v1/inventory/:id(\\d+)/menu', requireAdmin, requirePerm('stock_edi
 
 // The deals for one store (up to 8). They show at the top of that store's public menu.
 app.put('/api/v1/stores/:id(\\d+)/deals', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const list = (req.body || {}).deals;
   if (!Array.isArray(list)) return res.status(400).json({ error: 'Send a list of deals' });
@@ -838,14 +840,14 @@ app.get('/api/v1/public/stores/:id(\\d+)/pickup-slots', (req, res) => {
 
 // Store hours for staff with store settings. One line per day, e.g. "Mon 09:00-21:00" or "Sun closed". Empty text clears them.
 app.get('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   res.json({ text: hoursToText(st.hours), timezone: st.timezone || DEFAULT_TZ, capacityPerSlot: st.pickupCapacity || null });
 });
 
 // Open or closed right now by the store's hours. The register warns, it does not block: staff may be open late on purpose.
 app.get('/api/v1/stores/:id(\\d+)/status', requireAdmin, (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const tz = st.timezone || DEFAULT_TZ;
   const now = new Date();
@@ -855,7 +857,7 @@ app.get('/api/v1/stores/:id(\\d+)/status', requireAdmin, (req, res) => {
 });
 
 app.put('/api/v1/stores/:id(\\d+)/hours', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const b = req.body || {};
   const parsed = parseHoursText(b.text);
@@ -1661,7 +1663,7 @@ app.get('/api/grower/store-products', requireGrower, (req, res) => {
 
 // A store chooses whether approved growers can see its product codes.
 app.put('/api/v1/stores/:id(\\d+)/grower-codes', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   if (typeof (req.body || {}).shared !== 'boolean') return res.status(400).json({ error: 'shared must be true or false' });
   st.shareCodes = req.body.shared;
@@ -1671,7 +1673,7 @@ app.put('/api/v1/stores/:id(\\d+)/grower-codes', requireAdmin, requirePerm('stor
 });
 
 app.get('/api/v1/stores/:id(\\d+)/grower-codes', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   res.json({ shared: !!st.shareCodes });
 });
@@ -1761,7 +1763,7 @@ app.get('/api/grower/specials', requireGrower, (req, res) => {
 app.get('/api/v1/payment-providers', requireAdmin, requirePerm('settings_manage'), (req, res) => res.json(listProviders({ demo: isDemoMode() })));
 
 app.put('/api/v1/stores/:id(\\d+)/payment-provider', requireAdmin, requirePerm('settings_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const id = String((req.body || {}).provider || '');
   const error = chooseError(id, { demo: isDemoMode() });
@@ -2604,12 +2606,12 @@ const setupView = st => SETUP_ITEMS.map(i => {
   return { id: i.id, label: i.label, help: i.help, kind: i.kind, choices: i.choices || null, neededFor: i.needed_for, answer: a ? { value: a.value, source: a.source, answeredBy: a.answeredBy, answeredAt: a.answeredAt, confirmedBy: a.confirmedBy || null, confirmedAt: a.confirmedAt || null } : null, status: setupStatus(a) };
 });
 app.get('/api/v1/store-setup/:id(\\d+)', requireAdmin, requirePerm('settings_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   res.json({ storeId: st.id, storeName: st.name, state: st.state, items: setupView(st), openItems: storeQueues(setupQueueInput(st)) });
 });
 app.put('/api/v1/store-setup/:id(\\d+)/:item', requireAdmin, requirePerm('settings_manage'), (req, res) => {
-  const st = storeById(req.params.id);
+  const st = visibleStoreById(req);
   if (!st || !canSeeStore(req, st.id)) return res.status(404).json({ error: 'Store not found' });
   const item = SETUP_ITEMS.find(i => i.id === req.params.item);
   if (!item) return res.status(404).json({ error: 'Unknown question' });
