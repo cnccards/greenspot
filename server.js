@@ -34,7 +34,7 @@ const { createThrottle, createRateLimit } = require('./lib/throttle');
 const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
 const { afterVisit } = require('./lib/after-visit');
-const { matchBuyers, dealsReport } = require('./lib/deals');
+const { matchBuyers, matchBuyersForTag, inSendWindow, SEND_FROM_HOUR, SEND_UNTIL_HOUR, dealsReport } = require('./lib/deals');
 const { advise, noteFor, staffReport } = require('./lib/ai');
 const { ask: askAssistant, reorderDraft, canMovePo } = require('./lib/assistant');
 const { dayOf, storeToday, localDayAndTime } = require('./lib/storeday');
@@ -2030,7 +2030,7 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
   if (!Number.isFinite(quantity) || quantity < 0) return res.status(400).json({ error: 'Quantity must be grams, 0 or more' });
   if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'Price must be 0 or more' });
   const sid = resolveStore(req) || defaultStoreId();
-  const item = { id: nextInventoryId++, storeId: sid, sku: 'NEW-' + nextInventoryId, strain, quantity, price, notes: typeof b.notes === 'string' ? b.notes.slice(0, 500) : '', thc: 20, labResult: 'Pending', category: 'Flower' };
+  const item = { id: nextInventoryId++, storeId: sid, sku: 'NEW-' + nextInventoryId, strain, quantity, postedQuantity: quantity, tags: parseTags(b.tags), price, notes: typeof b.notes === 'string' ? b.notes.slice(0, 500) : '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
   auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku} ${strain}`, details: { labResult: 'Pending', sku: item.sku, strain, quantity, price } });
   persist();
@@ -2149,11 +2149,35 @@ app.get('/api/segments', requireAdmin, requirePerm('customers_edit'), (req, res)
   res.json(customers.filter(inMyStore(req)).map(c => ({ name: c.name, past: c.pastPurchases, points: c.loyaltyPoints })));
 });
 
+// Who a special reaches. A tag audience names a tag on the store's lots and reaches anyone who bought a strain with that tag.
+function reachFor(storeId, strain, audience, people) {
+  if (audience !== 'tag') return matchBuyers(strain, people, audience);
+  const strains = inventory.filter(i => (i.storeId || defaultStoreId()) === storeId && Array.isArray(i.tags) && i.tags.includes(strain)).map(i => i.strain);
+  return matchBuyersForTag(strain, strains, people);
+}
+// Specials go out in store daytime only. Tests and the demo skip the clock check: the demo sends to nobody real.
+function sendWindowProblem(storeId) {
+  if (isDemoMode() || process.env.QUIET_HOURS === 'off') return null;
+  return inSendWindow(storeTz(storeId)) ? null : `Specials go out between ${SEND_FROM_HOUR} AM and ${SEND_UNTIL_HOUR - 12} PM store time. Try again in the morning.`;
+}
+// Tags are short labels a store puts on a lot. Up to eight, each under 40 characters, no duplicates.
+function parseTags(v) {
+  const list = Array.isArray(v) ? v : String(v || '').split(',');
+  return [...new Set(list.map(t => String(t || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40)).filter(Boolean))].slice(0, 8);
+}
+// The car a shopper types when they park. Optional; each part is trimmed and kept short.
+function parseVehicle(v) {
+  if (!v || typeof v !== 'object') return null;
+  const clean = (x, max) => String(x || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, max) || null;
+  const make = clean(v.make, 40), color = clean(v.color, 30);
+  return make || color ? { make, color } : null;
+}
+
 // Campaigns name the customers who bought a product and when they last came in, so only managers (customers_edit) can run them.
 app.post('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, res) => {
   const storeId = resolveStore(req) || defaultStoreId();
   const strain = String(req.body.strain || '').trim();
-  const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
+  const audience = ['strain', 'lapsed', 'flower', 'tag'].includes(req.body.audience) ? req.body.audience : 'strain';
   if (!strain) return res.status(400).json({ error: 'Choose the product this campaign is for' });
   const price = req.body.price === undefined || req.body.price === '' ? null : Number(req.body.price);
   const was = req.body.was === undefined || req.body.was === '' ? null : Number(req.body.was);
@@ -2161,8 +2185,10 @@ app.post('/api/campaigns', requireAdmin, requirePerm('customers_edit'), (req, re
   if (was !== null && !(was > 0)) return res.status(400).json({ error: 'The regular price must be more than $0' });
   if (price !== null && was !== null && price > was) return res.status(400).json({ error: 'The sale price cannot be higher than the regular price' });
   // Only customers who agreed to marketing email can be reached by a campaign or special.
+  const late = sendWindowProblem(storeId);
+  if (late) return res.status(409).json({ error: late });
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
-  const reached = matchBuyers(strain, people, audience);
+  const reached = reachFor(storeId, strain, audience, people);
   const camp = {
     id: campaigns.length + 1,
     kind: 'history-special',
@@ -2220,15 +2246,17 @@ app.post('/api/v1/deals/specials', requireAdmin, requirePerm('customers_edit'), 
   const storeId = resolveStore(req) || defaultStoreId();
   const strain = String(req.body.strain || '').trim();
   if (!strain) return res.status(400).json({ error: 'Name the strain.' });
-  const audience = ['strain', 'lapsed', 'flower'].includes(req.body.audience) ? req.body.audience : 'strain';
+  const audience = ['strain', 'lapsed', 'flower', 'tag'].includes(req.body.audience) ? req.body.audience : 'strain';
   // Same price rules as a campaign: blank is allowed, anything typed must be a real amount above $0.
   const price = req.body.price === undefined || req.body.price === '' ? null : Number(req.body.price);
   const was = req.body.was === undefined || req.body.was === '' ? null : Number(req.body.was);
   if (price !== null && !(price > 0)) return res.status(400).json({ error: 'The sale price must be more than $0' });
   if (was !== null && !(was > 0)) return res.status(400).json({ error: 'The regular price must be more than $0' });
   if (price !== null && was !== null && price > was) return res.status(400).json({ error: 'The sale price cannot be higher than the regular price' });
+  const late = sendWindowProblem(storeId);
+  if (late) return res.status(409).json({ error: late });
   const people = customers.filter(c => (c.storeId || defaultStoreId()) === storeId && c.marketingOptIn === true);
-  const reached = matchBuyers(strain, people, audience);
+  const reached = reachFor(storeId, strain, audience, people);
   const camp = {
     id: campaigns.length + 1,
     kind: 'history-special',
@@ -2269,7 +2297,7 @@ app.post('/api/orders/arrive', requireAdmin, requirePerm('pickup'), (req, res) =
   const order = orders.find(o => o.spotNumber == req.body.spotNumber && canSeeStore(req, o.storeId || defaultStoreId()));
   // Only an open order can be marked arrived. A completed, voided or cancelled order is never brought back.
   const open = order && ['pending', 'arrived'].includes(order.status);
-  if (open) { order.arrived = true; order.status = 'arrived'; order.arrivedAt = order.arrivedAt || new Date().toISOString(); persist(); }
+  if (open) { order.arrived = true; order.status = 'arrived'; order.arrivedAt = order.arrivedAt || new Date().toISOString(); order.vehicle = order.vehicle || parseVehicle(req.body.vehicle); persist(); }
   res.json({ success: !!open });
 });
 
@@ -3154,7 +3182,7 @@ const publicOrder = o => ({
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, unit: i.unit || 'g', price: i.price })),
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
   pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null, paymentPlan: o.paymentPlan || null,
-  onWayAt: o.onWayAt || null, arrivedAt: o.arrivedAt || null, readyAt: o.readyAt || null,
+  onWayAt: o.onWayAt || null, arrivedAt: o.arrivedAt || null, vehicle: o.vehicle || null, readyAt: o.readyAt || null,
   giftCardLast4: o.giftCardLast4 || null, redeemPoints: o.redeemPoints || 0,
   cancelledBy: o.cancelledBy || null, cancelReason: o.cancelledBy === 'store' ? (o.cancelReason || null) : null,
 });
@@ -3336,6 +3364,7 @@ app.post('/api/account/orders/:id(\\d+)/arrived', requireAccount, (req, res) => 
   if (o.pickupType !== 'curbside') return res.status(409).json({ error: 'This order is for pickup inside. Come to the counter.' });
   if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order is already ready or closed' });
   o.arrived = true; o.status = 'arrived'; o.arrivedAt = new Date().toISOString();
+  o.vehicle = parseVehicle(req.body && req.body.vehicle);
   res.json(publicOrder(o));
 });
 
