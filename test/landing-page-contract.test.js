@@ -67,3 +67,17 @@ test('closing section has one sales path and one self-serve path', () => {
   assert.match(close, /Book a quick walkthrough/);
   assert.match(close, /Try the 60-second visit/);
 });
+
+test('header has one pill CTA and the page carries Open Graph tags', () => {
+  assert.match(html, /<a class="pill" href="\/order\.html">Try the visit<\/a>/);
+  assert.match(html, /nav a\.pill \{/);
+  assert.match(html, /<meta property="og:title"/);
+  assert.match(html, /<meta property="og:description"/);
+  assert.match(html, /<meta property="og:image"/);
+});
+
+test('stall section shows a customer phone preview beside the staff card', () => {
+  assert.match(html, /<article class="phone-mock"/);
+  assert.match(html, /I'm here/);
+  assert.match(html, /What the customer sees/);
+});

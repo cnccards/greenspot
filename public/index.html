@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Green Spot · A lot comes in. They hear about it.</title>
   <meta name="description" content="Green Spot turns a grower lot into a note for the people who already bought that strain. The floor stays one stall and one button.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Green Spot · A lot comes in. They hear about it.">
+  <meta property="og:description" content="Green Spot turns a grower lot into a note for the people who already bought that strain. The floor stays one stall and one button.">
+  <meta property="og:image" content="/office-floor.jpg">
+  <meta name="twitter:card" content="summary_large_image">
   <style>
     :root { --bg: #0c1d15; --panel: #143026; --panel-2: #1b4332; --ink: #e8f5ec; --muted: #9dbfa9; --accent: #8ee36b; --accent-ink: #0f2b19; --line: #24503c; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -66,6 +71,18 @@
     nav { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .2rem 1.1rem; }
     nav a { color: var(--muted); text-decoration: none; font-size: .92rem; }
     nav a:hover { color: var(--ink); }
+    nav a.pill { background: var(--accent); color: var(--accent-ink); padding: .42rem .95rem; border-radius: 999px; font-weight: 700; }
+    nav a.pill:hover { color: var(--accent-ink); filter: brightness(1.06); }
+    .pair { display: grid; gap: 1.2rem; justify-items: start; }
+    .phone-mock { width: 260px; background: #071510; border: 2px solid #2d5e47; border-radius: 30px; padding: 1.1rem .9rem 1.2rem; display: grid; gap: .6rem; }
+    .phone-mock .bar { font-size: .72rem; color: var(--muted); text-align: center; }
+    .phone-mock h4 { font-size: 1.05rem; color: var(--ink); text-align: center; }
+    .phone-mock .stalls { display: grid; grid-template-columns: repeat(4, 1fr); gap: .4rem; }
+    .phone-mock .stalls span { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; text-align: center; padding: .6rem 0; font-weight: 800; color: var(--ink); }
+    .phone-mock .stalls span.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+    .phone-mock .here { background: var(--accent); color: var(--accent-ink); text-align: center; border-radius: 12px; padding: .75rem; font-weight: 800; }
+    .phone-mock .small { font-size: .78rem; color: var(--muted); text-align: center; }
+    .phone-mock .cap { font-size: .75rem; color: var(--muted); text-align: center; }
 
     .preview { background: #3b2f0b; color: #f8e7a6; text-align: center; font-size: .82rem; padding: .45rem 1rem; }
 
@@ -151,7 +168,7 @@
       <a href="#lots">The lot</a>
       <a href="#note">The note</a>
       <a href="#stall">The stall</a>
-      <a href="/order.html">Try the visit</a>
+      <a class="pill" href="/order.html">Try the visit</a>
     </nav>
   </header>
 
@@ -268,12 +285,22 @@ Next time: Next eighth of the same thing is $5 off.</pre>
           <a class="btn ghost" href="/app.html">Open the staff floor</a>
         </div>
       </div>
+      <div class="pair">
       <article class="staff-card" aria-hidden="true">
         <div class="n">2</div>
         <div class="what">Gelato</div>
         <div class="scan">Scan ID</div>
         <div class="go">Walk it out</div>
       </article>
+      <article class="phone-mock" aria-label="What the customer's phone shows" role="img">
+        <div class="bar">Sample store · Pickup</div>
+        <h4>Which stall are you at?</h4>
+        <div class="stalls"><span>1</span><span class="on">2</span><span>3</span><span>4</span></div>
+        <div class="here">I'm here</div>
+        <div class="small">Tap your stall number, then tap I'm here.</div>
+        <div class="cap">What the customer sees</div>
+      </article>
+      </div>
     </div>
   </section>
 
