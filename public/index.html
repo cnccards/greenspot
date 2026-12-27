@@ -15,6 +15,33 @@
     button { font: inherit; cursor: pointer; }
     .wrap { max-width: 1120px; margin: 0 auto; padding: 0 clamp(1rem, 4vw, 2rem); }
 
+    /* Headings and short intro lines wrap evenly, so one word never sits alone on the last line. */
+    h1, h2, h3, .lead, .hero p, .menu-head p { text-wrap: balance; }
+    .agebar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; background: #0a1711; border-top: 1px solid var(--line); padding: .9rem clamp(1rem, 4vw, 2rem); display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; box-shadow: 0 -10px 30px rgba(0,0,0,.35); }
+    .agebar p { color: var(--muted); font-size: .92rem; max-width: 46rem; }
+    .agebar p b { color: var(--ink); }
+    .agebar .gate-actions { display: flex; gap: .5rem; }
+    .agebar .gate-actions button { border: 0; border-radius: 999px; padding: .55rem 1.1rem; font-weight: 700; }
+    .agebar .gate-yes { background: var(--accent); color: var(--accent-ink); }
+    .agebar .gate-no { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+    .agebar .gate-msg { margin: 0; color: #f8c98b; font-size: .85rem; min-height: 0; }
+    .gated { filter: blur(7px); pointer-events: none; user-select: none; }
+    .lot .badges { display: flex; flex-wrap: wrap; gap: .3rem; }
+    .badge { display: inline-block; font-size: .7rem; font-weight: 700; padding: .15rem .5rem; border-radius: 999px; background: #0c1d15; color: var(--muted); border: 1px solid var(--line); }
+    .badge.accept { background: rgba(142,227,107,.18); color: var(--accent); border-color: transparent; }
+    .badge.hold { background: rgba(245,180,80,.16); color: #f5b450; border-color: transparent; }
+    .lot .lab { font-size: .82rem; color: var(--muted); }
+    .lot .lab b { color: var(--ink); }
+    .lot .hold-note { font-size: .78rem; color: #f5b450; }
+    .incoming { background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 1.2rem; max-width: 380px; display: grid; gap: .55rem; }
+    .incoming .k { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .incoming h3 { font-size: 1.5rem; letter-spacing: -.02em; max-width: none; }
+    .incoming .row { display: flex; justify-content: space-between; gap: .6rem; color: var(--muted); font-size: .95rem; }
+    .incoming .row b { color: var(--ink); }
+    .incoming .pass { color: var(--accent); font-weight: 700; }
+    .incoming .go { margin-top: .4rem; background: var(--accent); color: var(--accent-ink); text-align: center; border-radius: 12px; padding: .8rem; font-weight: 800; }
+    .note-text { width: 100%; margin-top: .7rem; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .8rem; font: inherit; min-height: 4.5rem; }
+    .note-text:focus { outline: 2px solid var(--accent); }
     .gate { position: fixed; inset: 0; background: rgba(4,12,8,.92); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 1rem; backdrop-filter: blur(4px); }
     .gate-card { background: #fff; color: #14201a; border-radius: 18px; padding: 2rem; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
     .gate-card h2 { color: var(--panel-2); font-size: 1.4rem; margin-bottom: .5rem; }
@@ -73,9 +100,6 @@
     .staff-card .what { color: var(--muted); margin: .45rem 0 .8rem; font-size: 1.05rem; }
     .staff-card .scan { background: #0c1d15; color: var(--muted); border-radius: 12px; padding: .75rem .85rem; }
     .staff-card .go { margin-top: .55rem; background: var(--accent); color: var(--accent-ink); text-align: center; border-radius: 12px; padding: .8rem; font-weight: 800; }
-    .path { display: grid; gap: .55rem; margin-top: .4rem; }
-    .path li { list-style: none; padding-left: 1.1rem; position: relative; color: var(--muted); }
-    .path li::before { content: ""; position: absolute; left: 0; top: .55rem; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
     .menu-head { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
     .menu-head h2 { font-size: clamp(1.8rem, 3vw, 2.4rem); letter-spacing: -.03em; max-width: none; }
@@ -104,17 +128,13 @@
 </head>
 <body>
 
-  <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle" hidden>
-    <div class="gate-card">
-      <h2 id="gateTitle">Are you 21 or older?</h2>
-      <p>Green Spot is for adults 21 and over, or registered medical patients.</p>
-      <div class="gate-actions">
-        <button class="gate-yes" onclick="confirmAge()">Yes, I am 21+</button>
-        <button class="gate-no" onclick="denyAge()">No</button>
-      </div>
-      <div class="gate-msg" id="gateMsg"></div>
-      <div class="gate-fine">By continuing you confirm your age. This prototype is not a live store.</div>
+  <div class="agebar" id="gate" role="dialog" aria-label="Age check" hidden>
+    <p><b>Green Spot is for adults 21 and over.</b> The sample prices and lots below stay hidden until you confirm your age. This prototype is not a live store.</p>
+    <div class="gate-actions">
+      <button class="gate-yes" onclick="confirmAge()">Yes, I am 21+</button>
+      <button class="gate-no" onclick="denyAge()">No</button>
     </div>
+    <div class="gate-msg" id="gateMsg"></div>
   </div>
 
   <header>
@@ -136,10 +156,8 @@
       <h1>A lot comes in. The people who bought it hear about it.</h1>
       <p>The store writes one note: a thank you, a discount, or their own words. When they park, the floor is still one number and one button.</p>
       <div class="btns">
-        <a class="btn primary" href="#lots">See the lot</a>
+        <a class="btn primary" href="/request-demo.html">Request a demo</a>
         <a class="btn ghost" href="#" onclick="openDemo(); return false;">See it in action</a>
-        <a class="btn ghost" href="/request-demo.html">Request a demo</a>
-        <a class="btn ghost" href="/order.html">Try the customer visit</a>
       </div>
     </div>
   </section>
@@ -169,19 +187,21 @@
     <div class="wrap split">
       <div>
         <div class="eyebrow">The grower lot</div>
-        <h2>A lot comes in. The people who already bought it hear about it.</h2>
-        <p class="lead">A grower posts the strain, the grams, and the price. The store taps Accept. It stays off the menu until the lab says pass. When it is a special, it goes to the people who bought that strain before.</p>
+        <h2>Growers post. Stores decide.</h2>
+        <p class="lead">A grower sends the strain, the grams, and the price. Nothing goes on the menu until the store accepts it and the lab passes it.</p>
         <div class="btns">
           <a class="btn primary" href="/grower.html">Post a lot</a>
           <a class="btn ghost" href="#menu">See sample lots</a>
         </div>
       </div>
-      <ol class="path">
-        <li>The grower sends the lot.</li>
-        <li>The store taps Accept.</li>
-        <li>The lab has to say pass before it is on the menu.</li>
-        <li>The special reaches people who already bought that strain.</li>
-      </ol>
+      <article class="incoming" aria-hidden="true">
+        <div class="k">Incoming lot</div>
+        <h3>Gelato</h3>
+        <div class="row"><span>Hybrid · 24% THC</span><b>3.5 g</b></div>
+        <div class="row"><span>Price</span><b>$38.00</b></div>
+        <div class="row"><span>Lab</span><span class="pass">Pass</span></div>
+        <div class="go">Accept</div>
+      </article>
     </div>
   </section>
 
@@ -194,9 +214,10 @@
         <div class="choices">
           <button type="button" class="choice on" data-note="both" onclick="setNote('both')"><strong>Both</strong><p>The thank you and the discount.</p></button>
           <button type="button" class="choice" data-note="thanks" onclick="setNote('thanks')"><strong>Thank you</strong><p>Thanks, and the name of what they picked up. No discount.</p></button>
-          <button type="button" class="choice" data-note="discount" onclick="setNote('discount')"><strong>Discount</strong><p>Thanks, plus the one line the store wrote.</p></button>
+          <button type="button" class="choice" data-note="discount" onclick="setNote('discount')"><strong>Discount</strong><p>The offer only—skip the thank-you.</p></button>
           <button type="button" class="choice" data-note="custom" onclick="setNote('custom')"><strong>Your own words</strong><p>Write ITEM where their purchase should go.</p></button>
         </div>
+        <textarea id="noteText" class="note-text" maxlength="160" aria-label="Your note" hidden oninput="updateCustom()">ITEM is $5 off next time you come in.</textarea>
       </div>
       <div>
         <article class="letter">
@@ -240,9 +261,53 @@ Next time: Next eighth of the same thing is $5 off.</pre>
           <div class="eyebrow">On the menu</div>
           <h2>Sample lots</h2>
         </div>
-        <p>Prices are per 3.5 g. This is sample stock, not a live store.</p>
+        <p>Prices are per 3.5 g. Sample stock, not a live store.</p>
       </div>
-      <div class="lots" id="lots-grid"><div class="empty">Loading lots…</div></div>
+      <div id="lots-box">
+        <div class="lots">
+          <article class="lot">
+            <div class="art" aria-hidden="true">G</div>
+            <div class="body">
+              <div class="name">Gelato</div>
+              <div class="badges"><span class="badge">Hybrid</span><span class="badge">24% THC</span></div>
+              <div class="price">$38 <small>per 3.5 g</small></div>
+              <div class="lab">Lab: <b>Passed</b></div>
+              <span class="badge accept">Accept</span>
+            </div>
+          </article>
+          <article class="lot">
+            <div class="art" aria-hidden="true">B</div>
+            <div class="body">
+              <div class="name">Blue Dream</div>
+              <div class="badges"><span class="badge">Hybrid</span><span class="badge">19% THC</span></div>
+              <div class="price">$35 <small>per 3.5 g</small></div>
+              <div class="lab">Lab: <b>Passed</b></div>
+              <span class="badge accept">Accept</span>
+            </div>
+          </article>
+          <article class="lot">
+            <div class="art" aria-hidden="true">W</div>
+            <div class="body">
+              <div class="name">Wedding Cake</div>
+              <div class="badges"><span class="badge">Indica</span><span class="badge">26% THC</span></div>
+              <div class="price">$42 <small>per 3.5 g</small></div>
+              <div class="lab">Lab: <b>Pending</b></div>
+              <span class="badge hold">Hold</span>
+              <div class="hold-note">Off the menu until the lab passes.</div>
+            </div>
+          </article>
+          <article class="lot">
+            <div class="art" aria-hidden="true">S</div>
+            <div class="body">
+              <div class="name">Sour Diesel</div>
+              <div class="badges"><span class="badge">Sativa</span><span class="badge">21% THC</span></div>
+              <div class="price">$36 <small>per 3.5 g</small></div>
+              <div class="lab">Lab: <b>Passed</b></div>
+              <span class="badge accept">Accept</span>
+            </div>
+          </article>
+        </div>
+      </div>
       <p class="fine">Prices change in the store. Ask staff before you pay.</p>
     </div>
   </section>
@@ -263,55 +328,39 @@ Next time: Next eighth of the same thing is $5 off.</pre>
   </footer>
 
   <script>
-    function showGate() { document.getElementById('gate').hidden = false; }
+    function showGate() { document.getElementById('gate').hidden = false; document.getElementById('lots-box').classList.add('gated'); }
     function confirmAge() {
       sessionStorage.setItem('gsAge', 'ok');
       document.getElementById('gate').hidden = true;
+      document.getElementById('lots-box').classList.remove('gated');
     }
     function denyAge() {
-      document.getElementById('gateMsg').textContent = 'Sorry, you need to be 21 or older, or a registered medical patient, to browse Green Spot.';
+      document.getElementById('gateMsg').textContent = 'Sorry, the sample lots are for adults 21 and over, or registered medical patients.';
+      document.getElementById('lots-box').classList.add('gated');
     }
-    if (sessionStorage.getItem('gsAge') !== 'ok') showGate();
+    if (sessionStorage.getItem('gsAge') !== 'ok') showGate(); else document.getElementById('lots-box').classList.remove('gated');
 
     const NOTES = {
       both: ['Thanks for coming by', 'Thanks for coming by.\n\nYou picked up Gelato.\n\nNext time: Next eighth of the same thing is $5 off.'],
       thanks: ['Thanks for coming by', 'Thanks for coming by.\n\nYou picked up Gelato.'],
-      discount: ['A note from the shop', 'Thanks for coming by.\n\nYou picked up Gelato.\n\nNext time: Next eighth of the same thing is $5 off.'],
-      custom: ['A note from the shop', 'Gelato is $5 off next time you come in.']
+      discount: ['A note from the shop', 'Next time: Next eighth of the same thing is $5 off.'],
+      custom: ['A note from the shop', null]
     };
+    const ITEM = 'Gelato';
     function setNote(kind) {
       const note = NOTES[kind] || NOTES.both;
       document.getElementById('noteSubject').textContent = note[0];
-      document.getElementById('noteBody').textContent = note[1];
+      document.getElementById('noteText').hidden = kind !== 'custom';
+      if (kind === 'custom') updateCustom();
+      else document.getElementById('noteBody').textContent = note[1];
       document.querySelectorAll('.choice').forEach(b => b.classList.toggle('on', b.dataset.note === kind));
     }
-
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&','<':'<','>':'>','"':'"',"'":'&#39;' }[c]));
-    async function loadLots() {
-      const el = document.getElementById('lots-grid');
-      try {
-        const res = await fetch('/api/grower/lots');
-        const lots = await res.json();
-        if (!lots.length) { el.innerHTML = '<div class="empty">No lots to show here. <a href="/stores.html">Find a dispensary</a> to see its menu.</div>'; return; }
-        el.innerHTML = lots.map(l => {
-          const special = (l.notes || '').toLowerCase().includes('special');
-          const price = Number(l.price || 0).toFixed(2);
-          return `
-            <article class="lot">
-              <div class="art" aria-hidden="true">${esc((l.strain || '?').charAt(0))}</div>
-              <div class="body">
-                <div class="name">${esc(l.strain)}</div>
-                <div class="price">$${price} <small>per 3.5 g unit</small></div>
-                ${special ? '<span class="tag">Special</span>' : ''}
-                <div class="meta">${esc(l.notes || '')}</div>
-              </div>
-            </article>`;
-        }).join('');
-      } catch (e) {
-        el.innerHTML = '<div class="empty">Lots are unavailable right now. Try again shortly.</div>';
-      }
+    // "Your own words": ITEM is replaced by the item in the preview as the owner types.
+    function updateCustom() {
+      const raw = document.getElementById('noteText').value.trim();
+      document.getElementById('noteBody').textContent = raw ? raw.split('ITEM').join(ITEM) : 'Write your note above.';
     }
-    loadLots();
+
   </script>
 
 <div id="demoDialog" hidden style="position:fixed;inset:0;background:rgba(10,20,15,.55);display:grid;place-items:center;z-index:9999;">
