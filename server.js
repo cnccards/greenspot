@@ -2269,7 +2269,7 @@ app.post('/api/orders/arrive', requireAdmin, requirePerm('pickup'), (req, res) =
   const order = orders.find(o => o.spotNumber == req.body.spotNumber && canSeeStore(req, o.storeId || defaultStoreId()));
   // Only an open order can be marked arrived. A completed, voided or cancelled order is never brought back.
   const open = order && ['pending', 'arrived'].includes(order.status);
-  if (open) { order.arrived = true; order.status = 'arrived'; persist(); }
+  if (open) { order.arrived = true; order.status = 'arrived'; order.arrivedAt = order.arrivedAt || new Date().toISOString(); persist(); }
   res.json({ success: !!open });
 });
 
@@ -3154,7 +3154,7 @@ const publicOrder = o => ({
   items: (o.items || []).map(i => ({ strain: i.strain, grams: i.grams, unit: i.unit || 'g', price: i.price })),
   subtotal: o.subtotal, createdAt: o.createdAt, fulfilment: o.fulfilment || 'pickup', deliveryAddress: o.deliveryAddress || null, saleType: o.saleType || 'adult-use', pickupType: o.pickupType || 'inside', parkingSpot: o.parkingSpot || null,
   pickupAt: o.pickupAt || null, pickupLabel: o.pickupLabel || null, paymentPlan: o.paymentPlan || null,
-  onWayAt: o.onWayAt || null, readyAt: o.readyAt || null,
+  onWayAt: o.onWayAt || null, arrivedAt: o.arrivedAt || null, readyAt: o.readyAt || null,
   giftCardLast4: o.giftCardLast4 || null, redeemPoints: o.redeemPoints || 0,
   cancelledBy: o.cancelledBy || null, cancelReason: o.cancelledBy === 'store' ? (o.cancelReason || null) : null,
 });
@@ -3324,6 +3324,7 @@ app.post('/api/here', (req, res) => {
   }
   o.arrived = true;
   o.status = 'arrived';
+  o.arrivedAt = o.arrivedAt || new Date().toISOString();
   o.parkingSpot = spot;
   res.json({ ok: true, spot });
 });
@@ -3334,7 +3335,7 @@ app.post('/api/account/orders/:id(\\d+)/arrived', requireAccount, (req, res) => 
   if (!o) return res.status(404).json({ error: 'Order not found' });
   if (o.pickupType !== 'curbside') return res.status(409).json({ error: 'This order is for pickup inside. Come to the counter.' });
   if (o.status !== 'pending' || o.arrived) return res.status(409).json({ error: 'This order is already ready or closed' });
-  o.arrived = true; o.status = 'arrived';
+  o.arrived = true; o.status = 'arrived'; o.arrivedAt = new Date().toISOString();
   res.json(publicOrder(o));
 });
 

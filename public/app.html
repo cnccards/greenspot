@@ -123,6 +123,11 @@
     .id-scan { width: 100%; margin: .7rem 0 .4rem; font: inherit; font-size: 1rem; padding: .85rem .9rem; border-radius: 14px; border: 2px solid #24503c; background: #fff; resize: vertical; font-family: ui-monospace, monospace; }
     .spot-order { font-size: 1.35rem; margin: .55rem 0 1rem; }
     .btn.huge { width: 100%; min-height: 72px; font-size: 1.35rem; border-radius: 16px; }
+    /* Bright screen: for reading outdoors in sunlight. Higher contrast, bigger targets. */
+    body.sun { --bg: #ffffff; --panel: #ffffff; --ink: #000000; --muted: #1f2a24; --line: #000000; --brand-2: #0b3d24; }
+    body.sun .spot-card { border: 2px solid #000; box-shadow: none; }
+    body.sun .btn.huge { min-height: 88px; font-size: 1.5rem; }
+    body.sun .id-scan { border-color: #000; }
     .spots { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); align-items: start; }
     .spots > .empty { grid-column: 1 / -1; }
     .owner-nav { margin-top: .6rem; }
@@ -430,6 +435,7 @@
           <div><h2 id="pkTitle">Spots</h2><div class="sub">Look at the number. Scan the ID in the box. Tap the one button.</div><div class="sub" id="saveState"></div></div>
           <button class="btn ghost" onclick="newSpot()">Walk-up</button>
         </div>
+        <p style="text-align:right;margin:0 0 .6rem;"><button type="button" class="btn ghost sm" id="sunToggle" onclick="toggleSun()">Bright screen</button></p>
         <div class="spots" id="queue"></div>
         <details class="card" style="margin-top:1rem;">
           <summary>Email after they leave</summary>
@@ -1735,7 +1741,9 @@
       const when = (o.pickupLabel ? `<p class="spot-order">Pick up ${esc(o.pickupLabel)}</p>` : '') + timing + who;
       // Customer said they are on the way, or the order is already bagged and the customer was told.
       const planned = o.paymentPlan ? `<p class="spot-order">Plan: ${esc(o.paymentPlan.map(p => `${({ cash: 'cash', pin_debit: 'debit', ach: 'bank transfer' })[p.method] || p.method} ${p.amount === 'rest' ? 'the rest' : money(p.amount)}`).join(', '))}</p>` : '';
-      const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : '', planned].join('');
+      const waitMin = o.arrivedAt && !o.readyAt ? Math.max(0, Math.round((Date.now() - Date.parse(o.arrivedAt)) / 60000)) : null;
+      const waitLine = waitMin === null ? '' : `<p class="spot-order"><b>${waitMin < 1 ? 'Just arrived' : 'Waiting ' + waitMin + ' min'}</b></p>`;
+      const status = [o.onWayAt ? '<p class="spot-order"><b>Customer is on the way</b></p>' : '', waitLine, o.readyAt ? '<p class="spot-order"><b>Ready. Customer was told.</b></p>' : '', planned].join('');
       const readyBtn = o.fulfilment !== 'delivery' && !o.readyAt && o.accountId ? `<button class="btn huge" onclick="markReady(${o.id})">Order is ready</button>` : '';
       const cancelBtn = o.fulfilment !== 'delivery' && o.accountId ? `<button class="btn ghost sm" onclick="cancelOnline(${o.id})">Cancel order</button> <button class="btn ghost sm" onclick="noShow(${o.id})">Did not pick up</button>` : '';
       return `<article class="spot-card">${num}${when}${status}<p class="spot-order">${esc(what)}</p>${readyBtn}${button}${cancelBtn}</article>`;
@@ -1902,6 +1910,13 @@
     toast(r.data.emailed ? 'Customer emailed that the order is ready' : 'Marked ready. No email went out (the customer has no email on file, or email is off).');
     loadQueue();
   }
+  function toggleSun() {
+    const on = !document.body.classList.contains('sun');
+    document.body.classList.toggle('sun', on);
+    try { localStorage.setItem('gsSun', on ? '1' : '0'); } catch (e) {}
+  }
+  try { if (localStorage.getItem('gsSun') === '1') document.body.classList.add('sun'); } catch (e) {}
+
   async function markArrived(spot) {
     const r = await api('/api/orders/arrive', { method: 'POST', body: JSON.stringify({ spotNumber: spot }) });
     toast(r.ok ? 'Spot ' + spot + ' marked arrived' : 'Could not update spot', !r.ok);
