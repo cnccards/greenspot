@@ -39,6 +39,13 @@
     .incoming .row { display: flex; justify-content: space-between; gap: .6rem; color: var(--muted); font-size: .95rem; }
     .incoming .row b { color: var(--ink); }
     .incoming .pass { color: var(--accent); font-weight: 700; }
+    .incoming .checks { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .roi { margin-top: 1rem; max-width: 380px; background: #0c1d15; border: 1px dashed var(--line); border-radius: 18px; padding: 1rem 1.2rem; display: grid; gap: .35rem; }
+    .roi .k { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .roi p { color: var(--muted); }
+    .roi p b { color: var(--accent); font-size: 1.1rem; }
+    .roi small { color: var(--muted); font-size: .8rem; }
+    .fit { color: var(--accent); font-weight: 600; margin-top: .6rem; }
     .incoming .go { margin-top: .4rem; background: var(--accent); color: var(--accent-ink); text-align: center; border-radius: 12px; padding: .8rem; font-weight: 800; }
     .note-text { width: 100%; margin-top: .7rem; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .8rem; font: inherit; min-height: 4.5rem; }
     .note-text:focus { outline: 2px solid var(--accent); }
@@ -153,11 +160,12 @@
   <section class="hero">
     <div class="wrap">
       <div class="eyebrow">For the store, not another menu</div>
-      <h1>A lot comes in. The people who bought it hear about it.</h1>
-      <p>The store writes one note: a thank you, a discount, or their own words. When they park, the floor is still one number and one button.</p>
+      <h1>Your menu handles the order. Green Spot fills the car and brings them back.</h1>
+      <p>When a lot lands, the people who bought that strain hear about it. When they park, the floor is still one number and one button.</p>
+      <p class="fit">Works alongside your current POS and menu. You keep what you have.</p>
       <div class="btns">
-        <a class="btn primary" href="/request-demo.html">Request a demo</a>
-        <a class="btn ghost" href="#" onclick="openDemo(); return false;">See it in action</a>
+        <a class="btn primary" href="/request-demo.html">Book a quick walkthrough</a>
+        <a class="btn ghost" href="/order.html">Try the 60-second visit</a>
       </div>
     </div>
   </section>
@@ -172,6 +180,9 @@
         <div class="eyebrow">One day</div>
         <h2>From the lot to the car, then the note.</h2>
         <p class="lead">Five steps. Nothing else happens in between.</p>
+        <div class="btns">
+          <a class="btn ghost" href="#" onclick="openDemo(); return false;">See it in action</a>
+        </div>
       </div>
       <ol class="day">
         <li><b>1</b><span>A grower posts the lot.</span></li>
@@ -200,8 +211,20 @@
         <div class="row"><span>Hybrid · 24% THC</span><b>3.5 g</b></div>
         <div class="row"><span>Price</span><b>$38.00</b></div>
         <div class="row"><span>Lab</span><span class="pass">Pass</span></div>
+        <div class="checks">
+          <span class="badge accept">COA verified</span>
+          <span class="badge accept">21+ ID scanned</span>
+          <span class="badge accept">SMS opt-in checked</span>
+        </div>
         <div class="go">Accept</div>
       </article>
+      <aside class="roi" aria-label="Example drop">
+        <div class="k">Example drop</div>
+        <p><b>40 oz</b> drop</p>
+        <p><b>180</b> past Gelato buyers notified</p>
+        <p><b>28</b> curbside pickups in 48 hours</p>
+        <small>An illustration, not a promise. Your numbers depend on your list.</small>
+      </aside>
     </div>
   </section>
 
@@ -316,8 +339,8 @@ Next time: Next eighth of the same thing is $5 off.</pre>
     <div class="wrap">
       <h2>Send the next lot to the people who bought it.</h2>
       <div class="btns">
-        <a class="btn primary" href="/order.html">Try the customer visit</a>
-        <a class="btn ghost" href="/app.html">Open the staff floor</a>
+        <a class="btn primary" href="/request-demo.html">Book a quick walkthrough</a>
+        <a class="btn ghost" href="/order.html">Try the 60-second visit</a>
       </div>
     </div>
   </section>

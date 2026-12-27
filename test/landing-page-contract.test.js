@@ -31,8 +31,10 @@ test('age check is a bottom bar that blurs lots until confirmed', () => {
 test('hero has exactly two buttons: primary and outline', () => {
   const hero = html.slice(html.indexOf('<section class="hero'), html.indexOf('</section>', html.indexOf('<section class="hero')));
   assert.equal((hero.match(/<a class="btn/g) || []).length, 2);
-  assert.match(hero, /class="btn primary"[^>]*>Request a demo</);
-  assert.match(hero, /class="btn ghost"[^>]*>See it in action</);
+  assert.match(hero, /class="btn primary"[^>]*>Book a quick walkthrough</);
+  assert.match(hero, /class="btn ghost"[^>]*>Try the 60-second visit</);
+  assert.match(hero, /Your menu handles the order\. Green Spot fills the car and brings them back\./);
+  assert.match(hero, /Works alongside your current POS and menu/);
 });
 
 test('note builder: discount is offer-only and custom note has an editable ITEM', () => {
@@ -49,4 +51,19 @@ test('headings and short intro lines use text-wrap: balance', () => {
 test('grower lot section shows a visual lot card, not a bullet list', () => {
   assert.match(html, /<article class="incoming"/);
   assert.ok(!/<ol class="path"/.test(html));
+});
+
+test('lot card shows compliance checks and an illustrative example drop', () => {
+  assert.match(html, /class="badge accept">COA verified</);
+  assert.match(html, /class="badge accept">21\+ ID scanned</);
+  assert.match(html, /class="badge accept">SMS opt-in checked</);
+  assert.match(html, /<aside class="roi"/);
+  assert.match(html, /<b>180<\/b> past Gelato buyers notified/);
+  assert.match(html, /An illustration, not a promise/);
+});
+
+test('closing section has one sales path and one self-serve path', () => {
+  const close = html.slice(html.indexOf('<section class="close">'), html.indexOf('</section>', html.indexOf('<section class="close">')));
+  assert.match(close, /Book a quick walkthrough/);
+  assert.match(close, /Try the 60-second visit/);
 });
