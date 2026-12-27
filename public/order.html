@@ -74,11 +74,17 @@
   .step.stopped::before { background: #9b1c1c; }
   .step + .step::after { content: '›'; color: #b9c4bd; margin: 0 .1rem 0 .15rem; }
   a { color:var(--brand); }
+  /* Counter kiosk (order.html?kiosk=1): bigger text and touch targets for a tablet on the counter. */
+  body.kiosk { font-size: 1.12rem; }
+  body.kiosk header b { font-size: 1.5rem; }
+  body.kiosk .btn { min-height: 56px; font-size: 1.1rem; padding: .7rem 1.1rem; }
+  body.kiosk input, body.kiosk select { min-height: 52px; font-size: 1.1rem; }
+  body.kiosk main { max-width: 980px; }
 </style>
 </head>
 <body>
 <header>
-  <b>Green Spot · Order ahead</b>
+  <b id="brandLine">Green Spot · Order ahead</b>
   <button class="btn small hidden" id="signOutBtn" onclick="signOut()">Sign out</button>
 </header>
 
@@ -205,6 +211,26 @@
   let CART = {}; // sku -> qty
   const UNIT_PRICE_KEY = 'price';
   const $ = id => document.getElementById(id);
+
+  // Counter kiosk: the same shop, set up for a tablet at the counter. After a quiet moment the customer is signed out and their details are cleared.
+  const KIOSK = new URLSearchParams(location.search).get('kiosk') === '1';
+  const IDLE_SECONDS = Math.min(300, Math.max(15, Number(new URLSearchParams(location.search).get('idle')) || 90));
+  let lastTouch = Date.now();
+  if (KIOSK) {
+    document.body.classList.add('kiosk');
+    $('brandLine').textContent = 'Green Spot · Order at the counter';
+    ['pointerdown', 'keydown', 'touchstart', 'input'].forEach(ev => document.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true }));
+    setInterval(() => {
+      if (sessionStorage.getItem(TOKEN_KEY) && Date.now() - lastTouch > IDLE_SECONDS * 1000) {
+        sessionStorage.setItem('kioskEnded', '1');
+        signOut();
+      }
+    }, 2000);
+    if (sessionStorage.getItem('kioskEnded')) {
+      sessionStorage.removeItem('kioskEnded');
+      document.addEventListener('DOMContentLoaded', () => { $('authErr').textContent = 'Your session ended after a quiet moment, so your details were cleared. Sign in to order again.'; });
+    }
+  }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   const money = n => '$' + Number(n || 0).toFixed(2);
   const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
