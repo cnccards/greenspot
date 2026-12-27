@@ -715,6 +715,15 @@
         <div class="top">
           <div><h2 id="cuTitle">Customers</h2><div class="sub">Find and merge duplicate accounts. Merging keeps all points and purchase history.</div></div>
         </div>
+        <div class="card" style="margin-bottom:1rem;">
+          <h3>Bring in your list</h3>
+          <div class="hint">Paste a spreadsheet export as CSV with a header row: <b>name, email, phone, strain, lastVisit, marketing</b>. Use no commas inside a cell. Only rows marked <b>yes</b> in marketing can get emails. Everything else is kept for the till and the list.</div>
+          <textarea class="input" id="custCsv" rows="5" aria-label="Customer list as CSV" style="width:100%; margin-top:.6rem;" placeholder="name,email,phone,strain,lastVisit,marketing&#10;Ana Ruiz,ana@example.com,,Gelato,2026-12-20,yes"></textarea>
+          <div class="row" style="gap:.6rem; margin-top:.6rem; align-items:center;">
+            <button class="btn" type="button" onclick="importCustomers()">Import the list</button>
+            <span class="hint" id="custImportMsg"></span>
+          </div>
+        </div>
         <div class="grid cols-2">
           <div class="card">
             <div class="between"><h3>Possible duplicates</h3><span class="pill off" id="dupCount"></span></div>
@@ -747,6 +756,7 @@
             <div id="dealMatches" class="hint">Pick a lot.</div>
             <div class="row" style="gap:.5rem; margin-top:.8rem; flex-wrap:wrap;">
               <input class="input" id="dealPrice" inputmode="decimal" placeholder="Special price" style="max-width:140px;">
+              <input class="input" id="dealTag" placeholder="Or a tag, e.g. sedating" aria-label="Send to buyers of a tag" style="max-width:200px;">
               <button class="btn" id="dealSend" type="button" disabled>Send to past buyers</button>
             </div>
           </div>
@@ -1705,13 +1715,19 @@
     $('dealMatches').innerHTML = hits.length ? hits.map(h => `<p><b>${esc(h.name)}</b><br><span class="hint">${esc(h.line)}</span></p>`).join('') : '<p>Nobody in this shop has bought that yet.</p>';
   }
   async function sendDeal() {
-    if (!dealStrain) return;
-    const r = await api('/api/v1/deals/specials', { method: 'POST', body: JSON.stringify({ strain: dealStrain, audience: 'strain', price: Number($('dealPrice').value) || null, was: null }) });
+    // A typed tag reaches everyone who bought a strain with that tag. Otherwise the picked lot's buyers are reached.
+    const tag = (($('dealTag') || {}).value || '').trim();
+    if (!tag && !dealStrain) return;
+    const price = Number($('dealPrice').value) || null;
+    const body = tag ? { strain: tag, audience: 'tag', price, was: null } : { strain: dealStrain, audience: 'strain', price, was: null };
+    const r = await api('/api/v1/deals/specials', { method: 'POST', body: JSON.stringify(body) });
+    if (!r.ok) { toast(errText(r), true); return; }
     if (!r.ok) { toast(errText(r), true); return; }
     toast(`Sent to ${(r.data.reached || []).length} past buyers`);
     loadDeals();
   }
   document.addEventListener('click', e => { if (e.target && e.target.id === 'dealSend') sendDeal(); });
+  document.addEventListener('input', e => { if (e.target && e.target.id === 'dealTag') $('dealSend').disabled = !e.target.value.trim(); });
 
   async function loadQueue() {
     const [r, cr] = await Promise.all([api('/api/v1/orders'), api('/api/v1/customers')]);
@@ -1982,6 +1998,29 @@
         <td><span class="tag ${tagFor[x.status][0]}">${tagFor[x.status][1]}</span></td>
       </tr>`).join('') : '<tr><td colspan="6"><div class="empty">No data yet.</div></td></tr>';
   }
+  // Paste a store's own list. Simple CSV: a header row, then one line per person, no commas inside cells.
+  function parseCsv(text) {
+    const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) return [];
+    const head = lines[0].split(',').map(h => h.trim().toLowerCase());
+    return lines.slice(1).map(l => {
+      const cells = l.split(',').map(c => c.trim());
+      const row = {};
+      head.forEach((h, i) => { row[h] = cells[i] || ''; });
+      return row;
+    });
+  }
+  async function importCustomers() {
+    const rows = parseCsv(($('custCsv') || {}).value);
+    if (!rows.length) { toast('Paste the list first, with a header row and at least one person', true); return; }
+    const r = await api('/api/v1/customers/import', { method: 'POST', body: JSON.stringify({ rows }) });
+    if (!r.ok) { toast(errText(r), true); return; }
+    const d = r.data;
+    const first = d.skipped[0];
+    $('custImportMsg').textContent = `${d.created} added, ${d.updated} updated, ${d.skipped.length} skipped${first ? ' (first: row ' + first.row + ', ' + first.reason + ')' : ''}.`;
+    if (typeof loadCustomers === 'function') loadCustomers();
+  }
+
   async function loadOffers() {
     const r = await api('/api/v1/grower/offers');
     const rows = r.ok ? r.data : [];
@@ -1990,6 +2029,7 @@
         <div><b>${esc(o.strain)}</b><div class="unit">${esc(o.grower)} · ${o.quantity} g · ${money(o.price)}</div></div>
         <div class="row" style="gap:.4rem;">
           <input id="thc-${o.id}" type="number" min="0" max="100" step="0.1" placeholder="THC %" aria-label="THC percent for ${esc(o.strain)}" style="width:110px;">
+          <input id="tags-${o.id}" placeholder="Tags, e.g. sedating, citrus" aria-label="Tags for ${esc(o.strain)}" style="width:200px;">
           <button class="btn" onclick="acceptOffer(${o.id})">Accept</button>
         </div>
       </div>`).join('') : '<p class="hint">None waiting.</p>';
@@ -1997,7 +2037,12 @@
   async function acceptOffer(id) {
     const thcRaw = ($('thc-' + id) || {}).value || '';
     if (thcRaw !== '' && !(Number(thcRaw) >= 0 && Number(thcRaw) <= 100)) { toast('THC must be a percentage from 0 to 100', true); return; }
-    const r = await api('/api/v1/grower/offers/' + id + '/accept', { method: 'POST', body: JSON.stringify(thcRaw === '' ? {} : { thc: Number(thcRaw) }) });
+    const tags = (($('tags-' + id) || {}).value || '').trim();
+    const body = {};
+    if (thcRaw !== '') body.thc = Number(thcRaw);
+    if (tags) body.tags = tags;
+    const r = await api('/api/v1/grower/offers/' + id + '/accept', { method: 'POST', body: JSON.stringify(body) });
+    if (!r.ok) { toast(errText(r), true); return; }
     toast(r.ok ? 'On the shelf list. Off the menu until the lab says pass.' : errText(r), !r.ok);
     loadInventory();
   }

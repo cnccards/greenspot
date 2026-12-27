@@ -61,6 +61,7 @@ This page lists every `/api` route on the Green Spot server. It is generated fro
 | GET | `/api/grower/me` | grower login |
 | GET | `/api/grower/offers` | grower login |
 | POST | `/api/grower/offers` | grower login |
+| GET | `/api/grower/sell-through` | grower login |
 | GET | `/api/grower/requests` | grower login |
 | PUT | `/api/grower/requests/:id(#)/decision` | grower login |
 | GET | `/api/grower/specials` | grower login |
@@ -141,6 +142,7 @@ This page lists every `/api` route on the Green Spot server. It is generated fro
 | GET | `/api/v1/cs/setup` | Green Spot support |
 | PUT | `/api/v1/cs/setup/:id(#)/:item/confirm` | Green Spot support |
 | GET | `/api/v1/customers` | staff login |
+| POST | `/api/v1/customers/import` | staff login, permission: customers_edit |
 | GET | `/api/v1/customers/:id(#)` | staff login |
 | GET | `/api/v1/customers/:id(#)/loyalty` | staff login |
 | GET | `/api/v1/customers/duplicates` | staff login |
@@ -267,6 +269,7 @@ This page lists every `/api` route on the Green Spot server. It is generated fro
 | POST | `/api/v1/support-issues/:id(#)/reply` | staff login, permission: customers_edit |
 | GET | `/api/v1/support-promise` | public |
 | POST | `/api/v1/support/redeem` | public |
+| POST | `/api/public/stay-in-touch` | public, rate limited |
 | GET | `/api/v1/switch-check` | staff login, permission: roles_manage |
 | POST | `/api/v1/switch/time` | staff login |
 | GET | `/api/v1/wholesale/listings` | staff login, permission: stock_edit |

@@ -31,6 +31,7 @@ const { confirmedValue, missingFor, parseAnswer, ITEMS: SETUP_ITEMS } = setupLib
 const { PERMISSIONS, ALL_PERMISSIONS, hasPermission, mergeBuiltIns, OWNER_ROLE } = require('./lib/roles');
 const { sendEmail } = require('./lib/mailer');
 const { createThrottle, createRateLimit } = require('./lib/throttle');
+const { checkedTags } = require('./lib/message-check');
 const { checkBackup } = require('./lib/backup');
 const { buildSummary, summaryText } = require('./lib/insights');
 const { afterVisit } = require('./lib/after-visit');
@@ -131,6 +132,15 @@ app.use((req, res, next) => {
     res.type('html').send(html.replace(/<body([^>]*)>/i, `<body$1>${DEMO_BANNER}`));
   });
 });
+// Share previews need an absolute image address. When PUBLIC_URL is set, the home page points at it.
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
+app.get(['/', '/index.html'], (req, res, next) => {
+  if (!PUBLIC_URL) return next();
+  const html = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8')
+    .replace('content="/office-floor.jpg"', `content="${PUBLIC_URL.replace(/"/g, '&quot;')}/office-floor.jpg"`);
+  res.type('html').send(html);
+});
+
 app.use(express.static(path.join(__dirname, 'public')));
 // Browsers ask for a site icon on every page. There is none, so answer with nothing instead of a 404.
 app.get('/favicon.ico', (req, res) => res.status(204).end());
@@ -2030,7 +2040,9 @@ app.post('/api/grower/lots', requireAdmin, requirePerm('stock_edit'), (req, res)
   if (!Number.isFinite(quantity) || quantity < 0) return res.status(400).json({ error: 'Quantity must be grams, 0 or more' });
   if (!Number.isFinite(price) || price < 0) return res.status(400).json({ error: 'Price must be 0 or more' });
   const sid = resolveStore(req) || defaultStoreId();
-  const item = { id: nextInventoryId++, storeId: sid, sku: 'NEW-' + nextInventoryId, strain, quantity, postedQuantity: quantity, tags: parseTags(b.tags), price, notes: typeof b.notes === 'string' ? b.notes.slice(0, 500) : '', thc: 20, labResult: 'Pending', category: 'Flower' };
+  const tagCheck = checkedTags(b.tags);
+  if (tagCheck.error) return res.status(400).json({ error: tagCheck.error });
+  const item = { id: nextInventoryId++, storeId: sid, sku: 'NEW-' + nextInventoryId, strain, quantity, postedQuantity: quantity, tags: tagCheck.tags, price, notes: typeof b.notes === 'string' ? b.notes.slice(0, 500) : '', thc: 20, labResult: 'Pending', category: 'Flower' };
   inventory.push(item);
   auditRecord('stock_added', { storeId: sid, by: who(req), summary: `Added ${item.sku} ${strain}`, details: { labResult: 'Pending', sku: item.sku, strain, quantity, price } });
   persist();
@@ -2099,15 +2111,92 @@ app.post('/api/v1/grower/offers/:id(\\d+)/accept', requireAdmin, requirePerm('st
   const thcIn = (req.body || {}).thc;
   const thc = thcIn === undefined || thcIn === null || thcIn === '' ? null : Number(thcIn);
   if (thc !== null && !(thc >= 0 && thc <= 100)) return res.status(400).json({ error: 'THC must be a percentage from 0 to 100' });
+  const tagCheck = checkedTags((req.body || {}).tags);
+  if (tagCheck.error) return res.status(400).json({ error: tagCheck.error });
   offer.status = 'accepted';
   const tag = String((req.body || {}).metrcTag || '').trim();
   const item = {
     id: nextInventoryId++, storeId: offer.storeId, sku: 'GROW-' + offer.id, strain: offer.strain,
     quantity: offer.quantity, price: offer.price, notes: 'From ' + offer.grower, thc,
     labResult: 'Pending', category: 'Flower', grower: offer.grower, metrcTag: tag || null,
+    growerId: offer.growerId, postedQuantity: offer.quantity, acceptedAt: new Date().toISOString(), tags: tagCheck.tags,
   };
   inventory.push(item);
   res.json({ offerId: offer.id, lot: { id: item.id, sku: item.sku, strain: item.strain, thc: item.thc, labResult: item.labResult } });
+});
+
+// A grower sees how much of each lot they sent has sold since the store accepted it. Totals only: no store and no buyer names.
+app.get('/api/grower/sell-through', requireGrower, (req, res) => {
+  const now = Date.now();
+  res.json(inventory.filter(i => i.growerId === req.grower.id && i.postedQuantity > 0).map(i => {
+    const sold = Math.max(0, Math.min(i.postedQuantity, i.postedQuantity - (i.quantity || 0)));
+    return {
+      id: i.id, strain: i.strain, postedGrams: i.postedQuantity, soldGrams: sold,
+      soldPct: Math.round(sold / i.postedQuantity * 100),
+      hoursSinceAccepted: i.acceptedAt ? Math.round((now - Date.parse(i.acceptedAt)) / 3600000) : null,
+    };
+  }));
+});
+
+// Cold start: a store brings in its own list from a spreadsheet export. Only rows marked yes for marketing can be emailed.
+const emailLooksRight = e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+app.post('/api/v1/customers/import', requireAdmin, requirePerm('customers_edit'), (req, res) => {
+  const storeId = resolveStore(req) || defaultStoreId();
+  const rows = Array.isArray((req.body || {}).rows) ? req.body.rows : null;
+  if (!rows) return res.status(400).json({ error: 'Send the rows from the spreadsheet' });
+  if (rows.length > 2000) return res.status(400).json({ error: 'Import up to 2,000 rows at a time' });
+  const result = { created: 0, updated: 0, skipped: [] };
+  rows.forEach((row, i) => {
+    const r = row || {};
+    const name = String(r.name || '').trim().slice(0, 80);
+    const email = String(r.email || '').trim().toLowerCase().slice(0, 120);
+    const phone = String(r.phone || '').trim().slice(0, 30);
+    const strain = String(r.strain || '').trim().slice(0, 120);
+    const when = r.lastVisit ? Date.parse(r.lastVisit) : NaN;
+    const yes = ['yes', 'y', 'true', '1'].includes(String(r.marketing || '').trim().toLowerCase());
+    if (!name) return result.skipped.push({ row: i + 1, reason: 'No name' });
+    if (email && !emailLooksRight(email)) return result.skipped.push({ row: i + 1, reason: 'Email is not valid' });
+    if (!email && !phone) return result.skipped.push({ row: i + 1, reason: 'Needs an email or a phone' });
+    const existing = email ? customers.find(c => (c.storeId || defaultStoreId()) === storeId && c.email === email) : null;
+    if (existing) {
+      existing.pastPurchases = existing.pastPurchases || [];
+      if (strain && !existing.pastPurchases.includes(strain)) existing.pastPurchases.push(strain);
+      if (!Number.isNaN(when) && (!existing.lastVisit || when > Date.parse(existing.lastVisit))) existing.lastVisit = new Date(when).toISOString();
+      if (yes) existing.marketingOptIn = true;
+      result.updated++;
+    } else {
+      customers.push({
+        id: nextCustomerId++, name, email, phone, loyaltyPoints: 0,
+        lastVisit: Number.isNaN(when) ? null : new Date(when).toISOString(),
+        pastPurchases: strain ? [strain] : [], marketingOptIn: yes, storeId,
+      });
+      result.created++;
+    }
+  });
+  persist();
+  res.json(result);
+});
+
+// Exit-bag sign-up for a store. Marketing is off unless the person ticks it.
+const stayInTouchTries = createRateLimit({ max: 30, windowMs: 60 * 60 * 1000 });
+app.post('/api/public/stay-in-touch', (req, res) => {
+  if (!stayInTouchTries.allow(req.ip || 'local')) return res.status(429).json({ error: 'Too many sign-ups. Try again later.' });
+  const b = req.body || {};
+  const name = String(b.name || '').trim().slice(0, 80);
+  const email = String(b.email || '').trim().toLowerCase().slice(0, 120);
+  const sid = b.storeId === undefined || b.storeId === '' ? defaultStoreId() : Number(b.storeId);
+  if (!storeById(sid)) return res.status(400).json({ error: 'That store is not on Green Spot.' });
+  if (!name) return res.status(400).json({ error: 'Enter your name.' });
+  if (!emailLooksRight(email)) return res.status(400).json({ error: 'Enter a valid email.' });
+  const marketing = b.marketing === true;
+  const existing = customers.find(c => (c.storeId || defaultStoreId()) === sid && c.email === email);
+  if (existing) {
+    if (marketing) existing.marketingOptIn = true;
+  } else {
+    customers.push({ id: nextCustomerId++, name, email, phone: '', loyaltyPoints: 0, lastVisit: null, pastPurchases: [], marketingOptIn: marketing, storeId: sid });
+  }
+  persist();
+  res.json({ ok: true });
 });
 
 app.get('/api/note', (req, res) => {
@@ -2159,11 +2248,6 @@ function reachFor(storeId, strain, audience, people) {
 function sendWindowProblem(storeId) {
   if (isDemoMode() || process.env.QUIET_HOURS === 'off') return null;
   return inSendWindow(storeTz(storeId)) ? null : `Specials go out between ${SEND_FROM_HOUR} AM and ${SEND_UNTIL_HOUR - 12} PM store time. Try again in the morning.`;
-}
-// Tags are short labels a store puts on a lot. Up to eight, each under 40 characters, no duplicates.
-function parseTags(v) {
-  const list = Array.isArray(v) ? v : String(v || '').split(',');
-  return [...new Set(list.map(t => String(t || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40)).filter(Boolean))].slice(0, 8);
 }
 // The car a shopper types when they park. Optional; each part is trimmed and kept short.
 function parseVehicle(v) {

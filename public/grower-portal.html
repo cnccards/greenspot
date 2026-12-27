@@ -121,6 +121,9 @@
       <div id="oMsg" class="msg"></div>
       <h2 style="margin-top:22px">Your lots</h2>
       <div id="offersOut"></div>
+      <h2 style="margin-top:22px">How your lots are selling</h2>
+      <p class="hint">Totals only. Which shops sold them and who bought them stays private.</p>
+      <div id="soldOut"></div>
     </div>
 
     <div id="tab-specials" class="card hidden">
@@ -174,7 +177,7 @@ async function startSession(token, name) {
   sessionStorage.setItem(TOKEN_KEY, token);
   $('whoName').textContent = name || '';
   showSignedIn(true);
-  await Promise.all([loadListings(), loadRequests(), loadOffers(), loadSpecials(), loadStores()]);
+  await Promise.all([loadListings(), loadRequests(), loadOffers(), loadSellThrough(), loadSpecials(), loadStores()]);
 }
 
 // ---- Sign in and set up
@@ -306,6 +309,18 @@ async function loadProducts(storeId) {
 }
 
 // ---- Lots offered to stores
+async function loadSellThrough() {
+  const rows = await api('/api/grower/sell-through');
+  if (!rows.length) { $('soldOut').innerHTML = '<div class="empty">Nothing accepted yet. Sales show here once a shop accepts a lot.</div>'; return; }
+  $('soldOut').innerHTML = `<table><thead><tr><th>Strain</th><th>Posted</th><th>Sold</th><th>Since accepted</th></tr></thead><tbody>${rows.map(r => `
+    <tr>
+      <td>${esc(r.strain)}</td>
+      <td>${esc(r.postedGrams)} g</td>
+      <td><b>${esc(r.soldPct)}%</b> (${esc(r.soldGrams)} g)</td>
+      <td>${r.hoursSinceAccepted == null ? '—' : esc(r.hoursSinceAccepted) + ' h'}</td>
+    </tr>`).join('')}</tbody></table>`;
+}
+
 async function loadOffers() {
   const rows = await api('/api/grower/offers');
   if (!rows.length) { $('offersOut').innerHTML = '<div class="empty">No lots offered yet.</div>'; return; }
@@ -327,7 +342,7 @@ $('oAdd').onclick = async () => {
     } });
     ['oStrain', 'oGrams', 'oPrice'].forEach(id => $(id).value = '');
     say('oMsg', 'Sent. The store can accept it.', true);
-    await loadOffers();
+    await Promise.all([loadOffers(), loadSellThrough()]);
   } catch (e) { say('oMsg', e.message); }
 };
 

@@ -48,9 +48,9 @@ test('the server wires the send window into both special routes, with a test swi
 });
 
 test('lots keep their posted grams and tags, and tags are cleaned', () => {
-  assert.match(server, /postedQuantity: quantity, tags: parseTags\(b\.tags\)/);
-  assert.match(server, /\[\\u0000-\\u001f\]/);
-  assert.match(server, /\.slice\(0, 8\)/);
+  assert.match(server, /postedQuantity: quantity, tags: tagCheck\.tags/);
+  assert.match(read('lib/message-check.js'), /\[\\u0000-\\u001f\]/);
+  assert.match(read('lib/message-check.js'), /\.slice\(0, 8\)/);
 });
 
 test('a shopper can add an optional car when they park, and staff see it', () => {
