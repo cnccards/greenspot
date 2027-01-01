@@ -43,6 +43,7 @@ const { pruneExpired } = require('./lib/sessions');
 const { publicOrigin } = require('./lib/links');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
+const { buildRounds, loyaltyTier, quoteDelivery, suggestNext } = require('./lib/feature-rounds');
 const { checkDailySales } = require('./lib/shadow-check');
 const { validSpecial, menuSpecials, visibleListings } = require('./lib/marketplace');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
@@ -2220,7 +2221,7 @@ app.get('/api/v1/customers/:id(\\d+)/loyalty', requireAdmin, (req, res) => {
   const past = c.pastPurchases || [];
   const shelf = inventory.filter(mine);
   const onSale = shelf.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
-  res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2) });
+  res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2), tier: loyaltyTier(c.loyaltyPoints), next: suggestNext(c, shelf) });
 });
 app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   const mine = inMyStore(req);
@@ -2231,7 +2232,7 @@ app.get('/api/loyalty/:customer', requireAdmin, (req, res) => {
   const past = c ? c.pastPurchases : [];
   const shelf = inventory.filter(mine);
   const onSale = shelf.filter(i => past.includes(i.strain) && (i.notes || '').includes('special'));
-  res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2) });
+  res.json({ past, onSaleNow: onSale, recommendations: shelf.filter(i => !past.includes(i.strain)).slice(0, 2), tier: c ? loyaltyTier(c.loyaltyPoints) : null, next: c ? suggestNext(c, shelf) : null });
 });
 
 app.get('/api/segments', requireAdmin, requirePerm('customers_edit'), (req, res) => {
@@ -2457,6 +2458,16 @@ app.post('/api/v1/customers/merge', requireAdmin, requirePerm('customers_edit'),
   accounts.forEach(a => { if (a.customerId === removeId) a.customerId = keepId; });
   customers = customers.filter(c => c.id !== removeId);
   res.json({ preview: false, ...plan.summary, ordersMoved: ordersToMove });
+});
+
+app.put('/api/v1/customers/:id(\\d+)/note', requireAdmin, requirePerm('customers_edit'), (req, res) => {
+  const c = customers.find(x => x.id === Number(req.params.id));
+  if (!c || !inScope(req, c.storeId || defaultStoreId())) return res.status(404).json({ error: 'Customer not found' });
+  const note = String((req.body && req.body.note) || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  c.staffNote = note;
+  persist();
+  auditRecord('customer_note', { storeId: c.storeId || defaultStoreId(), by: who(req), summary: note ? `Note saved on ${c.name}` : `Note cleared on ${c.name}`, details: { customerId: c.id } });
+  res.json({ id: c.id, staffNote: c.staffNote });
 });
 
 // ========== REPORTS ==========
@@ -3772,6 +3783,37 @@ app.get('/api/v1/dashboard', requireAdmin, (req, res) => {
     scope: scopeStore(req) || 'all',
     dataNote: demo ? 'Showing sample data. Remove it in Settings once the POS is connected.' : null,
   });
+});
+
+app.get('/api/v1/store/rounds', requireAdmin, (req, res) => {
+  const lots = inventory.filter(i => inScope(req, i.storeId));
+  const scopedOrders = orders.filter(o => inScope(req, o.storeId || defaultStoreId())).map(o => ({
+    ...o,
+    day: dayOf(o.createdAt, storeTz(o.storeId)),
+  }));
+  const scopedCustomers = customers.filter(c => inScope(req, c.storeId || defaultStoreId()));
+  const sid = scopeStore(req);
+  const scopedStores = stores.filter(st => canSeeStore(req, st.id) && (!sid || st.id === sid));
+  const rounds = buildRounds({
+    lots,
+    orders: scopedOrders,
+    customers: scopedCustomers,
+    discounts: discounts.filter(d => !d.storeId || inScope(req, d.storeId)),
+    returns: saleReturns.filter(r => inScope(req, r.storeId)),
+    specials: growerSpecials.filter(s => inScope(req, s.storeId)),
+    wholesale: wholesaleRequests.filter(w => inScope(req, w.storeId)),
+    closes: cashCloses.filter(c => inScope(req, c.storeId)),
+    stores: scopedStores,
+    today: storeToday(sid ? storeTz(sid) : undefined),
+  });
+  const needs = rounds.filter(r => r.status !== 'clear');
+  res.json({ count: rounds.length, needs: needs.length, rounds });
+});
+
+app.post('/api/v1/delivery/quote', requireAdmin, requirePerm('sell'), (req, res) => {
+  const quote = quoteDelivery(req.body || {});
+  if (!quote.ok) return res.status(400).json({ error: quote.error });
+  res.json(quote);
 });
 
 // A bad or backwards date range would show an empty export that looks like a real zero, so reports refuse it.

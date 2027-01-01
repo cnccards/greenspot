@@ -330,6 +330,11 @@
             <ul class="list" id="attention"></ul>
           </div>
         </div>
+        <div class="card" id="roundsCard" style="margin-top:1rem;" hidden>
+          <div class="between"><h3>Floor checks</h3><span class="unit" id="roundsCount"></span></div>
+          <div class="hint">Thirty-five looks at stock, pickups, loyalty, labs and the drawer. Only the ones that need you are listed.</div>
+          <ul class="list" id="rounds"></ul>
+        </div>
         <div class="grid cols-2" style="margin-top:1rem;">
           <div class="card">
             <h3>Recent sales</h3>
@@ -1280,8 +1285,26 @@
     $('attention').innerHTML = d.attention.length
       ? d.attention.map(a => { const view = { pickups: 'pickup', low_stock: 'inventory', lab: 'inventory' }[a.kind]; const go_ = view ? ` class="item item-link" role="button" tabindex="0" onclick="go('${view}')" onkeydown="if(event.key==='Enter')go('${view}')"` : ' class="item"'; return `<li${go_}><span class="dot ${esc(a.severity)}"></span><div><div class="t">${esc(a.text)}</div><div class="s">${esc(a.kind.replace('_', ' '))}</div></div></li>`; }).join('')
       : '<li class="empty"><b>All clear</b>No low stock, lab holds or waiting pickups.</li>';
+    loadRounds();
     loadChartAndRecent();
     renderRoutines();
+  }
+
+  async function loadRounds() {
+    const box = $('roundsCard');
+    if (!box) return;
+    const r = await api('/api/v1/store/rounds' + scopeQ());
+    if (!r.ok) { box.hidden = true; return; }
+    const need = (r.data.rounds || []).filter(x => x.status !== 'clear');
+    const place = { delivery: 'pickup' };
+    $('roundsCount').textContent = need.length ? `${need.length} of ${r.data.count} need a look` : `All ${r.data.count} clear`;
+    $('rounds').innerHTML = need.length
+      ? need.slice(0, 8).map(x => {
+          const view = place[x.where] || x.where;
+          return `<li class="item item-link" role="button" tabindex="0" onclick="go('${esc(view)}')" onkeydown="if(event.key==='Enter')go('${esc(view)}')"><span class="dot ${x.status === 'act' ? 'high' : 'medium'}"></span><div><div class="t">${esc(x.title)}</div><div class="s">${esc(x.detail)}</div></div></li>`;
+        }).join('')
+      : '<li class="empty"><b>All clear</b>Nothing in the thirty-five checks needs you.</li>';
+    box.hidden = false;
   }
 
   async function loadChartAndRecent() {
