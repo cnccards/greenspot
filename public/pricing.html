@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Green Spot pricing</title>
+  <meta name="description" content="One monthly price per store. Every tool is included. The second store costs less. Payments and hardware are not in the price.">
+  <style>
+    :root { --bg: #0c1d15; --panel: #143026; --ink: #e8f5ec; --muted: #9dbfa9; --accent: #8ee36b; --line: #24503c; }
+    body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+    a { color: var(--accent); }
+    header, main { max-width: 760px; margin: 0 auto; padding: 1.2rem clamp(1rem, 4vw, 2rem); }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    .logo { color: inherit; font-weight: 800; text-decoration: none; }
+    h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.05; letter-spacing: -.03em; }
+    .muted { color: var(--muted); }
+    article { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; margin: .8rem 0; }
+    input { width: 6rem; padding: .45rem; font: inherit; }
+    button { background: var(--accent); color: #0f2b19; border: 0; border-radius: 999px; padding: .55rem 1rem; font-weight: 800; }
+    .big { font-size: 2rem; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="logo" href="/">Green Spot</a>
+    <a href="/request-demo.html">Book a walkthrough</a>
+  </header>
+  <main>
+    <p class="muted">List price. A signed store can be different.</p>
+    <h1>One price per store. Nothing else to turn on.</h1>
+    <p class="muted">The register, pickup, reports, loyalty, state rules, and the shadow trail are in the price. Staff logins are not counted. Card processing and hardware are not, so the store keeps its own processor.</p>
+    <article>
+      <p class="big">$299 <span style="font-size:1rem;font-weight:600;">a month for the first store</span></p>
+      <p>$249 a month for each store after that. Pay for a year up front and the bill is 10% less.</p>
+      <label>Stores <input id="n" type="number" min="1" max="200" value="1"></label>
+      <label><input id="annual" type="checkbox"> Pay yearly</label>
+      <div><button type="button" id="go">Show the bill</button></div>
+      <p id="out" class="muted"></p>
+    </article>
+    <article>
+      <h2>Why it is one line</h2>
+      <p class="muted">Other cannabis registers often bill by the register, then add the menu, loyalty, and delivery as extras, or they will not publish a price at all. A store should see the whole bill before the first call. Adding a location here is one line on the setup list, not a new contract.</p>
+    </article>
+  </main>
+  <script>
+    document.getElementById('go').onclick = async () => {
+      const n = document.getElementById('n').value;
+      const annual = document.getElementById('annual').checked ? '1' : '0';
+      const r = await fetch('/api/v1/pricing?stores=' + encodeURIComponent(n) + '&annual=' + annual);
+      const d = await r.json();
+      const out = document.getElementById('out');
+      if (!r.ok) { out.textContent = d.error || 'Could not price that.'; return; }
+      const money = v => '$' + Number(v).toLocaleString();
+      out.textContent = annual === '1'
+        ? `${d.stores} store${d.stores === 1 ? '' : 's'}: ${money(d.year)} for the year (${money(d.monthly)} a month before the 10% year discount).`
+        : `${d.stores} store${d.stores === 1 ? '' : 's'}: ${money(d.monthly)} a month, ${money(d.year)} if you stay a year and pay monthly.`;
+    };
+  </script>
+</body>
+</html>

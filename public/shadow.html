@@ -26,6 +26,16 @@
   <p id="msg" class="muted"></p>
 
   <section class="card">
+    <h2>Their file link</h2>
+    <p class="muted">Paste the https link to the sales file their register already shares. A published spreadsheet exported as CSV works. This is not a login to their system, and it does not change their register. The trail starts at 14 days if one is not already running.</p>
+    <input id="url" type="url" placeholder="https://…" style="width:100%;box-sizing:border-box;padding:.55rem;border:1px solid #c5d4cb;border-radius:8px;">
+    <p class="muted">Minutes to fix one flagged line, and what that hour costs them. The report shows this math. It is not a fine.</p>
+    <label>Minutes <input id="minutes" type="number" min="1" max="60" value="4" style="width:6rem;padding:.4rem;"></label>
+    <label>Hourly cost $ <input id="hourly" type="number" min="0" max="500" value="28" style="width:6rem;padding:.4rem;"></label>
+    <div><button type="button" id="pull">Pull the file and open the trail</button></div>
+  </section>
+
+  <section class="card">
     <h2>Start</h2>
     <p class="muted" id="trailState">No trail yet.</p>
     <button type="button" id="week">Start 7 days</button>
@@ -44,6 +54,10 @@
     <ul id="helps"></ul>
     <textarea id="text" readonly></textarea>
     <button type="button" id="copy" class="ghost">Copy the brief</button>
+  </section>
+  <section class="card">
+    <h2>Dollar report</h2>
+    <p class="muted" id="roi"></p>
   </section>
 </main>
 <script>
@@ -95,7 +109,22 @@
     try { await navigator.clipboard.writeText(text); msg.textContent = 'Brief copied.'; }
     catch (e) { msg.textContent = 'Select the brief and copy it.'; }
   };
-  load();
+  async function showReport() {
+    const q = `minutesEach=${encodeURIComponent(document.getElementById('minutes').value)}&hourlyCost=${encodeURIComponent(document.getElementById('hourly').value)}`;
+    const r = await api('/api/v1/shadow/trail/report?' + q);
+    const box = document.getElementById('roi');
+    if (!r.ok) { box.textContent = r.data.error || ''; return; }
+    const y = r.data.report;
+    if (!y.ready) { box.textContent = 'The dollar report waits until the trail is ready to show. The brief above is only progress.'; return; }
+    const money = n => '$' + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    box.textContent = `${y.formula} Flagged work plus the tax gap comes to ${money(y.year.quantified)} a year. List price is ${money(y.year.software)}. The difference is ${money(y.year.compared)}. ${y.exposureNote}`;
+  }
+  document.getElementById('pull').onclick = async () => {
+    const r = await api('/api/v1/shadow/link', { method: 'POST', body: JSON.stringify({ url: document.getElementById('url').value.trim(), days: 14, minutesEach: Number(document.getElementById('minutes').value), hourlyCost: Number(document.getElementById('hourly').value) }) });
+    msg.textContent = r.ok ? 'File pulled. Their register was not changed.' : (r.data.error || 'Could not pull that link.');
+    if (r.ok) { await load(); showReport(); }
+  };
+  load().then(showReport);
 </script>
 </body>
 </html>

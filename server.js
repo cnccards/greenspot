@@ -1,5 +1,6 @@
 require('dotenv').config();
 const fs = require('fs');
+const dns = require('dns').promises;
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
@@ -47,6 +48,8 @@ const { buildRounds, loyaltyTier, quoteDelivery, suggestNext } = require('./lib/
 const { passwordProblem, policyProblem, planStoreBatch, publicSessions, launchChecks } = require('./lib/enterprise');
 const { checkDailySales } = require('./lib/shadow-check');
 const { openTrail, trailBrief } = require('./lib/shadow-trail');
+const { linkProblem, privateAddress, quantify } = require('./lib/shadow-link');
+const { quote, INCLUDED, NOT_INCLUDED } = require('./lib/pricing');
 const { validSpecial, menuSpecials, visibleListings } = require('./lib/marketplace');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
 const { charge } = require('./lib/pay');
@@ -4024,26 +4027,50 @@ app.put('/api/v1/stores/:id(\\d+)/tracking', requireAdmin, requirePerm('stores_m
 
 // Sales history from the store's old system. Read-only: it is used for the side-by-side check and never sent to the state.
 // Daily shadow check: the store's sales from its CURRENT system, run through OUR rules. Changes nothing live.
-app.post('/api/v1/shadow/daily', requireAdmin, requirePerm('stores_manage'), (req, res) => {
-  const sid = resolveStore(req);
-  if (!sid) return res.status(400).json({ error: 'Choose which store this file is for' });
+function recordShadowFile(sid, csv, by) {
+  const result = salesFromCsv(csv);
+  if (result.error) return { error: result.error };
   const st = storeById(sid);
-  const result = salesFromCsv((req.body || {}).csv);
-  if (result.error) return res.status(400).json({ error: result.error });
   const lots = inventory.filter(i => i.storeId === sid && !i.demo);
   const check = checkDailySales(result.rows, { lots, confirmed: st && st.rulesConfirmed ? st.rulesConfirmed : null });
   const uploadedAt = new Date().toISOString();
   for (const d of check.days) {
     shadowDays = shadowDays.filter(x => !(x.storeId === sid && x.day === d.day));
-    shadowDays.push({ storeId: sid, day: d.day, uploadedAt, uploadedBy: who(req), totals: d.totals, wouldBlock: d.wouldBlock, needsReview: d.needsReview, items: d.items });
-    auditRecord('shadow_check', { storeId: sid, by: who(req), summary: `Daily check ${d.day}: ${d.totals.sales} sale(s), ${d.wouldBlock} would be blocked, ${d.needsReview} to review`, details: { day: d.day, sales: d.totals.sales, wouldBlock: d.wouldBlock, needsReview: d.needsReview } });
+    shadowDays.push({ storeId: sid, day: d.day, uploadedAt, uploadedBy: by, totals: d.totals, wouldBlock: d.wouldBlock, needsReview: d.needsReview, items: d.items });
+    auditRecord('shadow_check', { storeId: sid, by, summary: `Daily check ${d.day}: ${d.totals.sales} sale(s), ${d.wouldBlock} would be blocked, ${d.needsReview} to review`, details: { day: d.day, sales: d.totals.sales, wouldBlock: d.wouldBlock, needsReview: d.needsReview } });
   }
+  return { days: check.days.map(({ items, ...rest }) => rest), problemCount: result.problems.length, note: check.note };
+}
+
+async function readSalesLink(raw) {
+  const problem = linkProblem(raw);
+  if (problem) return { error: problem };
+  const url = new URL(String(raw).trim());
+  let looked;
+  try { looked = await dns.lookup(url.hostname, { all: true }); }
+  catch (e) { return { error: 'That link could not be found.' }; }
+  if (!looked.length || looked.some(a => privateAddress(a.address))) return { error: 'That link points at a private address.' };
+  let res;
+  try {
+    res = await fetch(url.href, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { Accept: 'text/csv,text/plain;q=0.9,*/*;q=0.1' } });
+  } catch (e) {
+    return { error: 'The link did not answer in time.' };
+  }
+  if (res.status >= 300 && res.status < 400) return { error: 'The link redirects. Paste the direct file link.' };
+  if (!res.ok) return { error: 'The link did not return the file.' };
+  const text = await res.text();
+  if (text.length > 2000000) return { error: 'The file is over 2 MB. Export a shorter range.' };
+  if (/^\s*</.test(text)) return { error: 'That link returned a web page, not a sales file.' };
+  return { csv: text };
+}
+
+app.post('/api/v1/shadow/daily', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this file is for' });
+  const saved = recordShadowFile(sid, (req.body || {}).csv, who(req));
+  if (saved.error) return res.status(400).json({ error: saved.error });
   persist();
-  res.json({
-    days: check.days.map(({ items, ...rest }) => rest),
-    problemCount: result.problems.length,
-    note: check.note,
-  });
+  res.json(saved);
 });
 
 app.get('/api/v1/shadow/daily', requireAdmin, requirePerm('reports_view'), (req, res) => {
@@ -4057,6 +4084,55 @@ app.get('/api/v1/shadow/trail', requireAdmin, requirePerm('reports_view'), (req,
   if (!sid) return res.status(400).json({ error: 'Choose which store this trail is for' });
   const trail = shadowTrails.find(t => t.storeId === sid) || null;
   res.json({ trail });
+});
+
+app.post('/api/v1/shadow/link', requireAdmin, requirePerm('stores_manage'), asyncRoute(async (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this file is for' });
+  const file = await readSalesLink((req.body || {}).url);
+  if (file.error) return res.status(400).json({ error: file.error });
+  const body = req.body || {};
+  let trail = shadowTrails.find(t => t.storeId === sid);
+  if (!trail) {
+    const opened = openTrail(body.days || 14, storeToday(storeTz(sid)));
+    if (opened.error) return res.status(400).json({ error: opened.error });
+    trail = { storeId: sid, ...opened, startedAt: new Date().toISOString(), startedBy: who(req), sourceUrl: String(body.url).trim() };
+    shadowTrails.push(trail);
+    auditRecord('shadow_trail', { storeId: sid, by: who(req), summary: `Shadow trail started from a link: ${trail.days} days`, details: { days: trail.days, endsOn: trail.endsOn } });
+  } else {
+    trail.sourceUrl = String(body.url).trim();
+  }
+  const saved = recordShadowFile(sid, file.csv, who(req));
+  if (saved.error) return res.status(400).json({ error: saved.error });
+  persist();
+  const uploads = shadowDays.filter(d => d.storeId === sid);
+  const report = quantify({ trail, uploads, today: storeToday(storeTz(sid)), minutesEach: body.minutesEach, hourlyCost: body.hourlyCost, stores: stores.filter(s => canSeeStore(req, s.id)).length || 1 });
+  res.json({ trail, imported: saved, report });
+}));
+
+app.get('/api/v1/shadow/trail/report', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this trail is for' });
+  const trail = shadowTrails.find(t => t.storeId === sid);
+  if (!trail) return res.status(404).json({ error: 'Start a trail from their file link first' });
+  const report = quantify({
+    trail,
+    uploads: shadowDays.filter(d => d.storeId === sid),
+    today: storeToday(storeTz(sid)),
+    minutesEach: req.query.minutesEach,
+    hourlyCost: req.query.hourlyCost,
+    stores: Math.max(1, stores.filter(s => canSeeStore(req, s.id)).length),
+  });
+  if (report.error) return res.status(400).json({ error: report.error });
+  const brief = trailBrief({ trail, uploads: shadowDays.filter(d => d.storeId === sid), today: storeToday(storeTz(sid)) });
+  res.json({ store: (storeById(sid) || {}).name || null, brief, report });
+});
+
+app.get('/api/v1/pricing', (req, res) => {
+  const annual = req.query.annual === '1' || req.query.annual === 'true';
+  const out = quote(Number(req.query.stores || 1), { annual });
+  if (out.error) return res.status(400).json({ error: out.error });
+  res.json({ ...out, included: INCLUDED, notIncluded: NOT_INCLUDED });
 });
 
 app.put('/api/v1/shadow/trail', requireAdmin, requirePerm('stores_manage'), (req, res) => {

@@ -133,11 +133,24 @@
   // Step 2: stores. Add as many as the dispensary has. Each store has its own state and rules.
   function renderStores() {
     const list = stores.map(s => `<div class="check"><div><b>${esc(s.name)}</b> <span class="muted">${esc(s.state || 'no state')}</span></div></div>`).join('') || '<p class="muted">No stores yet.</p>';
-    $('stepBody').innerHTML = `<h2>Stores</h2><p class="muted">Add each location. A store's state sets its rules, so add the state for every store.</p>
+    $('stepBody').innerHTML = `<h2>Stores</h2><p class="muted">One store per line: name, state. Up to 25. A blocked state adds none of them. You can still add one store under the list.</p>
       ${list}
+      <label>Stores to add together</label>
+      <textarea id="batchLines" rows="4" placeholder="Harbor North, MI&#10;Harbor South, MI"></textarea>
+      <div class="row" style="margin-top:.6rem;"><button class="ghost" id="addBatch" type="button">Add these stores</button></div>
       <div class="grid2" style="margin-top:.6rem;"><div><label>Store name</label><input id="newName" maxlength="80"></div>
       <div><label>State (two letters)</label><input id="newState" maxlength="2" style="text-transform:uppercase"></div></div>
-      <div class="row" style="margin-top:.6rem;"><button class="ghost" id="addStore">Add store</button></div>`;
+      <div class="row" style="margin-top:.6rem;"><button class="ghost" id="addStore" type="button">Add one store</button></div>`;
+    $('addBatch').onclick = async () => {
+      const rows = $('batchLines').value.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+        const [name, state, ...rest] = line.split(',');
+        return { name: (name || '').trim(), state: (state || '').trim().toUpperCase(), address: rest.join(',').trim() };
+      });
+      const r = await call('/api/v1/stores/batch', { method: 'POST', body: JSON.stringify({ stores: rows }) });
+      if (!r.ok) { say(errText(r)); return; }
+      say('');
+      await loadState(); renderStores();
+    };
     $('addStore').onclick = async () => {
       const r = await call('/api/v1/stores', { method: 'POST', body: JSON.stringify({ name: $('newName').value.trim(), state: $('newState').value.trim().toUpperCase() }) });
       if (!r.ok) { say(errText(r)); return; }
