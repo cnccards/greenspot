@@ -56,4 +56,7 @@ This is a prototype. Real production use requires Metrc/BioTrack integration, li
 - Request ID middleware for better debugging
 - Error responses now include requestId
 
-More rounds of improvements planned. See branch improvements-round1.
+## Dutchie Closer Work
+See `docs/DUTCHIE_ROADMAP.md` for the 35-feature plan to close the gap with Dutchie.
+New modules: `lib/loyalty.js` (points earn/redeem), `lib/allotment.js` (purchase limits).
+Work continues on the `dutchie-closer` branch.
