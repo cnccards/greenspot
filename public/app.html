@@ -2936,35 +2936,43 @@
       document.body.prepend(b);
     }
   }
-  // Demo tour: a short walk through the screens in the order a buyer cares about. Demo copy only.
+  // Demo tour: the order a buyer cares about. Each stop says what to say and what to click.
   const DEMO_STOPS = [
-    { view: 'overview', title: 'Start here', text: 'The overview shows today at a glance: sales, who is waiting for pickup, and anything that needs a look.' },
-    { view: 'pickup', title: 'Online pickup', text: 'Customers order ahead and choose a parking spot. Staff check the ID, hand the order over, and take the planned payment.' },
-    { view: 'register', title: 'Walk-in sale', text: 'Tap products to add them. Scan the ID, then take cash, a card, or a split. Discounts apply on their own. Edibles sell by the package and are checked against the milligram limit.' },
-    { view: 'cash', title: 'End of day', text: 'Count the drawer with the float left in it. Green Spot shows what the drawer should hold and the deposit to take to the bank.' },
-    { view: 'inventory', title: 'Stock and lab results', text: 'Every lot has its lab result. A lot that has not passed cannot be sold, and low stock is flagged before it runs out. Edibles are counted in packages.' },
-    { view: 'reports', title: 'Owner numbers', text: 'Sales, payment mix, top products, and busy times for any range. Preview the weekly email, or ask the store a question in plain words.' },
-    { view: 'compliance', title: 'Records you can trust', text: 'Every sale, return, and change is written to a record that cannot be edited without showing. Inspectors can download it.' },
+    { view: 'overview', title: 'Today, before you click anything', say: 'This is the store’s morning: sales so far, who is waiting, and what needs a look.', show: 'Point at waiting pickups, then open one.' },
+    { view: 'pickup', title: 'The spot, then the ID', say: 'Nothing leaves until the ID is checked. Curbside stays “not parked” until they tap a spot.', show: 'Open the waiting order. Check the ID. Take the planned split.' },
+    { view: 'register', title: 'The counter, and what it refuses', say: 'Under 21, over the visit limit, and over the edible milligram limit are refused before the sale is taken.', show: 'Sell one package of gummies. Then try a sale the limit should stop.' },
+    { view: 'discounts', title: 'The deal applies itself', say: 'Staff do not type a code. If the cart qualifies, the sample deal is already on.', show: 'Show one live deal, then go back to the register if they want to see it apply.' },
+    { view: 'loyalty', title: 'The same customer, the next visit', say: 'Points sit on the customer, not in a separate app the budtender has to open.', show: 'Open one customer’s points. Don’t invent a balance if the screen is empty.' },
+    { view: 'customers', title: 'One person, not two records', say: 'The same shopper should not exist twice. A merge keeps the history on one record.', show: 'Open a customer. If they ask, say duplicates can be merged.' },
+    { view: 'inventory', title: 'No sale from a lot that has not passed', say: 'Pending and failed lots cannot be rung up. A failed lot names its lab result when you try.', show: 'Show a passed lot and a failed or waiting one.' },
+    { view: 'reports', title: 'Numbers after the return', say: 'Net revenue is after returns, so it matches the drawer. Don’t quote a fixed dollar figure. It moves with the sample day.', show: 'Show the payment mix and one product line.' },
+    { view: 'compliance', title: 'The record links to the one before it', say: 'An edit breaks the chain. The owner can download the file for an inspector.', show: 'Scroll the chain. Offer the download if they ask about leaving with their data.' },
+    { view: 'cash', title: 'What to take to the bank', say: 'The float stays in the drawer. Read the deposit off the screen. A $200 float is the sample.', show: 'Enter a count, or show the expected cash if you are not counting live.' },
+    { view: 'insights', title: 'Ask the store a question', say: 'The owner can ask in plain words, and preview the weekly summary before anyone is emailed.', show: 'Ask one short question, or open the weekly preview. Nothing is emailed from the demo.' }
   ];
   function startDemoTour() {
-    if (document.getElementById('demoTour')) return; // one tour at a time
+    if (document.getElementById('demoTour')) return;
     let i = 0;
     const box = document.createElement('div');
     box.id = 'demoTour';
     box.setAttribute('role', 'region');
     box.setAttribute('aria-label', 'Demo tour');
-    box.style.cssText = 'position:fixed;right:16px;bottom:16px;width:min(340px,calc(100vw - 32px));background:#0d2118;color:#e8f5e9;border-radius:14px;padding:1rem 1.1rem;box-shadow:0 12px 30px rgba(0,0,0,.3);z-index:60;font-size:.92rem;';
-    const btn = 'border:1px solid #6fbf8e;background:transparent;color:#e8f5e9;border-radius:10px;padding:.45rem .8rem;font-weight:600;cursor:pointer;';
+    box.style.cssText = 'position:fixed;right:16px;bottom:16px;width:min(420px,calc(100vw - 24px));background:#102018;color:#f3f7ee;border-radius:18px;padding:1rem 1.05rem 0.9rem;box-shadow:0 18px 50px rgba(0,0,0,.35);z-index:60;font:500 15px/1.45 Outfit,system-ui,sans-serif;';
     const go = view => { const a = document.querySelector('.nav a[data-view="' + view + '"]'); if (a) a.click(); };
     function show() {
       const s = DEMO_STOPS[i];
-      box.innerHTML = `<div style="font-size:.72rem;letter-spacing:.08em;color:#9fd3b3;">DEMO TOUR · ${i + 1} OF ${DEMO_STOPS.length}</div>
-        <div style="font-weight:700;font-size:1.05rem;margin:.25rem 0 .35rem;">${s.title}</div>
-        <div style="line-height:1.45;color:#d6ece0;">${s.text}</div>
-        <div style="display:flex;gap:.5rem;margin-top:.85rem;justify-content:space-between;align-items:center;">
-          <button id="tourBack" style="${btn}${i === 0 ? 'opacity:.35;cursor:default;' : ''}" ${i === 0 ? 'disabled' : ''}>Back</button>
-          <button id="tourClose" style="background:none;border:0;color:#9fd3b3;cursor:pointer;">Close tour</button>
-          <button id="tourNext" style="${btn}background:#c6f36b;color:#0d2118;border-color:#c6f36b;">${i === DEMO_STOPS.length - 1 ? 'Done' : 'Next'}</button>
+      const dots = DEMO_STOPS.map((_, n) => `<span style="width:7px;height:7px;border-radius:99px;background:${n === i ? '#d7f26a' : 'rgba(255,255,255,.25)'};display:inline-block;"></span>`).join('');
+      box.innerHTML = `<div style="display:flex;justify-content:space-between;gap:.5rem;align-items:center;font-size:.72rem;letter-spacing:.08em;color:#b7d7c4;">DEMO TOUR · ${i + 1} OF ${DEMO_STOPS.length}<span style="display:flex;gap:4px;">${dots}</span></div>
+        <div style="font-weight:700;font-size:1.15rem;margin:.35rem 0 .45rem;letter-spacing:-.02em;">${s.title}</div>
+        <div style="font-size:.72rem;letter-spacing:.08em;color:#d7f26a;margin-bottom:.2rem;">SAY</div>
+        <div style="color:#e7f2ea;">${s.say}</div>
+        <div style="font-size:.72rem;letter-spacing:.08em;color:#d7f26a;margin:.65rem 0 .2rem;">SHOW</div>
+        <div style="color:#d5e6db;">${s.show}</div>
+        <div style="display:flex;gap:.45rem;margin-top:.9rem;align-items:center;">
+          <button id="tourBack" style="border:1px solid #6fbf8e;background:transparent;color:#e8f5e9;border-radius:10px;padding:.5rem .75rem;font-weight:700;cursor:pointer;" ${i === 0 ? 'disabled' : ''}>Back</button>
+          <button id="tourClose" style="background:none;border:0;color:#9fd3b3;cursor:pointer;font-weight:650;">Close tour</button>
+          <span style="flex:1"></span>
+          <button id="tourNext" style="border:0;background:#d7f26a;color:#14210a;border-radius:10px;padding:.5rem .85rem;font-weight:800;cursor:pointer;">${i === DEMO_STOPS.length - 1 ? 'Done' : 'Next screen'}</button>
         </div>`;
       go(s.view);
     }
@@ -2978,8 +2986,8 @@
       const reopen = document.createElement('button');
       reopen.id = 'tourReopen';
       reopen.textContent = 'Demo tour';
-      reopen.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:60;background:#0d2118;color:#e8f5e9;border:0;border-radius:999px;padding:.55rem .9rem;font-weight:600;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:pointer;';
-      reopen.onclick = () => { reopen.remove(); i = 0; document.body.appendChild(box); show(); };
+      reopen.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:60;background:#102018;color:#f3f7ee;border:0;border-radius:999px;padding:.6rem 1rem;font-weight:700;box-shadow:0 10px 24px rgba(0,0,0,.28);cursor:pointer;';
+      reopen.onclick = () => { reopen.remove(); document.body.appendChild(box); show(); };
       document.body.appendChild(reopen);
     }
     document.body.appendChild(box);

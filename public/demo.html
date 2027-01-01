@@ -3,169 +3,480 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Green Spot demo · sample store</title>
+<title>Green Spot · customer show</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,520;9..144,640&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --green: #24503c; --ink: #1d2b24; --muted: #5d6b63; --bg: #f5f6f3; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  .wrap { max-width: 880px; margin: 0 auto; padding: 1.5rem; }
-  h1 { font-size: 1.7rem; margin: .2rem 0 .3rem; }
-  .sub { color: var(--muted); margin: 0 0 1.2rem; }
-  .fake { display: inline-block; background: #fff3c4; color: #6b5300; border-radius: 999px; padding: .3rem .8rem; font-weight: 700; font-size: .9rem; margin-bottom: .8rem; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .9rem; }
-  .card { background: #fff; border-radius: 16px; padding: 1.1rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); display: flex; flex-direction: column; gap: .5rem; }
-  .card h2 { font-size: 1.1rem; margin: 0; }
-  .card p { margin: 0; color: var(--muted); font-size: .95rem; line-height: 1.4; }
-  .btn { background: var(--green); color: #fff; border: 0; border-radius: 12px; padding: .75rem 1rem; font-weight: 700; font-size: 1rem; cursor: pointer; margin-top: auto; }
-  .btn[disabled] { opacity: .5; cursor: default; }
-  .btn.alt { background: #fff; color: var(--green); border: 2px solid var(--green); }
-  .foot { margin-top: 1.4rem; color: var(--muted); font-size: .9rem; }
-  .err { color: #b42318; margin-top: .8rem; font-weight: 700; }
-  .script { background: #fff; border-radius: 16px; padding: 1.1rem 1.3rem; margin-top: 1.2rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-  .script h2 { font-size: 1.1rem; margin: 0 0 .5rem; }
-  .script ol { margin: 0; padding-left: 1.2rem; color: var(--ink); line-height: 1.6; }
-  .script li span { color: var(--muted); }
-  .hero-cta { display: flex; flex-wrap: wrap; gap: .6rem; margin: .4rem 0 1.4rem; }
-  .btn.big { margin-top: 0; padding: .9rem 1.3rem; text-decoration: none; display: inline-block; }
-  a.btn { text-decoration: none; }
-  .why { background: #fff; border-radius: 16px; padding: 1.2rem 1.4rem; margin-top: 1.2rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-  .why h2 { font-size: 1.15rem; margin: 0 0 .6rem; }
-  .why ul { margin: 0; padding-left: 1.2rem; line-height: 1.6; }
-  .why li b { color: var(--green); }
-  .notyet { background: #fbf8ef; border: 1px solid #eadfb8; border-radius: 16px; padding: 1rem 1.3rem; margin-top: 1.2rem; font-size: .95rem; color: #5b4a12; }
-  .notyet h2 { font-size: 1rem; margin: 0 0 .4rem; color: #5b4a12; }
-  .notyet ul { margin: 0; padding-left: 1.2rem; line-height: 1.55; }
-  .closing { margin-top: 1.4rem; text-align: center; }
-  .closing p { color: var(--muted); margin: 0 0 .6rem; }
-  .alt-link { background: none; border: 0; color: var(--green); font-weight: 700; cursor: pointer; padding: 0; font-size: .95rem; }
+  :root {
+    --ink: #122018;
+    --muted: #5d6b63;
+    --green: #14382a;
+    --leaf: #d7f26a;
+    --paper: #f3efe6;
+    --card: #fffcf6;
+    --line: #e3dccf;
+    --warn: #8a5a10;
+    --bad: #9b2c1a;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    font-family: Outfit, system-ui, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(900px 420px at 100% -10%, #e7f3c8 0%, transparent 55%),
+      radial-gradient(700px 380px at -10% 20%, #efe4cc 0%, transparent 50%),
+      var(--paper);
+  }
+  button, a { font-family: inherit; }
+  .shell { max-width: 1180px; margin: 0 auto; padding: 1.1rem 1.1rem 6.5rem; }
+  header.top {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding: .2rem 0 1rem;
+  }
+  .brand { display: flex; align-items: center; gap: .7rem; text-decoration: none; color: inherit; }
+  .mark {
+    width: 36px; height: 36px; border-radius: 10px; background: #0d1a12;
+    display: grid; place-items: center;
+  }
+  .mark svg { width: 22px; height: 22px; }
+  .brand b { display: block; font-weight: 700; letter-spacing: -.02em; }
+  .brand span { display: block; color: var(--muted); font-size: .82rem; }
+  .top-actions { display: flex; gap: .45rem; flex-wrap: wrap; justify-content: flex-end; }
+  .ghost, .solid {
+    border-radius: 999px; padding: .55rem .9rem; font-weight: 650; font-size: .9rem;
+    text-decoration: none; cursor: pointer; border: 1.5px solid var(--green); background: transparent; color: var(--green);
+  }
+  .solid { background: var(--green); color: #f4f7ef; }
+  .ghost:hover, .solid:hover { filter: brightness(1.05); }
+  .layout { display: grid; grid-template-columns: 280px 1fr; gap: 1rem; align-items: start; }
+  .rail, .stage {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+  }
+  .rail { padding: .7rem; position: sticky; top: .6rem; }
+  .rail h2 {
+    margin: .4rem .55rem .55rem; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700;
+  }
+  .stop {
+    width: 100%; text-align: left; border: 0; background: transparent; border-radius: 14px;
+    padding: .65rem .6rem; display: grid; grid-template-columns: 28px 1fr; gap: .45rem; cursor: pointer; color: inherit;
+  }
+  .stop:hover { background: #f6f2e8; }
+  .stop.on { background: var(--green); color: #f3f7ee; }
+  .stop .n {
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    font-size: .78rem; font-weight: 700; background: #efe8da; color: var(--green);
+  }
+  .stop.on .n { background: var(--leaf); color: #14210a; }
+  .stop.done .n { background: #14382a; color: var(--leaf); }
+  .stop.on.done .n { background: var(--leaf); color: #14210a; }
+  .stop b { display: block; font-size: .92rem; font-weight: 650; }
+  .stop em { display: block; font-style: normal; font-size: .75rem; opacity: .72; margin-top: .05rem; }
+  .progress {
+    margin: .35rem .55rem .7rem; height: 6px; background: #efe8da; border-radius: 99px; overflow: hidden;
+  }
+  .progress i { display: block; height: 100%; background: var(--green); width: 0; border-radius: 99px; }
+  .stage { padding: 1.35rem 1.45rem 1.2rem; min-height: 560px; }
+  .kicker {
+    display: inline-flex; align-items: center; gap: .45rem;
+    background: #f4f0c8; color: #5c4810; font-weight: 700; font-size: .75rem;
+    letter-spacing: .08em; text-transform: uppercase; border-radius: 999px; padding: .28rem .65rem;
+  }
+  h1 {
+    font-family: Fraunces, Georgia, serif; font-weight: 560; letter-spacing: -.03em;
+    font-size: clamp(2rem, 4vw, 3.05rem); line-height: 1.05; margin: .7rem 0 .45rem;
+  }
+  .lead { font-size: 1.05rem; line-height: 1.5; color: #314038; margin: 0 0 1.1rem; max-width: 62ch; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .panel { border: 1px solid var(--line); border-radius: 16px; padding: .95rem 1rem 1rem; background: #fff; }
+  .panel h3 { margin: 0 0 .45rem; font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .say { font-family: Fraunces, Georgia, serif; font-size: 1.18rem; line-height: 1.35; margin: 0; }
+  .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .45rem; }
+  .checks label { display: flex; gap: .55rem; align-items: flex-start; cursor: pointer; line-height: 1.35; font-size: .95rem; }
+  .checks input { margin-top: .2rem; accent-color: var(--green); width: 16px; height: 16px; }
+  .notice {
+    margin-top: .85rem; font-size: .9rem; color: var(--warn); background: #fbf6e8; border-radius: 12px; padding: .65rem .8rem;
+  }
+  .dock {
+    position: sticky; bottom: .7rem; margin-top: 1rem;
+    display: flex; gap: .5rem; flex-wrap: wrap; align-items: center;
+    background: rgba(255,252,246,.92); backdrop-filter: blur(8px);
+    border: 1px solid var(--line); border-radius: 16px; padding: .55rem;
+  }
+  .dock .grow { flex: 1; }
+  .btn {
+    border: 0; border-radius: 12px; padding: .8rem 1rem; font-weight: 700; font-size: .98rem; cursor: pointer;
+    background: var(--green); color: #f6f8f2;
+  }
+  .btn.alt { background: #fff; color: var(--green); border: 1.5px solid var(--green); }
+  .btn[disabled] { opacity: .45; cursor: default; }
+  .hint { color: var(--muted); font-size: .82rem; padding: 0 .35rem; }
+  .ask { margin-top: 1rem; }
+  .ask summary { cursor: pointer; font-weight: 700; color: var(--green); }
+  .ask ul { margin: .5rem 0 0; padding-left: 1.1rem; color: #3d4a43; line-height: 1.5; }
+  #err { color: var(--bad); font-weight: 700; min-height: 1.2rem; margin: .4rem 0 0; }
+  .reset {
+    background: none; border: 0; color: var(--muted); font-weight: 650; cursor: pointer; padding: .2rem 0; font-size: .88rem;
+  }
+  .reset:hover { color: var(--green); }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    .rail { position: static; }
+    .rail ol { display: flex; gap: .35rem; overflow: auto; padding-bottom: .2rem; }
+    .stop { min-width: 210px; }
+    .cols { grid-template-columns: 1fr; }
+    .shell { padding-bottom: 7rem; }
+  }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <span class="fake">Sample data only</span>
-  <h1>One system for the counter, the pickup queue, the cash drawer and the state records</h1>
-  <p class="sub">Green Spot runs a Michigan dispensary from one login. This is the real product on a sample store: fake stock, fake customers, fake card approvals. Nothing is charged, emailed, or sent to the state.</p>
-  <div class="hero-cta">
-    <a class="btn big" href="/demo-live.html">Run the automatic demo (about 1 minute)</a>
-    <a class="btn alt big" href="/request-demo.html">Book a walkthrough for my store</a>
-    <a class="btn alt big" href="/compare.html">See how it compares</a>
-    <a class="btn alt big" href="/embed.html">Embed the menu on my site</a>
-  </div>
-  <p class="sub" style="margin-top:-.4rem;">New here? Open the store app and follow the <b>Demo tour</b> in the corner. It walks you through each screen in about six minutes.</p>
-  <div class="proof" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem;margin:1rem 0;">
-    <div class="card"><b style="font-size:1.4rem;">30 checks</b><p style="margin:.2rem 0 0;">run in order on every automatic demo, from sign-in to the owner report.</p></div>
-    <div class="card"><b style="font-size:1.4rem;">3 refusals</b><p style="margin:.2rem 0 0;">the system says no to an under-21 sale, an over-limit visit, and an edible sale over the milligram limit.</p></div>
-    <div class="card"><b style="font-size:1.4rem;">1 record chain</b><p style="margin:.2rem 0 0;">every sale, return and change is linked to the one before it, and the chain is checked at the end.</p></div>
-    <div class="card"><b style="font-size:1.4rem;">Store-only data</b><p style="margin:.2rem 0 0;">each store sees only its own sales, stock, customers and records.</p></div>
-  </div>
-  <div class="grid">
-    <div class="card">
-      <h2>Shop as a customer</h2>
-      <p>Browse the menu, add to the cart, choose pickup, plan how to pay, tap "I'm on my way," tap their parking spot, and see when the order is ready.</p>
-      <button class="btn" data-open="/order.html">Open the shop</button>
+<div class="shell">
+  <header class="top">
+    <a class="brand" href="/demo.html">
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 512 512"><circle cx="256" cy="256" r="150" fill="none" stroke="#c8f169" stroke-width="56"/><rect x="300" y="236" width="110" height="40" fill="#c8f169"/></svg>
+      </span>
+      <span><b>Green Spot</b><span>Customer show · sample store</span></span>
+    </a>
+    <div class="top-actions">
+      <a class="ghost" href="/demo-live.html">Run the automatic demo</a>
+      <a class="solid" href="/request-demo.html">Book a walkthrough</a>
     </div>
-    <div class="card">
-      <h2>Run the store</h2>
-      <p>The pickup queue, the register with split payments, returns and card refunds, lots waiting on lab results, and store hours.</p>
-      <button class="btn" data-open="/app.html">Open the store app</button>
-    </div>
-    <div class="card">
-      <h2>Owner numbers</h2>
-      <p>Sales, net revenue after returns, payment mix, and the compliance log. Same store app, owner view.</p>
-      <button class="btn" data-open="/app.html">Open the owner view</button>
-    </div>
-    <div class="card">
-      <h2>Growers</h2>
-      <p>A grower posts a lot, sees whether the store accepted it, sees the lab result, and offers specials the store can accept.</p>
-      <button class="btn" data-open="/grower-portal.html">Open the grower portal</button>
-    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="rail">
+      <h2>The show</h2>
+      <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+      <ol id="rail" style="list-style:none;margin:0;padding:0;"></ol>
+      <p style="margin:.6rem .5rem .2rem;"><button class="reset" id="restart" type="button">Start over with fresh sample sessions</button></p>
+    </aside>
+
+    <main class="stage" id="stage"></main>
   </div>
-  <div class="script">
-    <h2>Show it in this order (about 6 minutes)</h2>
-    <ol>
-      <li>Shop as a customer: <span>add product, pick pickup, plan the payment (cash plus card), tap "I'm on my way," then their parking spot.</span></li>
-      <li>Run the store: <span>open the pickup queue, check the ID, mark ready, and fulfil with the split payment.</span></li>
-      <li>Counter: <span>sell a package of gummies, show a sale over the edible milligram limit refused, then void a sale and watch the stock come back.</span></li>
-      <li>Returns: <span>return one line on the register and refund it to the card.</span></li>
-      <li>Owner numbers: <span>net revenue after the return, payment mix, and the compliance log.</span></li>
-      <li>Grower portal: <span>post a lot, then show the lab result moving from waiting to passed.</span></li>
-      <li>End of day: <span>count the drawer with a $200 float and see the deposit to take to the bank.</span></li>
-      <li>Two stores: <span>a second store's login sees none of this store's orders or customers.</span></li>
-    </ol>
-    <p style="margin:.8rem 0 0; color:var(--muted); font-size:.9rem;">Made a mess while showing it? <button class="alt-link" id="restart">Start over with fresh sample sessions</button></p>
-  </div>
-  <div class="why">
-    <h2>Why Michigan stores switch</h2>
-    <ul>
-      <li><b>Limits enforced online:</b> 2.5 oz per order and 15 g of concentrate, checked before a sale is taken.</li>
-      <li><b>Edibles by the package:</b> a milligram limit per transaction that the store confirms with the state. Until it is confirmed, edibles cannot be sold.</li>
-      <li><b>Tax right at checkout:</b> 16.6% in total, the 10% excise plus the 6% sales tax, on every sale.</li>
-      <li><b>Age 21 and over at every handover:</b> the ID is scanned before any order is given out.</li>
-      <li><b>No sale from a lot that has not passed the lab.</b> A failed or pending lot cannot be rung up or listed.</li>
-      <li><b>Each store sees only its own data.</b> A second store's login cannot see the first store's orders or customers.</li>
-      <li><b>Records you can hand to an inspector:</b> every change is kept in a log that shows if it was edited, and you can download the whole file.</li>
-    </ul>
-  </div>
-  <div class="notyet">
-    <h2>What we don't claim yet</h2>
-    <ul>
-      <li>Sales are not yet sent to the state's tracking system. That connection is built and waits for the state's sandbox test.</li>
-      <li>There is no long-term uptime history yet. The status page counts from the last restart.</li>
-      <li>We have no customer reviews yet. We are looking for pilot stores.</li>
-      <li>Medical sales and their tax rate are for each store and the state to confirm.</li>
-    </ul>
-  </div>
-  <div class="closing">
-    <p>Want to see it on your own numbers? We set up one Michigan store together and show the side-by-side check.</p>
-    <a class="btn big" href="/request-demo.html">Book a walkthrough</a>
-  </div>
-  <div class="foot">
-    Want the whole story run for you, step by step? <a href="/demo-live.html" style="color:var(--green);font-weight:700;">Run the automatic demo</a>. &nbsp;·&nbsp; <a href="/demo/leave" style="color:var(--muted);">Leave the demo</a>
-  </div>
-  <div id="err" class="err"></div>
 </div>
+
 <script>
-  // Each button signs the visitor in as the fake owner, shopper and grower, then opens the page. The sessions are fetched once per visit.
-  let sessions = null;
-  async function ensureSessions() {
-    if (sessions) return sessions;
-    const r = await fetch('/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
-    if (!r.ok) throw new Error('The demo could not sign in.');
-    sessions = await r.json();
-    sessionStorage.setItem('gsAdminToken', sessions.staffToken);
-    sessionStorage.setItem('gsCustomerToken', sessions.shopperToken);
-    if (sessions.growerToken) sessionStorage.setItem('gsGrowerToken', sessions.growerToken);
-    return sessions;
+const STOPS = [
+  {
+    id: 'shop',
+    min: '2 min',
+    title: 'The customer orders ahead',
+    where: 'Online shop',
+    open: '/order.html',
+    openLabel: 'Open the shop',
+    lead: 'This is the screen a customer uses before they ever reach the door. They pick product, plan how they will pay, and tell the store they are on the way.',
+    say: 'They confirm they are 21 or over, choose pickup, and plan cash plus card. When they park, they tap their spot. Two orders never share one spot.',
+    show: [
+      'Add a product and choose pickup',
+      'Plan the payment as cash plus card',
+      'Tap “I’m on my way,” then a parking spot',
+      'Point out the ready state when the store marks it'
+    ]
+  },
+  {
+    id: 'queue',
+    min: '2 min',
+    title: 'Staff run the spot',
+    where: 'Pickup queue',
+    open: '/app.html#pickup',
+    openLabel: 'Open the pickup queue',
+    lead: 'The order lands on the queue with a first name and how long until the booked time, or how many minutes late. Nothing is handed over until the ID is checked.',
+    say: 'A curbside order says “Not parked yet” until they tap a spot. Staff scan the ID, then walk it out and take the planned split: cash first, then the card with tax.',
+    show: [
+      'Open the order that is waiting',
+      'Check the ID before anything leaves the store',
+      'Mark it ready, then “They’re here”',
+      'Take the planned split payment'
+    ]
+  },
+  {
+    id: 'register',
+    min: '2 min',
+    title: 'The counter, and the sales it refuses',
+    where: 'Register',
+    open: '/app.html#register',
+    openLabel: 'Open the register',
+    lead: 'Walk-in sales are rung here. The interesting part is what the register will not do.',
+    say: 'It will not sell to an ID that shows under 21. It will not let one visit go over the state limit. Edibles sell by the package, and a sale over the milligram limit is refused.',
+    show: [
+      'Sell one package of gummies and show the receipt counts packages',
+      'Try a sale over the edible milligram limit and read the refusal',
+      'Mention the under-21 and over-limit refusals the automatic demo proves every run'
+    ],
+    note: 'The milligram figure in the sample store is a demo limit. Say that out loud. The real number is one the store confirms with the state.'
+  },
+  {
+    id: 'returns',
+    min: '1 min',
+    title: 'Returns, voids, and stock that comes back',
+    where: 'Register',
+    open: '/app.html#register',
+    openLabel: 'Open the register',
+    lead: 'Money and stock stay tied together. A return refunds the card. A void puts the package back on the shelf.',
+    say: 'The approval code stays on the return. If the store cannot fill an online order, the stock goes back and the reason is logged. A manager or the owner approves voids and returns. A cashier can sell, and is refused those.',
+    show: [
+      'Return one line and refund it to the card',
+      'Void a sale made today and watch the count return',
+      'If they ask about roles: a cashier cannot open the state records or void'
+    ]
+  },
+  {
+    id: 'deals',
+    min: '1 min',
+    title: 'Deals and loyalty, without a code to type',
+    where: 'Deals and loyalty',
+    open: '/app.html#deals',
+    openLabel: 'Open deals',
+    lead: 'The sample deals apply at the register on their own: 2 for $60 flower, and a free pre-roll with a 7 gram order. Points accrue on a regular customer’s counter sale.',
+    say: 'Staff do not have to remember the special. If the cart qualifies, it applies. Loyalty is the same customer, the same visit, not a separate program they have to look up.',
+    show: [
+      'Show a deal that is already on',
+      'Open Loyalty and show points on a customer',
+      'Open Discounts only if they ask how a rule is written'
+    ]
+  },
+  {
+    id: 'stock',
+    min: '1 min',
+    title: 'Stock that cannot be sold until the lab passes',
+    where: 'Inventory',
+    open: '/app.html#inventory',
+    openLabel: 'Open inventory',
+    lead: 'Every lot carries its lab result. Pending and failed lots cannot be rung up or listed. Low stock is flagged before the shelf is empty.',
+    say: 'Lemon Cherry Gelato failed its lab test in the sample store. Ask them to try to sell it. The register refuses it and names the lab result.',
+    show: [
+      'Show a passed lot next to one that is waiting or failed',
+      'Try to sell the failed lot and read the refusal',
+      'Point at a low-stock flag if one is on screen'
+    ]
+  },
+  {
+    id: 'grower',
+    min: '1 min',
+    title: 'The grower posts the lot',
+    where: 'Grower portal',
+    open: '/grower-portal.html',
+    openLabel: 'Open the grower portal',
+    lead: 'A grower posts what they have. The store does not have to take it. Until the lab result is a pass, it is not for sale.',
+    say: 'The grower sees whether the store accepted the lot, sees the lab result, and can offer a special the store can accept or ignore.',
+    show: [
+      'Post or open a lot',
+      'Show the lab result moving from waiting to passed',
+      'Show a special the store has not been forced to take'
+    ]
+  },
+  {
+    id: 'owner',
+    min: '2 min',
+    title: 'The owner’s numbers, after returns',
+    where: 'Reports and records',
+    open: '/app.html#reports',
+    openLabel: 'Open owner numbers',
+    lead: 'Net revenue is after returns, so the screen matches the drawer. The same login opens the record chain.',
+    say: 'Do not quote a fixed dollar figure. The number moves with the sample day. What matters is that the return is already netted out, and every sale, return, and change links to the record before it. An edit breaks the chain.',
+    show: [
+      'Show net revenue and the payment mix',
+      'Open Compliance and show the linked records',
+      'Say they can download the whole file for an inspector'
+    ]
+  },
+  {
+    id: 'drawer',
+    min: '1 min',
+    title: 'Count the drawer',
+    where: 'End of day',
+    open: '/app.html#cash',
+    openLabel: 'Open the drawer count',
+    lead: 'The float stays in the drawer. Green Spot says what the drawer should hold and what to take to the bank.',
+    say: 'Count it with a $200 float. Read the deposit off the screen. It is set by today’s sample sales, so do not memorize a number.',
+    show: [
+      'Enter the count against a $200 float',
+      'Read the deposit out loud',
+      'If the count is off, show the variance instead of hiding it'
+    ]
+  },
+  {
+    id: 'proof',
+    min: '1 min',
+    title: 'Let the product run the day',
+    where: 'Automatic demo',
+    open: '/demo-live.html',
+    openLabel: 'Run the automatic demo',
+    lead: 'If you would rather not click every screen, the product runs the whole story itself: sign-in, the order, the refusals, the return, the second store, and the record check.',
+    say: 'Each line is a real step against sample data. Nothing is charged, emailed, or sent to the state. A second store’s login sees none of this store’s orders or customers.',
+    show: [
+      'Run it once and leave the checklist on screen',
+      'Point at the three refusals: under 21, over the visit limit, over the edible limit',
+      'Point at the record chain check at the end'
+    ]
   }
-  document.getElementById('restart').addEventListener('click', async () => {
-    const btn = document.getElementById('restart');
-    btn.disabled = true;
-    document.getElementById('err').textContent = 'Resetting the sample store...';
-    try {
-      const r = await fetch('/demo/reset', { method: 'POST' });
-      if (!r.ok) throw new Error('The reset did not finish. Try again in a moment.');
-      sessions = null;
-      ['gsAdminToken', 'gsCustomerToken', 'gsGrowerToken'].forEach(k => sessionStorage.removeItem(k));
-      document.getElementById('err').textContent = 'Fresh sample store is ready. Sign in again to start.';
-      setTimeout(() => { location.href = '/demo-login.html'; }, 800);
-    } catch (e) {
-      document.getElementById('err').textContent = e.message;
-    } finally {
-      btn.disabled = false;
-    }
-  });
-  document.querySelectorAll('[data-open]').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const target = btn.getAttribute('data-open');
-      btn.disabled = true;
-      try {
-        await ensureSessions();
-        location.href = target;
-      } catch (e) {
-        document.getElementById('err').textContent = e.message;
-        btn.disabled = false;
-      }
-    });
-  });
+];
+
+const KEY = 'gsShowProgress';
+let progress = {};
+try { progress = JSON.parse(sessionStorage.getItem(KEY) || '{}'); } catch (e) { progress = {}; }
+let index = Number.isInteger(progress.index) ? progress.index : 0;
+if (index < 0 || index >= STOPS.length) index = 0;
+
+function save() {
+  progress.index = index;
+  sessionStorage.setItem(KEY, JSON.stringify(progress));
+}
+function checksFor(id) {
+  return progress[id] || [];
+}
+function setCheck(id, i, on) {
+  const arr = checksFor(id).slice();
+  arr[i] = on;
+  progress[id] = arr;
+  save();
+}
+
+const rail = document.getElementById('rail');
+const stage = document.getElementById('stage');
+const bar = document.getElementById('bar');
+
+function doneCount() {
+  return STOPS.filter(s => (progress[s.id] || []).filter(Boolean).length >= s.show.length).length;
+}
+
+function renderRail() {
+  rail.innerHTML = STOPS.map((s, i) => {
+    const done = (progress[s.id] || []).filter(Boolean).length >= s.show.length;
+    return `<li><button type="button" class="stop${i === index ? ' on' : ''}${done ? ' done' : ''}" data-i="${i}">
+      <span class="n">${done ? '✓' : i + 1}</span>
+      <span><b>${s.title}</b><em>${s.where} · ${s.min}</em></span>
+    </button></li>`;
+  }).join('');
+  bar.style.width = Math.round((doneCount() / STOPS.length) * 100) + '%';
+}
+
+function renderStage() {
+  const s = STOPS[index];
+  const ticks = checksFor(s.id);
+  const all = s.show.every((_, i) => ticks[i]);
+  stage.innerHTML = `
+    <span class="kicker">Stop ${index + 1} of ${STOPS.length} · ${s.where}</span>
+    <h1>${s.title}</h1>
+    <p class="lead">${s.lead}</p>
+    <div class="cols">
+      <section class="panel">
+        <h3>Say this</h3>
+        <p class="say">${s.say}</p>
+      </section>
+      <section class="panel">
+        <h3>Show this before you move on</h3>
+        <ul class="checks">
+          ${s.show.map((line, i) => `<li><label><input type="checkbox" data-c="${i}" ${ticks[i] ? 'checked' : ''}> <span>${line}</span></label></li>`).join('')}
+        </ul>
+      </section>
+    </div>
+    ${s.note ? `<p class="notice">${s.note}</p>` : ''}
+    <div class="dock">
+      <button class="btn alt" type="button" id="prev" ${index === 0 ? 'disabled' : ''}>Back</button>
+      <button class="btn" type="button" data-open="${s.open}">${s.openLabel}</button>
+      <button class="btn alt" type="button" id="next" ${!all ? 'disabled' : ''}>${index === STOPS.length - 1 ? 'Show complete' : 'Next stop'}</button>
+      <span class="hint grow">${all ? 'This stop is shown.' : 'Check each item, or skip if the room needs to move on.'}</span>
+      ${all ? '' : '<button class="reset" type="button" id="skip">Skip this stop</button>'}
+    </div>
+    <p id="err"></p>
+    <details class="ask">
+      <summary>If they ask something we do not do yet</summary>
+      <ul>
+        <li>Sales are not yet sent to the state’s tracking system. The connection is built and waits for the state’s sandbox test.</li>
+        <li>The status page counts from the last restart. There is no long uptime history yet.</li>
+        <li>There are no customer reviews yet. We are looking for a pilot store.</li>
+        <li>Medical sales and their tax rate are for each store and the state to confirm.</li>
+        <li>Each store sees only its own sales, stock, customers, and records.</li>
+      </ul>
+    </details>
+    <p class="hint" style="margin-top:.8rem;">Sample data only. Nothing is charged, emailed, or sent to the state.
+      <a href="/compare.html" style="color:var(--green);font-weight:700;">See how it compares</a>
+      · <a href="/embed.html" style="color:var(--green);font-weight:700;">Embed the menu</a>
+      · <a href="/demo/leave" style="color:var(--muted);">Leave the demo</a>
+    </p>`;
+}
+
+function render() { renderRail(); renderStage(); save(); }
+
+rail.addEventListener('click', e => {
+  const btn = e.target.closest('[data-i]');
+  if (!btn) return;
+  index = Number(btn.getAttribute('data-i'));
+  render();
+});
+
+stage.addEventListener('change', e => {
+  if (!e.target.matches('[data-c]')) return;
+  setCheck(STOPS[index].id, Number(e.target.getAttribute('data-c')), e.target.checked);
+  render();
+});
+
+stage.addEventListener('click', async e => {
+  if (e.target.id === 'prev' && index > 0) { index--; render(); }
+  if (e.target.id === 'next') {
+    if (index < STOPS.length - 1) { index++; render(); }
+    else stage.querySelector('#err').textContent = 'That’s the show. Offer a pilot on their own store, or run the automatic demo if you have not.';
+  }
+  if (e.target.id === 'skip' && index < STOPS.length - 1) { index++; render(); }
+  const open = e.target.closest('[data-open]');
+  if (!open) return;
+  open.disabled = true;
+  try {
+    await ensureSessions();
+    location.href = open.getAttribute('data-open');
+  } catch (err) {
+    stage.querySelector('#err').textContent = err.message;
+    open.disabled = false;
+  }
+});
+
+document.getElementById('restart').addEventListener('click', async () => {
+  const btn = document.getElementById('restart');
+  btn.disabled = true;
+  const err = stage.querySelector('#err');
+  if (err) err.textContent = 'Resetting the sample store...';
+  try {
+    const r = await fetch('/demo/reset', { method: 'POST' });
+    if (!r.ok) throw new Error('The reset did not finish. Try again in a moment.');
+    sessions = null;
+    progress = { index: 0 };
+    index = 0;
+    sessionStorage.removeItem(KEY);
+    ['gsAdminToken', 'gsCustomerToken', 'gsGrowerToken'].forEach(k => sessionStorage.removeItem(k));
+    render();
+    stage.querySelector('#err').textContent = 'Fresh sample store is ready.';
+  } catch (e) {
+    if (stage.querySelector('#err')) stage.querySelector('#err').textContent = e.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.matches('input, textarea')) return;
+  if (e.key === 'ArrowRight' && index < STOPS.length - 1) { index++; render(); }
+  if (e.key === 'ArrowLeft' && index > 0) { index--; render(); }
+});
+
+let sessions = null;
+async function ensureSessions() {
+  if (sessions) return sessions;
+  const r = await fetch('/api/demo/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+  if (!r.ok) throw new Error('The demo could not sign in.');
+  sessions = await r.json();
+  sessionStorage.setItem('gsAdminToken', sessions.staffToken);
+  sessionStorage.setItem('gsCustomerToken', sessions.shopperToken);
+  if (sessions.growerToken) sessionStorage.setItem('gsGrowerToken', sessions.growerToken);
+  return sessions;
+}
+
+render();
 </script>
 </body>
 </html>

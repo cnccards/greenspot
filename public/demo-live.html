@@ -3,68 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Green Spot demo · live run</title>
+<title>Green Spot · the product runs the day</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560&family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --green: #24503c; --ink: #1d2b24; --muted: #5d6b63; --bg: #f5f6f3; }
-  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
-  .wrap { max-width: 760px; margin: 0 auto; padding: 1.5rem; }
-  h1 { font-size: 1.5rem; margin: .2rem 0 .3rem; }
-  .sub { color: var(--muted); margin: 0 0 1rem; }
-  .btn { background: var(--green); color: #fff; border: 0; border-radius: 12px; padding: .8rem 1.2rem; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  :root { --ink:#122018; --muted:#5d6b63; --green:#14382a; --leaf:#d7f26a; --paper:#f3efe6; --line:#e3dccf; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Outfit, system-ui, sans-serif; background: var(--paper); color: var(--ink); }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 1.2rem 1.1rem 3rem; }
+  a.link { color: var(--green); font-weight: 700; text-decoration: none; }
+  h1 { font-family: Fraunces, Georgia, serif; font-weight: 560; letter-spacing: -.03em; font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.08; margin: .4rem 0 .4rem; }
+  .sub { color: var(--muted); margin: 0 0 1rem; line-height: 1.45; }
+  .covers, .step, .result { background: #fffcf6; border: 1px solid var(--line); border-radius: 16px; }
+  .covers { padding: 1rem 1.15rem; margin: 1rem 0; }
+  .covers h2 { font-size: .78rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+  .covers ul { margin: 0; padding-left: 1.1rem; line-height: 1.55; }
+  .btn { background: var(--green); color: #f6f8f2; border: 0; border-radius: 12px; padding: .85rem 1.15rem; font-weight: 700; font-size: 1rem; cursor: pointer; }
   .btn[disabled] { opacity: .5; cursor: default; }
-  .link { color: var(--green); }
-  .step { display: flex; gap: .8rem; background: #fff; border-radius: 12px; padding: .75rem .9rem; margin: .5rem 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
-  .mark { font-weight: 800; width: 1.4rem; text-align: center; }
+  .step { display: flex; gap: .75rem; padding: .7rem .85rem; margin: .4rem 0; }
+  .mark { font-weight: 800; width: 1.3rem; text-align: center; }
   .ok .mark { color: var(--green); }
-  .bad .mark { color: #b42318; }
+  .bad .mark { color: #9b2c1a; }
   .name { font-weight: 700; }
-  .detail { color: var(--muted); font-size: .95rem; margin-top: .15rem; }
-  .summary { margin-top: 1rem; font-weight: 700; }
-  .note { color: var(--muted); font-size: .9rem; margin-top: 1rem; }
-  .covers { background: #fff; border-radius: 14px; padding: .9rem 1.1rem; margin: 1rem 0; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
-  .covers h2 { font-size: 1rem; margin: 0 0 .4rem; }
-  .covers ul { margin: 0; padding-left: 1.2rem; line-height: 1.6; color: var(--ink); }
-  .result { background: #e8f3ec; border: 1px solid #b9d9c4; border-radius: 14px; padding: 1rem 1.1rem; margin-top: 1rem; }
-  .result h2 { font-size: 1.1rem; margin: 0 0 .3rem; color: var(--green); }
-  .result p { margin: 0; color: var(--ink); }
-  .open { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
-  .open button { background: #fff; color: var(--green); border: 2px solid var(--green); border-radius: 10px; padding: .55rem .9rem; font-weight: 700; cursor: pointer; }
-  .btn.alt { background: #fff; color: var(--green); border: 2px solid var(--green); }
-  .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  .detail { color: var(--muted); font-size: .92rem; margin-top: .12rem; }
+  .result { background: #eef6df; border-color: #c9dead; padding: 1rem 1.1rem; margin-top: 1rem; }
+  .result h2 { margin: 0 0 .3rem; font-family: Fraunces, Georgia, serif; font-weight: 560; color: var(--green); }
+  .result p { margin: 0; }
+  .open { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .8rem; }
+  .open button { background: #fff; color: var(--green); border: 1.5px solid var(--green); border-radius: 999px; padding: .5rem .85rem; font-weight: 700; cursor: pointer; }
+  .note { color: var(--muted); font-size: .88rem; margin-top: 1rem; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <p><a class="link" href="/demo.html">&larr; Back to the demo</a></p>
-  <h1>Live run of the sample store</h1>
-  <p class="sub">Each line below is a real step the product just ran against sample data. Nothing is charged, and no email or state report is sent.</p>
+  <p><a class="link" href="/demo.html">&larr; Back to the show</a></p>
+  <h1>Let the product run the day</h1>
+  <p class="sub">Each line is a real step against sample data. Nothing is charged, emailed, or sent to the state. Leave this list up while you talk.</p>
   <div class="covers" id="covers">
     <h2>What this run covers</h2>
     <ul>
       <li>A grower posts a lot, the store accepts it, and the lab result comes back passed</li>
-      <li>A customer creates an account, confirms age 21 or over, and orders for pickup</li>
-      <li>Staff hand the order over with an ID check and a split payment</li>
-      <li>A return refunds part of a sale, and the owner's numbers net it out</li>
-      <li>The drawer is counted at end of day with a float, and the deposit is shown</li>
-      <li>A second store's login is checked: it cannot see this store's data</li>
-      <li>A cashier login can sell, but is refused the state records and voids, which need a manager or the owner</li>
-      <li>The state record is checked: every entry links back in order, so an edit would show</li>
-      <li>A customer under 21 is refused at the counter, and a sale over the per-visit limit is refused</li>
-      <li>Edibles sell by the package, with a milligram limit: a sale over it is refused</li>
-      <li>A counter sale is voided, and its stock goes back on the shelf</li>
-      <li>A lot that failed its lab test cannot be sold</li>
-      <li>The owner's report lists sales by product, edibles included</li>
+      <li>A customer orders for pickup. Staff check the ID and take a split payment</li>
+      <li>A return refunds the card. The owner’s numbers net it out</li>
+      <li>The drawer is counted with a float, and the deposit is shown</li>
+      <li>A second store’s login cannot see this store’s orders or customers</li>
+      <li>A cashier can sell, and is refused the state records and voids</li>
+      <li>Under 21, over the visit limit, and over the edible limit are all refused</li>
+      <li>A void puts stock back. A failed lab lot cannot be sold</li>
+      <li>The record chain is checked: every entry links to the one before it</li>
     </ul>
   </div>
-  <div class="row"><button class="btn" id="runBtn" onclick="runDemo()">Run the demo</button></div>
+  <button class="btn" id="runBtn" onclick="runDemo()">Run the day</button>
   <div id="steps"></div>
   <div id="result"></div>
-  <div id="summary" class="summary"></div>
-  <p class="note">The sample store resets when the demo server restarts. Run it again any time to start a fresh story.</p>
+  <div id="summary" class="summary" style="margin-top:.8rem;font-weight:700;"></div>
+  <p class="note">Sample data only. Run it again any time. Between customer meetings, start over from the show page so the stock list stays clean.</p>
 </div>
 <script>
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  // Each screen button signs the visitor in as the sample owner, shopper or grower first, like the demo page does.
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;' }[c]));
   let sessions = null;
   async function ensureSessions() {
     if (sessions) return sessions;
@@ -83,7 +79,7 @@
   async function runDemo() {
     const btn = document.getElementById('runBtn');
     btn.disabled = true;
-    btn.textContent = 'Running the steps...';
+    btn.textContent = 'Running the day...';
     document.getElementById('covers').hidden = true;
     document.getElementById('result').innerHTML = '';
     document.getElementById('steps').innerHTML = '';
@@ -102,20 +98,19 @@
       document.getElementById('result').innerHTML = `
         <div class="result">
           <h2>${body.ok ? 'All ' + passed + ' steps passed' : passed + ' of ' + steps.length + ' steps passed'}</h2>
-          <p>${esc(net)}${net ? '.' : ''} Open any screen below to look at the same sample data, already signed in.</p>
+          <p>${esc(net)}${net ? '. ' : ''}Open a screen to look at the same sample data, already signed in.</p>
           <div class="open">
-            <button onclick="openScreen('/app.html')">Store app</button>
+            <button onclick="openScreen('/app.html#pickup')">Pickup queue</button>
+            <button onclick="openScreen('/app.html#reports')">Owner numbers</button>
             <button onclick="openScreen('/order.html')">Shop</button>
             <button onclick="openScreen('/grower-portal.html')">Grower portal</button>
-            <button onclick="openScreen('/app.html#reports')">Owner numbers</button>
           </div>
         </div>`;
-      document.getElementById('summary').textContent = '';
     } catch (e) {
       document.getElementById('summary').textContent = 'The run could not reach the demo server. Check the server is running.';
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Run the demo again';
+      btn.textContent = 'Run the day again';
       if (!document.getElementById('steps').innerHTML) document.getElementById('covers').hidden = false;
     }
   }
