@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shadow trail | Green Spot</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f4f7f5; color: #14201a; }
+    main { max-width: 760px; margin: 0 auto; padding: 1.2rem; }
+    h1 { font-size: 1.5rem; margin: 0 0 .3rem; }
+    h2 { font-size: 1.05rem; margin: 0 0 .4rem; }
+    .card { background: #fff; border-radius: 14px; padding: 1rem; margin: .8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .muted { color: #5d7266; }
+    button { border: 0; background: #1f6b47; color: #fff; border-radius: 10px; padding: .55rem .9rem; font: inherit; cursor: pointer; margin-right: .4rem; }
+    button.ghost { background: #e7eee9; color: #14201a; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 11rem; font: inherit; padding: .7rem; border: 1px solid #c5d4cb; border-radius: 10px; }
+    li { margin: .45rem 0; }
+    .ready { color: #1f6b47; font-weight: 700; }
+    .wait { color: #8a5a00; font-weight: 700; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Shadow trail</h1>
+  <p class="muted">Their register stays on. Each day, upload that day’s sales. After a week or two, this page is the brief you leave behind. It only says what Green Spot would have done. <a href="/app.html">Staff sign-in</a> · <a href="/switch.html">Full switch tools</a></p>
+  <p id="msg" class="muted"></p>
+
+  <section class="card">
+    <h2>Start</h2>
+    <p class="muted" id="trailState">No trail yet.</p>
+    <button type="button" id="week">Start 7 days</button>
+    <button type="button" id="two" class="ghost">Start 14 days</button>
+  </section>
+
+  <section class="card">
+    <h2>Today’s file from their register</h2>
+    <p class="muted">CSV with date, SKU, grams, and total. Optional: “ID checked” and “medical”. Nothing here changes their sales.</p>
+    <input type="file" id="file" accept=".csv,text/csv">
+    <button type="button" id="upload">Check this file</button>
+  </section>
+
+  <section class="card">
+    <h2 id="briefTitle">Brief</h2>
+    <ul id="helps"></ul>
+    <textarea id="text" readonly></textarea>
+    <button type="button" id="copy" class="ghost">Copy the brief</button>
+  </section>
+</main>
+<script>
+  const token = sessionStorage.getItem('gsAdminToken') || '';
+  const msg = document.getElementById('msg');
+  const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token };
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;' }[c]));
+  async function api(path, opts) {
+    const res = await fetch(path, { headers, ...opts });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+  async function load() {
+    if (!token) { msg.textContent = 'Sign in on the staff app in this tab first.'; return; }
+    const trail = await api('/api/v1/shadow/trail');
+    if (!trail.ok) { msg.textContent = trail.data.error || 'This login cannot open the trail.'; return; }
+    document.getElementById('trailState').textContent = trail.data.trail
+      ? `${trail.data.trail.days} days, ${trail.data.trail.startedOn} through ${trail.data.trail.endsOn}.`
+      : 'No trail yet. Start one before you upload a day.';
+    const brief = await api('/api/v1/shadow/trail/brief');
+    const title = document.getElementById('briefTitle');
+    if (!brief.ok) { title.textContent = 'Brief'; title.className = ''; document.getElementById('text').value = brief.data.error || ''; document.getElementById('helps').innerHTML = ''; return; }
+    title.textContent = brief.data.status === 'ready' ? 'Ready to show' : (brief.data.status === 'short' ? 'Not enough days' : 'In progress');
+    title.className = brief.data.status === 'ready' ? 'ready' : 'wait';
+    document.getElementById('helps').innerHTML = (brief.data.helps || []).map(h => `<li><b>${esc(h.title)}</b> · ${h.count}<br><span class="muted">${esc(h.say)}</span></li>`).join('') || '<li class="muted">No gap to point at yet.</li>';
+    if (brief.data.missing && brief.data.missing.length) document.getElementById('helps').innerHTML += `<li>Missing files: ${esc(brief.data.missing.join(', '))}</li>`;
+    document.getElementById('text').value = brief.data.text || '';
+  }
+  async function start(days) {
+    let r = await api('/api/v1/shadow/trail', { method: 'PUT', body: JSON.stringify({ days }) });
+    if (r.status === 409 && confirm('This store already has a trail. Start a new one? The old daily files stay.')) {
+      r = await api('/api/v1/shadow/trail', { method: 'PUT', body: JSON.stringify({ days, replace: true }) });
+    }
+    msg.textContent = r.ok ? 'Trail started. Their register stays on.' : (r.data.error || 'Could not start.');
+    if (r.ok) load();
+  }
+  document.getElementById('week').onclick = () => start(7);
+  document.getElementById('two').onclick = () => start(14);
+  document.getElementById('upload').onclick = async () => {
+    const f = document.getElementById('file').files[0];
+    if (!f) { msg.textContent = 'Choose the day’s file first.'; return; }
+    const csv = await f.text();
+    const r = await api('/api/v1/shadow/daily', { method: 'POST', body: JSON.stringify({ csv }) });
+    msg.textContent = r.ok ? `Checked ${r.data.days.length} day(s). ${r.data.note || ''}` : (r.data.error || 'Could not check the file.');
+    if (r.ok) load();
+  };
+  document.getElementById('copy').onclick = async () => {
+    const text = document.getElementById('text').value;
+    try { await navigator.clipboard.writeText(text); msg.textContent = 'Brief copied.'; }
+    catch (e) { msg.textContent = 'Select the brief and copy it.'; }
+  };
+  load();
+</script>
+</body>
+</html>

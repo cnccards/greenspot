@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shadow your register for a week | Green Spot</title>
+  <meta name="description" content="Keep your current register. For 7 or 14 days, Green Spot checks each day’s sales and shows where it would have stepped in.">
+  <style>
+    :root { --bg: #0c1d15; --panel: #143026; --ink: #e8f5ec; --muted: #9dbfa9; --accent: #8ee36b; --line: #24503c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+    a { color: var(--accent); }
+    header, main { max-width: 820px; margin: 0 auto; padding: 1.2rem clamp(1rem, 4vw, 2rem); }
+    header { display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+    .logo { color: inherit; font-weight: 800; text-decoration: none; }
+    h1 { font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.05; letter-spacing: -.03em; margin: .3rem 0 .7rem; }
+    h2 { font-size: 1.25rem; margin: 0 0 .4rem; }
+    .muted { color: var(--muted); }
+    .grid { display: grid; gap: .8rem; }
+    article { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; }
+    ol, ul { margin: .3rem 0 0; padding-left: 1.15rem; }
+    li { margin: .35rem 0; }
+    .btn { display: inline-block; margin-top: .8rem; background: var(--accent); color: #0f2b19; text-decoration: none; font-weight: 800; border-radius: 999px; padding: .75rem 1.15rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="logo" href="/">Green Spot</a>
+    <a href="/request-demo.html">Ask for a trail</a>
+  </header>
+  <main>
+    <p class="muted">Before you switch anything</p>
+    <h1>We follow your register for a week. Then we show you the gaps.</h1>
+    <p class="muted">Your current system keeps selling. You send each day’s sales file. Green Spot runs those lines through its rules and writes a one-page brief. It does not change a sale, and it does not invent a dollar amount you would have saved.</p>
+    <div class="grid">
+      <article>
+        <h2>How the week goes</h2>
+        <ol>
+          <li>You pick 7 days or 14 days. The count starts on your store’s own calendar day.</li>
+          <li>Each day, export that day’s sales: date, SKU, grams, and total. An “ID checked” column makes the brief sharper.</li>
+          <li>We check the file against your stock list and the rules confirmed for your state. Your register is not touched.</li>
+          <li>When enough days are in, the brief is ready to sit on the table. Fewer days stays a progress note, not a leave-behind.</li>
+        </ol>
+      </article>
+      <article>
+        <h2>What the brief will name</h2>
+        <ul>
+          <li>Sales we would have stopped because no ID check was on the line.</li>
+          <li>Products sold that are not on your stock list, or lots that have not passed.</li>
+          <li>Lines over the purchase limit, and tax that does not match the rate you confirmed.</li>
+          <li>Medical sales the file cannot prove. We still say the registry check is missing, not that the sale was wrong.</li>
+          <li>Which days never arrived, so a short file is not dressed up as a full week.</li>
+        </ul>
+      </article>
+      <article>
+        <h2>What we will not say</h2>
+        <ul>
+          <li>We will not quote a fine, lost profit, or money saved from this file.</li>
+          <li>We will not call a two-day sample a finished trail.</li>
+          <li>We will not turn the trail into a live store. Switching is a separate decision, after you have read the brief.</li>
+        </ul>
+        <a class="btn" href="/request-demo.html">Ask for a 7- or 14-day trail</a>
+      </article>
+    </div>
+  </main>
+</body>
+</html>

@@ -46,6 +46,7 @@ const { segments } = require('./lib/segments');
 const { buildRounds, loyaltyTier, quoteDelivery, suggestNext } = require('./lib/feature-rounds');
 const { passwordProblem, policyProblem, planStoreBatch, publicSessions, launchChecks } = require('./lib/enterprise');
 const { checkDailySales } = require('./lib/shadow-check');
+const { openTrail, trailBrief } = require('./lib/shadow-trail');
 const { validSpecial, menuSpecials, visibleListings } = require('./lib/marketplace');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
 const { charge } = require('./lib/pay');
@@ -159,7 +160,7 @@ let lastSaveError = null;
 function snapshot() {
   return {
     inventory, customers, giftCards, orders, campaigns, offerLog, discounts, accounts, sessions,
-    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, saleReturns, growers, growerLogins, growerSessions, growerInvites, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
+    company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, shadowTrails, saleReturns, growers, growerLogins, growerSessions, growerInvites, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
     counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextSessionId, nextGrowerOfferId, nextReturnId },
   };
 }
@@ -189,6 +190,7 @@ function restore(s) {
   complianceQueue = s.complianceQueue || [];
   shadowSales = s.shadowSales || [];
   shadowDays = s.shadowDays || [];
+  shadowTrails = s.shadowTrails || [];
   growers = s.growers || [];
   growerLogins = s.growerLogins || [];
   growerSessions = s.growerSessions || [];
@@ -465,6 +467,7 @@ let growerSpecials = [];                  // { id, growerId, storeId, lotId, tit
 let wholesaleListings = [];               // { id, growerId, strain, unitGrams, pricePerUnit, unitsAvailable, coaUrl, status }
 let wholesaleRequests = [];               // { id, listingId, storeId, units, status: requested|confirmed|declined }
 let shadowDays = [];                      // daily shadow checks: { storeId, day, uploadedAt, uploadedBy, totals, wouldBlock, needsReview, items }
+let shadowTrails = [];                    // one open trail per store: { storeId, days, startedOn, endsOn, startedAt, startedBy }
 let shadowSales = [];                     // a store's sales history from its old system, for the side-by-side check: { storeId, sales: [...] }
 let complianceQueue = [];                // sales waiting to go to the state tracking system: { id, kind, orderId, storeId, status, attempts, lastError, createdAt, sale }
 let growerOffers = [];
@@ -4049,6 +4052,38 @@ app.get('/api/v1/shadow/daily', requireAdmin, requirePerm('reports_view'), (req,
   res.json(shadowDays.filter(x => x.storeId === sid).sort((a, b) => (a.day < b.day ? 1 : -1)));
 });
 
+app.get('/api/v1/shadow/trail', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this trail is for' });
+  const trail = shadowTrails.find(t => t.storeId === sid) || null;
+  res.json({ trail });
+});
+
+app.put('/api/v1/shadow/trail', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this trail is for' });
+  const existing = shadowTrails.find(t => t.storeId === sid);
+  if (existing && !(req.body && req.body.replace === true)) {
+    return res.status(409).json({ error: 'This store already has a trail. Send replace: true to start a new one.', trail: existing });
+  }
+  const opened = openTrail((req.body || {}).days, storeToday(storeTz(sid)));
+  if (opened.error) return res.status(400).json({ error: opened.error });
+  const trail = { storeId: sid, ...opened, startedAt: new Date().toISOString(), startedBy: who(req) };
+  shadowTrails = shadowTrails.filter(t => t.storeId !== sid);
+  shadowTrails.push(trail);
+  auditRecord('shadow_trail', { storeId: sid, by: who(req), summary: `Shadow trail started: ${trail.days} days, through ${trail.endsOn}`, details: { days: trail.days, startedOn: trail.startedOn, endsOn: trail.endsOn } });
+  res.status(existing ? 200 : 201).json({ trail });
+});
+
+app.get('/api/v1/shadow/trail/brief', requireAdmin, requirePerm('reports_view'), (req, res) => {
+  const sid = resolveStore(req);
+  if (!sid) return res.status(400).json({ error: 'Choose which store this trail is for' });
+  const trail = shadowTrails.find(t => t.storeId === sid) || null;
+  const brief = trailBrief({ trail, uploads: shadowDays.filter(d => d.storeId === sid), today: storeToday(storeTz(sid)) });
+  if (brief.error) return res.status(404).json({ error: brief.error });
+  res.json({ storeId: sid, store: (storeById(sid) || {}).name || null, ...brief });
+});
+
 app.post('/api/v1/shadow/sales', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const sid = resolveStore(req);
   if (!sid) return res.status(400).json({ error: 'Choose which store this history is for' });
@@ -4345,6 +4380,7 @@ app.post('/api/v1/demo-requests', (req, res) => {
   const b = req.body || {};
   const clean = v => String(v || '').trim().slice(0, 200);
   const name = clean(b.name), store = clean(b.store), contact = clean(b.contact), note = clean(b.note);
+  const trail = b.trail === 7 || b.trail === 14 || b.trail === '7' || b.trail === '14' ? Number(b.trail) : null;
   if (name.length < 2) return res.status(400).json({ error: 'Add your name' });
   if (store.length < 2) return res.status(400).json({ error: 'Add your store name' });
   const phoneDigits = contact.replace(/\D/g, '').length;
@@ -4355,10 +4391,10 @@ app.post('/api/v1/demo-requests', (req, res) => {
   const recent = (demoRequestTries.get(key) || []).filter(t => now - t < 10 * 60 * 1000);
   if (recent.length >= 5) return res.status(429).json({ error: 'That contact has sent several requests already. Try again in a few minutes.' });
   demoRequestTries.set(key, [...recent, now]);
-  const item = { id: demoRequests.length + 1, at: new Date().toISOString(), name, store, contact, note };
+  const item = { id: demoRequests.length + 1, at: new Date().toISOString(), name, store, contact, note, trail };
   demoRequests.push(item);
   persist();
-  res.status(201).json({ ok: true, message: 'Thanks. Green Spot will reach out to set up a demo.' });
+  res.status(201).json({ ok: true, message: trail ? `Thanks. Green Spot will reach out to start a ${trail}-day shadow trail. Your current register stays on.` : 'Thanks. Green Spot will reach out to set up a demo.' });
 });
 app.get('/api/v1/cs/demo-requests', requireGreenSpotAdmin, (req, res) => {
   res.json({ requests: [...demoRequests].reverse() });
