@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Green Spot security</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 system-ui, sans-serif; background: #f4f7f5; color: #14201a; }
+    main { max-width: 760px; margin: 0 auto; padding: 1.2rem; }
+    h1 { font-size: 1.5rem; margin: 0 0 .3rem; }
+    h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+    .card { background: #fff; border-radius: 14px; padding: 1rem; margin: .8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+    .muted { color: #5d7266; }
+    button, .btn { border: 0; background: #1f6b47; color: #fff; border-radius: 10px; padding: .55rem .8rem; font: inherit; cursor: pointer; }
+    button.ghost { background: #e7eee9; color: #14201a; }
+    li { display: flex; justify-content: space-between; gap: .8rem; align-items: center; padding: .45rem 0; border-top: 1px solid #e3ebe6; list-style: none; }
+    ul { margin: 0; padding: 0; }
+    label { display: block; margin: .5rem 0; }
+    input, textarea { width: 100%; box-sizing: border-box; padding: .55rem; border: 1px solid #b9c7bf; border-radius: 8px; font: inherit; }
+    .row { display: flex; gap: .6rem; align-items: center; }
+    #msg { min-height: 1.2rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Company security</h1>
+  <p class="muted">Sign in on the staff app first, then open this page in the same tab. <a href="/app.html">Staff sign-in</a> · <a href="/launch.html">What a chain still needs</a></p>
+  <p id="msg" class="muted"></p>
+
+  <section class="card">
+    <h2>Live sign-ins</h2>
+    <p class="muted">Tokens are not shown. You cannot end the sign-in this page is using.</p>
+    <ul id="sessions"></ul>
+    <button type="button" id="revoke" class="ghost">End every other sign-in</button>
+  </section>
+
+  <section class="card">
+    <h2>Password rule for new staff logins</h2>
+    <form id="policy">
+      <label>Minimum length <input id="min" type="number" min="8" max="64" value="8"></label>
+      <label class="row"><input id="mix" type="checkbox" style="width:auto"> Require a letter and a number</label>
+      <button type="submit">Save the rule</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Add stores</h2>
+    <p class="muted">One store per line: name, state, address. Up to 25. A blocked state adds none of the lines.</p>
+    <form id="batch">
+      <textarea id="lines" rows="4" placeholder="Harbor North, MI, 1 North St"></textarea>
+      <button type="submit">Add these stores</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>Before this copy can take a paid store</h2>
+    <ul id="checks"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Recent access changes</h2>
+    <ul id="changes"></ul>
+  </section>
+</main>
+<script>
+  const token = sessionStorage.getItem('gsAdminToken') || '';
+  const msg = document.getElementById('msg');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&', '<': '<', '>': '>', '"': '"', "'": '&#39;' }[c]));
+  const headers = { 'Content-Type': 'application/json', 'X-Admin-Token': token };
+  async function api(path, opts) {
+    const res = await fetch(path, { headers, ...opts });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, status: res.status, data };
+  }
+  async function load() {
+    if (!token) { msg.textContent = 'No staff sign-in in this tab.'; return; }
+    const sessions = await api('/api/v1/security/sessions');
+    if (!sessions.ok) { msg.textContent = sessions.data.error || 'This login cannot open company security.'; return; }
+    document.getElementById('sessions').innerHTML = (sessions.data.sessions || []).map(s =>
+      `<li><span><b>${esc(s.name)}</b> ${esc(s.email || '')}<br><span class="muted">${s.current ? 'This sign-in' : 'Started ' + esc(s.createdAt || 'earlier')}</span></span>${s.current ? '' : `<button type="button" data-end="${esc(s.id)}">End</button>`}</li>`
+    ).join('') || '<li class="muted">No live sign-ins.</li>';
+    document.querySelectorAll('[data-end]').forEach(btn => btn.addEventListener('click', async () => {
+      const r = await api('/api/v1/security/sessions/' + btn.dataset.end, { method: 'DELETE' });
+      msg.textContent = r.ok ? 'Sign-in ended.' : (r.data.error || 'Could not end it.');
+      if (r.ok) load();
+    }));
+    const policy = await api('/api/v1/company/security');
+    if (policy.ok) { document.getElementById('min').value = policy.data.minLength; document.getElementById('mix').checked = !!policy.data.requireMix; }
+    const launch = await api('/api/v1/launch/checks');
+    if (launch.ok) {
+      const rows = [...launch.data.onThisCopy.map(c => ({ ...c, kind: c.done ? 'Done' : 'Not on this copy' })), ...launch.data.beforeAContract.map(c => ({ ...c, kind: 'Still outside the product' }))];
+      document.getElementById('checks').innerHTML = rows.map(c => `<li><span><b>${esc(c.label)}</b><br><span class="muted">${esc(c.need || '')}</span></span><span>${esc(c.kind)}</span></li>`).join('');
+    }
+    const changes = await api('/api/v1/access-changes');
+    document.getElementById('changes').innerHTML = changes.ok && changes.data.changes.length
+      ? changes.data.changes.slice(0, 12).map(c => `<li><span>${esc(c.by)} · ${esc(c.method)} ${esc(c.path)}</span><span class="muted">${esc(c.at)}</span></li>`).join('')
+      : '<li class="muted">No staff or role changes yet.</li>';
+  }
+  document.getElementById('revoke').addEventListener('click', async () => {
+    const r = await api('/api/v1/security/sessions/revoke-others', { method: 'POST', body: '{}' });
+    msg.textContent = r.ok ? `Ended ${r.data.ended} other sign-in${r.data.ended === 1 ? '' : 's'}.` : (r.data.error || 'Could not end them.');
+    if (r.ok) load();
+  });
+  document.getElementById('policy').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const r = await api('/api/v1/company/security', { method: 'PUT', body: JSON.stringify({ minLength: Number(document.getElementById('min').value), requireMix: document.getElementById('mix').checked }) });
+    msg.textContent = r.ok ? 'Password rule saved. It applies to new staff passwords.' : (r.data.error || 'Could not save.');
+  });
+  document.getElementById('batch').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const stores = document.getElementById('lines').value.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+      const [name, state, ...rest] = line.split(',');
+      return { name: (name || '').trim(), state: (state || '').trim(), address: rest.join(',').trim() };
+    });
+    const r = await api('/api/v1/stores/batch', { method: 'POST', body: JSON.stringify({ stores }) });
+    msg.textContent = r.ok ? `Added ${r.data.stores.length} store${r.data.stores.length === 1 ? '' : 's'}.` : (r.data.error || 'Could not add them.');
+  });
+  load();
+</script>
+</body>
+</html>

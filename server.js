@@ -44,6 +44,7 @@ const { publicOrigin } = require('./lib/links');
 const { answer: phoneAnswer } = require('./lib/phone-ai');
 const { segments } = require('./lib/segments');
 const { buildRounds, loyaltyTier, quoteDelivery, suggestNext } = require('./lib/feature-rounds');
+const { passwordProblem, policyProblem, planStoreBatch, publicSessions, launchChecks } = require('./lib/enterprise');
 const { checkDailySales } = require('./lib/shadow-check');
 const { validSpecial, menuSpecials, visibleListings } = require('./lib/marketplace');
 const { listProviders, chooseError, providerAllows, takeTerminalPayment } = require('./lib/payments');
@@ -159,7 +160,7 @@ function snapshot() {
   return {
     inventory, customers, giftCards, orders, campaigns, offerLog, discounts, accounts, sessions,
     company, stores, staff, staffSessions, roles, resets, supportGrants, auditLog, complianceRecords, complianceQueue, supportIssues, shadowSales, shadowDays, saleReturns, growers, growerLogins, growerSessions, growerInvites, growerSpecials, wholesaleListings, wholesaleRequests, cashCloses, platformConfirms, growerOffers, demoRequests, purchaseOrders, uptimeDays: uptimeDays.export(),
-    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextGrowerOfferId, nextReturnId },
+    counters: { nextIssueId, nextQueueId, nextGrantId, nextOrderId, nextSpot, nextInventoryId, nextCustomerId, nextDiscountId, nextAccountId, nextStoreId, nextStaffId, nextRoleNum, nextSessionId, nextGrowerOfferId, nextReturnId },
   };
 }
 
@@ -218,6 +219,8 @@ function restore(s) {
   nextDiscountId = c.nextDiscountId || 1;
   nextGrowerOfferId = c.nextGrowerOfferId || (Math.max(0, ...growerOffers.map(x => x.id)) + 1);
   nextReturnId = c.nextReturnId || (Math.max(0, ...saleReturns.map(x => x.id)) + 1);
+  nextSessionId = c.nextSessionId || (Math.max(0, ...staffSessions.map(x => Number(x.id) || 0)) + 1);
+  staffSessions.forEach(session => { if (!session.id) session.id = nextSessionId++; });
 }
 
 // Captures the state now, then queues the write. Returns a promise for the write.
@@ -253,6 +256,15 @@ function auditRecord(kind, { storeId = null, by = 'Green Spot', summary = '', de
   const rec = { ...body, prevHash: prev, hash };
   complianceRecords.push(rec);
   return rec;
+}
+function noteAccess(req, path, status) {
+  auditLog.push({ at: new Date().toISOString(), method: req.method, path, status, grantId: (req.staff && req.staff.supportGrantId) || null, by: who(req) });
+  if (auditLog.length > 500) auditLog = auditLog.slice(-500);
+}
+function stricterPasswordProblem(password) {
+  const policy = company && company.security;
+  if (!policy) return null;
+  return passwordProblem(password, policy);
 }
 // Index of the first entry that does not check out, or -1 when the whole chain is intact.
 function recordBreak(list) {
@@ -437,6 +449,7 @@ let nextStoreId = 2;
 let nextStaffId = 1;
 let roles = mergeBuiltIns([]);            // built-in roles plus any custom roles the owner made
 let nextRoleNum = 1;
+let nextSessionId = 1;
 let resets = [];                          // password reset links: { kind, subjectId, tokenHash, expiresAt, usedAt }
 let supportGrants = [];                  // owner-granted support access: { id, codeHash, createdAt, createdBy, expiresAt, redeemedAt, revokedAt }
 let auditLog = [];
@@ -2486,7 +2499,8 @@ app.get('/api/v1/reports/fields', requireAdmin, (req, res) => {
 // Setup can only run once per deployment.
 const startStaffSession = staffId => {
   const token = newToken();
-  staffSessions = pruneExpired(staffSessions).concat([{ staffId, tokenHash: tokenHash(token), expiresAt: sessionExpiry() }]);
+  const session = { id: nextSessionId++, staffId, tokenHash: tokenHash(token), createdAt: new Date().toISOString(), expiresAt: sessionExpiry() };
+  staffSessions = pruneExpired(staffSessions).concat([session]);
   return token;
 };
 
@@ -2557,6 +2571,8 @@ app.post('/api/v1/setup', (req, res) => {
   if (typeof b.ownerName !== 'string' || b.ownerName.trim().length < 2) return res.status(400).json({ error: 'Enter your name' });
   if (!validEmail(b.email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof b.password !== 'string' || b.password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  const policyError = stricterPasswordProblem(b.password);
+  if (policyError) return res.status(400).json({ error: policyError });
 
   company = { name: b.companyName.trim(), createdAt: new Date().toISOString() };
   applyStoreFields(stores[0], { name: b.storeName, state: b.state });
@@ -2628,6 +2644,8 @@ app.post('/api/v1/roles', requireAdmin, requirePerm('roles_manage'), (req, res) 
   if (roles.some(r => r.name.toLowerCase() === name.trim().toLowerCase())) return res.status(409).json({ error: `A role named "${name.trim()}" already exists. Pick another name.` });
   const role = { id: `role-${nextRoleNum++}`, name: name.trim(), permissions: [...new Set(permissions)], storeIds: storeIds || null, builtIn: false };
   roles.push(role);
+  noteAccess(req, '/api/v1/roles', 201);
+  auditRecord('role_changed', { by: who(req), summary: `Role ${role.name} added`, details: { roleId: role.id, permissions: role.permissions } });
   res.status(201).json(role);
 });
 
@@ -2652,6 +2670,8 @@ app.put('/api/v1/roles/:id', requireAdmin, requirePerm('roles_manage'), (req, re
     if (!roleStoresOk(req, req.body.storeIds)) return res.status(403).json({ error: 'You can only give a role stores you work in' });
     role.storeIds = req.body.storeIds || null;
   }
+  noteAccess(req, `/api/v1/roles/${role.id}`, 200);
+  auditRecord('role_changed', { by: who(req), summary: `Role ${role.name} updated`, details: { roleId: role.id, permissions: role.permissions } });
   res.json(role);
 });
 
@@ -2662,6 +2682,8 @@ app.delete('/api/v1/roles/:id', requireAdmin, requirePerm('roles_manage'), (req,
   const users = staff.filter(m => m.roleId === role.id).length;
   if (users) return res.status(409).json({ error: `${users} login(s) use this role. Move them to another role first.` });
   roles = roles.filter(r => r.id !== role.id);
+  noteAccess(req, `/api/v1/roles/${role.id}`, 200);
+  auditRecord('role_changed', { by: who(req), summary: `Role ${role.name} removed`, details: { roleId: role.id } });
   res.json({ ok: true });
 });
 
@@ -2685,6 +2707,8 @@ app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) 
   if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address' });
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
   if (password.length > 200) return res.status(400).json({ error: 'Keep the password under 200 characters' });
+  const policyError = stricterPasswordProblem(password);
+  if (policyError) return res.status(400).json({ error: policyError });
   if (!isRoleId(roleId)) return res.status(400).json({ error: 'Choose a role that exists' });
   if (roleId === OWNER_ROLE && !hasPermission(req.staff.permissions, 'roles_manage')) return res.status(403).json({ error: 'Only an owner can give the Owner role' });
   if (!canGiveRole(req, roleId)) return res.status(403).json({ error: 'You cannot give a role with more permissions than your own' });
@@ -2698,6 +2722,8 @@ app.post('/api/v1/staff', requireAdmin, requirePerm('staff_manage'), (req, res) 
     storeIds: storeIds === undefined ? null : storeIds, disabled: false, createdAt: new Date().toISOString(),
   };
   staff.push(member);
+  noteAccess(req, '/api/v1/staff', 201);
+  auditRecord('staff_changed', { by: who(req), summary: `Login added for ${member.name}`, details: { staffId: member.id, roleId: member.roleId } });
   res.status(201).json(publicStaff(member));
 });
 
@@ -2726,6 +2752,8 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
   }
   if (password !== undefined) {
     if (typeof password !== 'string' || password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be 8 to 200 characters' });
+    const policyError = stricterPasswordProblem(password);
+    if (policyError) return res.status(400).json({ error: policyError });
     member.passwordHash = hashPassword(password);
     staffSessions = staffSessions.filter(x => x.staffId !== member.id); // a new password ends old sessions
   }
@@ -2734,6 +2762,8 @@ app.put('/api/v1/staff/:id(\\d+)', requireAdmin, requirePerm('staff_manage'), (r
   member.roleId = nextRole;
   member.disabled = nextDisabled;
   if (nextDisabled) staffSessions = staffSessions.filter(x => x.staffId !== member.id);
+  noteAccess(req, `/api/v1/staff/${member.id}`, 200);
+  auditRecord('staff_changed', { by: who(req), summary: `Login updated for ${member.name}`, details: { staffId: member.id, roleId: member.roleId, disabled: !!member.disabled, passwordChanged: password !== undefined } });
   res.json(publicStaff(member));
 });
 
@@ -3034,7 +3064,7 @@ app.post('/api/v1/support/redeem', (req, res) => {
   signInThrottle.clear(ipKey);
   grant.redeemedAt = new Date().toISOString();
   const token = newToken();
-  staffSessions.push({ staffId: 0, supportGrantId: grant.id, tokenHash: tokenHash(token), expiresAt: grant.expiresAt });
+  staffSessions.push({ id: nextSessionId++, staffId: 0, supportGrantId: grant.id, tokenHash: tokenHash(token), createdAt: new Date().toISOString(), expiresAt: grant.expiresAt });
   res.json({ token, expiresAt: grant.expiresAt });
 });
 
@@ -3092,6 +3122,8 @@ app.post('/api/v1/session/forgot', asyncRoute(async (req, res) => {
 app.post('/api/v1/session/reset', (req, res) => {
   const { token, password } = req.body || {};
   if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  const policyError = stricterPasswordProblem(password);
+  if (policyError) return res.status(400).json({ error: policyError });
   const reset = findReset('staff', token);
   const member = reset ? staff.find(m => m.id === reset.subjectId && !m.disabled) : null;
   if (!member) return res.status(400).json({ error: 'This reset link is no longer valid. Ask for a new one.' });
@@ -3125,6 +3157,64 @@ app.post('/api/account/reset', (req, res) => {
 
 // Stores (owner only to change). Every store keeps its own stock, sales and state rules.
 app.get('/api/v1/stores', requireAdmin, (req, res) => res.json(stores.filter(st => canSeeStore(req, st.id)).map(publicStore)));
+
+app.get('/api/v1/security/sessions', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  staffSessions = pruneExpired(staffSessions);
+  res.json({ sessions: publicSessions(staffSessions, staff, tokenHash(bearerOf(req))) });
+});
+
+app.delete('/api/v1/security/sessions/:id(\\d+)', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  const session = staffSessions.find(s => s.id == req.params.id && !s.supportGrantId);
+  if (!session) return res.status(404).json({ error: 'That sign-in is already ended' });
+  if (session.tokenHash === tokenHash(bearerOf(req))) return res.status(409).json({ error: 'This is the sign-in you are using. Sign out instead of ending it here.' });
+  staffSessions = staffSessions.filter(s => s !== session);
+  const member = staff.find(m => m.id === session.staffId);
+  auditRecord('session_ended', { by: who(req), summary: `Ended a sign-in for ${member ? member.name : 'a former login'}`, details: { sessionId: session.id, staffId: session.staffId } });
+  res.json({ ok: true });
+});
+
+app.post('/api/v1/security/sessions/revoke-others', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  const hash = tokenHash(bearerOf(req));
+  if (!staffSessions.some(s => s.tokenHash === hash)) return res.status(409).json({ error: 'Sign in with your own login before ending other sessions.' });
+  const ending = staffSessions.filter(s => !s.supportGrantId && s.tokenHash !== hash);
+  staffSessions = staffSessions.filter(s => s.supportGrantId || s.tokenHash === hash);
+  auditRecord('session_ended', { by: who(req), summary: `Ended ${ending.length} other sign-in${ending.length === 1 ? '' : 's'}`, details: { ended: ending.length } });
+  res.json({ ended: ending.length });
+});
+
+app.get('/api/v1/company/security', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  const policy = (company && company.security) || { minLength: 8, requireMix: false };
+  res.json({ minLength: policy.minLength || 8, requireMix: !!policy.requireMix });
+});
+
+app.put('/api/v1/company/security', requireAdmin, requirePerm('roles_manage'), (req, res) => {
+  if (!company) return res.status(409).json({ error: 'Set up the company before changing the password rule.' });
+  const error = policyProblem(req.body || {});
+  if (error) return res.status(400).json({ error });
+  company.security = { minLength: Number(req.body.minLength), requireMix: req.body.requireMix === true };
+  auditRecord('security_policy', { by: who(req), summary: `Password rule set to ${company.security.minLength} characters${company.security.requireMix ? ', with a letter and a number' : ''}`, details: company.security });
+  res.json(company.security);
+});
+
+app.get('/api/v1/launch/checks', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  res.json(launchChecks(process.env));
+});
+
+app.post('/api/v1/stores/batch', requireAdmin, requirePerm('stores_manage'), (req, res) => {
+  const plan = planStoreBatch((req.body || {}).stores, stores.map(s => s.name));
+  if (plan.error) return res.status(400).json({ error: plan.error, problems: plan.problems || [] });
+  const drafts = [];
+  for (const row of plan.stores) {
+    const st = { name: 'New store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } };
+    const error = applyStoreFields(st, row);
+    if (error) return res.status(400).json({ error, problems: [{ row: drafts.length + 1, error }] });
+    drafts.push(st);
+  }
+  drafts.forEach(st => { st.id = nextStoreId++; stores.push(st); });
+  noteAccess(req, '/api/v1/stores/batch', 201);
+  auditRecord('stores_added', { by: who(req), summary: `Added ${drafts.length} store${drafts.length === 1 ? '' : 's'}`, details: { ids: drafts.map(s => s.id) } });
+  res.status(201).json({ stores: drafts.map(publicStore) });
+});
 
 app.post('/api/v1/stores', requireAdmin, requirePerm('stores_manage'), (req, res) => {
   const st = { id: nextStoreId++, name: 'New store', state: null, updatedAt: null, features: { ...DEFAULT_FEATURES } };

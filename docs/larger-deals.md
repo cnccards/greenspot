@@ -3,19 +3,19 @@
 Plain list of what multi-store operators and bigger shops usually require before they sign, with where Green Spot stands today. Facts are from the code as it is now. Items marked "Needs you" are business decisions or outside work, not code.
 
 ## Already in the product
-- **Several stores under one account, one login per person.** Each store sees only its own data. Staff roles and store access are set per person.
+- **Several stores under one account, one login per person.** Each store sees only its own data. Staff roles and store access are set per person. Up to 25 stores can be added in one step (`POST /api/v1/stores/batch`). A blocked state adds none of them.
 - **Reports across stores.** The leadership report adds up each store and the company total (tested with two stores).
-- **Audit trail.** Every sensitive change is logged. The compliance record is hash-chained, so later edits show up.
+- **Audit trail.** Every sensitive change is logged. Staff and role changes are on `/api/v1/access-changes` and in the compliance record. The compliance record is hash-chained, so later edits show up.
+- **Live sign-ins.** An owner can list them and end any sign-in except the one they are using (`/security-center.html`). A new password ends that person's old sign-ins.
+- **A company password rule.** The owner can require a longer password and a letter plus a number for new staff logins.
 - **Full export and a leaving check.** The owner can export everything and run a check that every part of the business is in the export.
 - **Uptime record.** The status page shows the last 30 days of server uptime.
 - **Support promise.** Every store question gets a reply within 24 hours, and the CS page tracks it.
 - **Michigan delivery and purchase limits** are enforced in the product.
 
 ## Missing, and we can build
-- **Single sign-on (SSO)** for larger staff teams. Not built.
-- **Written API documentation** for accounting or POS integrations. The API exists, but nothing is documented for outside developers.
-- **Role changes log.** Permission changes are logged in the audit trail. A simple view for owners to review them is not built.
-- **Bulk store setup.** Adding many stores at once is manual today.
+- **Single sign-on (SSO)** for larger staff teams. Not built. Staff use an email and a password.
+- **Written API documentation for outside partners.** `docs/api-reference.md` lists the routes. It is not a partner integration guide.
 
 ## Missing, needs you or outside work
 - **Written service level (uptime promise).** Needs a decision on the number, plus an outside monitor (free tools exist).

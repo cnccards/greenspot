@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Green Spot for more than one store</title>
+  <meta name="description" content="What a multi-store company gets in Green Spot today, and what still has to be done before a contract.">
+  <style>
+    :root { --bg: #0c1d15; --panel: #143026; --ink: #e8f5ec; --muted: #9dbfa9; --accent: #8ee36b; --line: #24503c; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+    a { color: var(--accent); }
+    header, main { max-width: 860px; margin: 0 auto; padding: 1.2rem clamp(1rem, 4vw, 2rem); }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+    .logo { color: inherit; text-decoration: none; font-weight: 800; }
+    h1 { font-size: clamp(2rem, 5vw, 3.2rem); line-height: 1.05; letter-spacing: -.03em; margin: .4rem 0 .8rem; }
+    h2 { font-size: 1.35rem; margin: 0 0 .6rem; }
+    .lead, .muted { color: var(--muted); }
+    .grid { display: grid; gap: .8rem; }
+    article { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 1rem 1.1rem; }
+    ul { margin: .4rem 0 0; padding-left: 1.1rem; }
+    li { margin: .35rem 0; }
+    .btn { display: inline-block; margin-top: 1rem; background: var(--accent); color: #0f2b19; text-decoration: none; font-weight: 800; border-radius: 999px; padding: .75rem 1.2rem; }
+    .warn { color: #f5d38a; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="logo" href="/">Green Spot</a>
+    <a href="/request-demo.html">Book a walkthrough</a>
+  </header>
+  <main>
+    <p class="muted">For a company with more than one store</p>
+    <h1>What is ready, and what is not a contract yet.</h1>
+    <p class="lead">A chain can run each store on its own, with one login per person and a record of who changed access. A signature still needs hosting, email, a state account, and a price. This page does not invent those.</p>
+
+    <div class="grid">
+      <article>
+        <h2>Already in the product</h2>
+        <ul>
+          <li>Each store keeps its own stock, sales, hours, and rules. A login can be limited to the stores it works in.</li>
+          <li>Built-in roles: owner, district manager, store manager, and cashier. A manager cannot hand out a permission they do not have.</li>
+          <li>Passwords are stored as salted hashes. Session tokens are stored only as hashes.</li>
+          <li>The owner can see live sign-ins and end any sign-in except the one they are using. A new password ends the old sign-ins.</li>
+          <li>The company can require a longer password, and a letter plus a number, for every new staff login.</li>
+          <li>Up to 25 stores can be added in one step. A blocked state adds none of them.</li>
+          <li>Staff and role changes are written to the access log and to the tamper-evident record.</li>
+          <li>The owner can export the company and check that the export is complete. Tracking keys are encrypted and are not shown again.</li>
+          <li>Support access is a one-time code that expires. It can be revoked. Every support call is logged.</li>
+        </ul>
+      </article>
+      <article>
+        <h2>Still not built</h2>
+        <ul>
+          <li>Single sign-on. Staff sign in with an email and a password on Green Spot.</li>
+          <li>A written uptime promise. The status page counts this server since it last started.</li>
+          <li>A security audit. There is no SOC 2 report.</li>
+        </ul>
+      </article>
+      <article>
+        <h2 class="warn">Before you take a paid store live</h2>
+        <ul>
+          <li>Put the site on hosting that does not sleep, and point an outside monitor at <code>/api/v1/status</code>.</li>
+          <li>Set the database, the email key, and the public site address. Turn demo mode off.</li>
+          <li>Have a lawyer read the terms and the privacy page before they are published. The drafts are not a contract.</li>
+          <li>Connect that store’s own state tracking account. The format check is not the state, and no sale is sent until the account is connected.</li>
+          <li>Write a price for the second store. Nothing on this site is a quote.</li>
+          <li>Run one real store before you use another store as a reference.</li>
+        </ul>
+        <a class="btn" href="/request-demo.html">Book a walkthrough</a>
+      </article>
+    </div>
+  </main>
+</body>
+</html>
